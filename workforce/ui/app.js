@@ -1,0 +1,614 @@
+const $ = (q) => document.querySelector(q),
+  modal = $("#modal"),
+  view = $("#view"),
+  esc = (x) =>
+    String(x ?? "").replace(
+      /[<>&"']/g,
+      (c) =>
+        ({
+          "<": "&lt;",
+          ">": "&gt;",
+          "&": "&amp;",
+          '"': "&quot;",
+          "'": "&#39;",
+        })[c],
+    );
+const ico = (n) =>
+  `<svg aria-hidden="true" class="icon"><use href="/icons.svg#${n}"/></svg>`;
+const btn = (action, text, icon = "", cls = "", id = "") =>
+  `<button type="button" class="${cls}" data-action="${action}" data-id="${id}">${icon ? ico(icon) : ""}${text}</button>`;
+const square = (i, n = 0) => `<span class="square t${n}">${ico(i)}</span>`;
+const pages = {
+  home: ["Overview", "layout-dashboard"],
+  projects: ["Projects", "folder-kanban"],
+  team: ["Workforce", "users"],
+  work: ["Assignments", "list-checks"],
+  activity: ["Activity", "activity"],
+  memory: ["Handbook", "book-open"],
+};
+let state,
+  A,
+  P,
+  J,
+  route,
+  filter = "all",
+  timer,
+  epoch = 0;
+if (/^#[A-Za-z0-9_-]{43}$/.test(location.hash)) {
+  sessionStorage.setItem("key", location.hash.slice(1));
+  history.replaceState(null, "", "/");
+}
+async function api(op, d = {}) {
+  const r = await fetch("/api/" + op, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + sessionStorage.getItem("key"),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(d),
+  });
+  const data = await r.json();
+  if (!r.ok) throw Error(data.error || "Request failed");
+  return data;
+}
+function toast(text) {
+  $("#toast").textContent = text;
+  $("#toast").hidden = false;
+  clearTimeout(timer);
+  timer = setTimeout(() => ($("#toast").hidden = true), 4200);
+}
+const vals = Object.values;
+const avatar = (a) =>
+  `<span class="avatar t${vals(A).indexOf(a) % 5}" title="${esc(a.name)}">${esc(
+    a.name
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((w) => w[0])
+      .join("")
+      .toUpperCase(),
+  )}</span>`;
+const pill = (v, c = "") =>
+  `<span class="pill ${c}"><i class="dot"></i>${esc(v)}</span>`;
+const elapsed = (t) => {
+  let n = Math.max(0, Math.floor(state.now - t));
+  return n < 60
+    ? "Just now"
+    : n < 3600
+      ? Math.floor(n / 60) + "m ago"
+      : n < 86400
+        ? Math.floor(n / 3600) + "h ago"
+        : Math.floor(n / 86400) + "d ago";
+};
+const busy = (a) => J.some((j) => j.agent === a.id && j.state === "running");
+const online = (a) => a.seen && state.now - a.seen < 35;
+function presence(a) {
+  return !a.enabled
+    ? pill("Disabled")
+    : busy(a)
+      ? pill("Working", "run")
+      : online(a)
+        ? pill("Online", "good")
+        : pill(a.seen ? "Offline" : "Unpaired");
+}
+function title(name, sub, buttons = "") {
+  return `<div class="heading"><div class="grow"><h1>${esc(name)}</h1><p>${esc(sub)}</p></div><div class="actions">${buttons}</div></div>`;
+}
+function panel(name, content, more = "") {
+  return `<div class="panel"><div class="section"><h2>${name}</h2>${more}</div>${content}</div>`;
+}
+const empty = (t) => `<div class="empty">${t}</div>`;
+const more = (n) =>
+  `<a class="link" href="#${n}">View all ${ico("arrow-up-right")}</a>`;
+const badge = (j) =>
+  pill(
+    {
+      attention: "Needs review",
+      done: "Completed",
+      running: "Running",
+      queued: "Queued",
+      closed: "Closed",
+    }[j.state],
+    { attention: "bad", done: "good", running: "run", queued: "warn" }[j.state],
+  );
+function projectRow(p) {
+  const n = vals(P).indexOf(p),
+    jobs = J.filter((j) => j.project === p.id),
+    pending = jobs.filter((j) => j.state === "queued").length;
+  return `<a class="line" href="#${p.id}">${square(["layers", "timer", "panels-top-left", "box", "orbit"][n % 5], n % 5)}<div class="grow"><h3 class="truncate">${esc(p.name)}</h3><small class="truncate">${esc(A[p.lead].name)} leads · ${pending ? pending + " queued" : jobs.length + " assignments"}</small></div><div class="stack">${p.team
+    .slice(0, 4)
+    .map((x) => avatar(A[x]))
+    .join(
+      "",
+    )}</div>${p.status === "active" ? (jobs.some((j) => j.state === "attention") ? pill("Needs review", "bad") : jobs.some((j) => j.state === "running") ? pill("Running", "run") : pill("Active", "good")) : pill(p.status === "paused" ? "Paused" : "Archived")}${ico("chevron-right")}</a>`;
+}
+function roster(people) {
+  return (
+    people
+      .map(
+        (a) =>
+          `<a class="line" href="#${a.id}">${avatar(a)}<div class="grow"><h3 class="truncate">${esc(a.name)}</h3><small class="truncate">${esc(a.role)} · ${esc(a.runtime)}</small></div>${presence(a)}</a>`,
+      )
+      .join("") || empty("Add a leader to get started.")
+  );
+}
+function feed(items) {
+  return (
+    items
+      .slice()
+      .reverse()
+      .map(
+        (e) =>
+          `<div class="feed">${e.agent ? avatar(A[e.agent]) : square(e.kind === "message" ? "message-square" : "activity", 3)}<div class="grow"><div class="truncate">${e.agent ? "<b>" + esc(A[e.agent].name) + "</b> · " : ""}${esc(e.text)}</div><small>${e.project ? '<a href="#' + e.project + '">' + esc(P[e.project].name) + "</a> · " : ""}${elapsed(e.at)}</small>${e.text.length > 65 || e.text.includes("\n") ? btn("event", "Read more", "", "link", e.id) : ""}</div></div>`,
+      )
+      .join("") || empty("Activity will appear here.")
+  );
+}
+function queueHint(j) {
+  if (j.state !== "queued") return "";
+  const a = A[j.agent];
+  const reason =
+    P[j.project].status !== "active"
+      ? "Project paused"
+      : !a.enabled
+        ? "Worker disabled"
+        : !online(a)
+          ? "Waiting for worker"
+          : !a.ready?.includes(j.project)
+            ? "Workspace missing"
+            : busy(a)
+              ? "Worker busy"
+              : "Awaiting pickup";
+  return " · " + reason;
+}
+function jobRows(jobs) {
+  return (
+    jobs
+      .map(
+        (j) =>
+          `<details id="job-${j.id}"><summary>${badge(j)} ${esc(j.task.slice(0, 80))}${j.task.length > 80 ? "…" : ""}<small>${esc(P[j.project].name)} · ${esc(A[j.agent].name)} · ${elapsed(j.created)}${queueHint(j)}</small></summary><p class="text">${esc(j.task)}</p>${j.result ? "<pre>" + esc(j.result) + "</pre>" : ""}<small>${j.attempt} attempts · ${j.id}</small><div class="actions">${j.state === "attention" ? btn("retry", "Retry", "rotate-ccw", "", j.id) : ""}${["attention", "queued"].includes(j.state) ? btn("close", "Close assignment", "", "danger", j.id) : ""}</div></details>`,
+      )
+      .join("") || empty("No assignments in this view.")
+  );
+}
+function tabs(list) {
+  return (
+    '<div class="filter">' +
+    list
+      .map((x) =>
+        btn(
+          "filter",
+          x[0].toUpperCase() + x.slice(1),
+          "",
+          filter === x ? "selected" : "",
+          x,
+        ),
+      )
+      .join("") +
+    "</div>"
+  );
+}
+function home() {
+  const projects = vals(P).filter((p) => p.status !== "archived"),
+    agents = vals(A);
+  const data = [
+    [
+      "Active projects",
+      projects.filter((p) => p.status === "active").length,
+      "folder-kanban",
+    ],
+    ["Online agents", agents.filter(online).length, "users"],
+    ["Running", J.filter((j) => j.state === "running").length, "play"],
+    [
+      "Needs review",
+      J.filter((j) => j.state === "attention").length,
+      "circle-alert",
+    ],
+  ];
+  const metrics =
+    '<div class="metrics">' +
+    data
+      .map(
+        ([k, n, i], j) =>
+          `<div class="metric">${square(i, [0, 1, 3, 2][j])}<div><small>${k}</small><b>${n}</b></div></div>`,
+      )
+      .join("") +
+    "</div>";
+  const hasLead = agents.some((a) => a.role === "Leader");
+  const hero = `<div class="hero"><svg class="art" viewBox="0 0 400 220" preserveAspectRatio="none">${Array.from({ length: 28 }, (_, i) => `<path fill="none" stroke="${i % 4 === 0 ? "#704ac7" : "#9676de"}" stroke-width="1.2" d="M -10 ${165 - i * 1.7} C 130 ${240 - i * 6} 210 ${-128 + i * 13} 420 ${90 + i * 3}"/>`).join("")}</svg><h2>${hasLead ? "Give your team a project" : "Start with a leader"}</h2><p>${hasLead ? "Set a goal and choose who can work on it. Your leader can decide how to divide the work." : "Create a permanent identity for your lead agent. Pair it with a worker on Windows or Linux, then add your developers."}</p>${hasLead ? btn("project", "New project", "plus", "primary") : btn("leader", "Add leader", "user-plus", "primary")}</div>`;
+  return (
+    title(
+      "Overview",
+      state.demo
+        ? "Sample workspace · Isolated from your live projects"
+        : "Your projects, people and recent activity.",
+      projects.length ? btn("project", "New project", "plus", "primary") : "",
+    ) +
+    (projects.length ? "" : hero) +
+    metrics +
+    `<div class="grid"><div>${projects.length ? panel("Projects", projects.slice(0, 6).map(projectRow).join(""), more("projects")) : ""}${panel("Recent activity", feed(state.events.slice(-5)), more("activity"))}</div><div>${panel("Workforce", roster(agents.slice(0, 7)), btn("agent", "Add agent", "plus", "link"))}${agents.length ? more("team") : ""}</div></div>`
+  );
+}
+function project(p) {
+  const jobs = J.filter((j) => j.project === p.id);
+  const act = (id, t, icon) => btn(id, t, icon, "", p.id);
+  return (
+    title(
+      p.name,
+      p.status.toUpperCase() + " · Led by " + A[p.lead].name,
+      act("edit", "Edit", "pencil") +
+        act(
+          p.status === "active" ? "paused" : "active",
+          p.status === "active" ? "Pause" : "Resume",
+          p.status === "active" ? "pause" : "play",
+        ) +
+        (p.status !== "archived"
+          ? btn("task", "Assign work", "plus", "primary", p.id)
+          : ""),
+    ) +
+    `<div class="grid"><div>${panel("Project brief", `<div class="pad"><div class="text">${esc(p.goal)}</div><small>${esc(p.repo)} · Project ID ${p.id}</small>${p.rules ? '<h3>Team rules</h3><p class="text">' + esc(p.rules) + "</p>" : ""}${p.notes ? '<h3>Project memory</h3><p class="text">' + esc(p.notes) + "</p>" : ""}</div>`, act("message", "Leave note", "message-square"))}${panel("Assignments", jobRows(jobs))}</div><div>${panel("Project team", roster(p.team.map((x) => A[x])))}${panel("Leader allowance", `<div class="pad">${p.budget} assignments remaining<p>Each delegation and return to the leader uses one slot.</p>${btn("refill", "Reset to 24", "", "link", p.id)}</div>`)}${panel("Activity", feed(state.events.filter((e) => e.project === p.id).slice(-12)))}${p.status !== "archived" ? act("archived", "Archive project", "archive") : ""}</div></div>`
+  );
+}
+function person(a) {
+  const projects = vals(P).filter((p) => p.team.includes(a.id));
+  return (
+    title(
+      a.name,
+      a.role + " · " + a.runtime,
+      btn("profile", "Edit profile", "pencil", "", a.id) +
+        btn("connect", "Connect worker", "plug", "primary", a.id),
+    ) +
+    `<div class="grid"><div>${panel("Identity", `<div class="pad">${presence(a)}<p>${esc(a.skills || "No specialties recorded.")}</p><p>${esc([a.machine, a.os, a.seen ? elapsed(a.seen) : "No heartbeat yet"].filter(Boolean).join(" · "))}</p><small>Agent ID ${a.id}</small></div>`)}${panel("Individual memory", `<div class="pad text">${esc(a.memory || "No saved lessons yet.")}${a.suggestion ? "<p>Suggested lesson</p>" + esc(a.suggestion) + btn("profile", "Review suggestion", "", "link", a.id) : ""}</div>`)}${panel("Work history", jobRows(J.filter((j) => j.agent === a.id)))}</div><div>${panel("Projects", projects.map(projectRow).join("") || empty("No projects yet."))}${a.enabled ? btn("disable", "Revoke worker access", "", "danger", a.id) : ""}</div></div>`
+  );
+}
+function paint() {
+  const here = location.hash.slice(1) || "home";
+  if (here !== route) filter = "all";
+  route = here;
+  const current = Object.hasOwn(P, route)
+    ? "projects"
+    : Object.hasOwn(A, route)
+      ? "team"
+      : Object.hasOwn(pages, route)
+        ? route
+        : "home";
+  $("#nav").innerHTML = Object.entries(pages)
+    .map(
+      ([id, [n, i]]) =>
+        `<a href="#${id}" class="${current === id ? "active" : ""}">${ico(i)}${n}</a>`,
+    )
+    .join("");
+  $("#rail").innerHTML =
+    '<div class="kicker">Projects</div>' +
+    vals(P)
+      .filter((p) => p.status !== "archived")
+      .map(
+        (p, i) =>
+          `<a href="#${p.id}" class="${route === p.id ? "active" : ""}">${ico("folder")}<span class="truncate">${esc(p.name)}</span></a>`,
+      )
+      .join("") +
+    '<a href="#projects">' +
+    ico("folder-plus") +
+    "Manage projects</a>";
+  $("#crumb").innerHTML =
+    "Workspace " + ico("chevron-right") + "<b>" + pages[current][0] + "</b>";
+  const open = [...view.querySelectorAll("details[open]")].map((x) => x.id);
+  const screens = {
+    home,
+    projects: () =>
+      title(
+        "Projects",
+        "Manage each project independently.",
+        btn("project", "New project", "plus", "primary"),
+      ) +
+      tabs(["all", "active", "paused", "archived"]) +
+      '<div class="panel">' +
+      (vals(P)
+        .filter((p) => filter === "all" || p.status === filter)
+        .map(projectRow)
+        .join("") || empty("No projects in this view.")) +
+      "</div>",
+    team: () =>
+      title(
+        "Workforce",
+        "Permanent identities across projects and machines.",
+        btn("agent", "Add agent", "user-plus", "primary"),
+      ) +
+      '<div class="teamgrid">' +
+      (vals(A)
+        .map(
+          (a) =>
+            `<a class="panel pad" href="#${a.id}"><div class="row">${avatar(a)}${presence(a)}</div><h2>${esc(a.name)}</h2><p>${esc(a.role)}</p><small>${esc(a.runtime)} · ${esc(a.os || "Awaiting worker")}</small><small class="truncate">${esc(a.skills || "No specialties listed")}</small></a>`,
+        )
+        .join("") || empty("Add your first agent.")) +
+      "</div>",
+    work: () =>
+      title("Assignments", "Expand any assignment to see its result.") +
+      tabs(["all", "queued", "running", "attention", "done", "closed"]) +
+      '<div class="panel">' +
+      jobRows(J.filter((j) => filter === "all" || j.state === filter)) +
+      "</div>",
+    activity: () =>
+      title("Activity", "Latest 500 events across projects.") +
+      '<div class="panel">' +
+      feed(state.events) +
+      "</div>",
+    memory: () =>
+      title(
+        "Handbook",
+        "Shared with every agent at the start of each assignment.",
+        btn("handbook", "Edit handbook", "pencil", "primary"),
+      ) +
+      '<div class="panel pad text">' +
+      esc(
+        state.handbook ||
+          "Add working agreements, quality expectations and boundaries for the whole team.",
+      ) +
+      "</div>",
+  };
+  view.innerHTML = Object.hasOwn(P, route)
+    ? project(P[route])
+    : Object.hasOwn(A, route)
+      ? person(A[route])
+      : screens[current]();
+  open.forEach((id) => {
+    if (document.getElementById(id)) document.getElementById(id).open = true;
+  });
+}
+
+const field = (key, label, value = "", area = false, optional = false) =>
+  `<label>${label}${area ? `<textarea name="${key}" rows="4" ${optional ? "" : "required"}>${esc(value)}</textarea>` : `<input name="${key}" value="${esc(value)}" ${optional ? "" : "required"}>`}</label>`;
+const select = (key, label, items, value) =>
+  `<label>${label}<select name="${key}" required>${items.map((x) => `<option value="${esc(x.id || x)}" ${value === (x.id || x) ? "selected" : ""}>${esc(x.name || x)}</option>`).join("")}</select></label>`;
+const check = (key, label, v, yes) =>
+  `<label class="check"><input type="checkbox" name="${key}" value="${v}" ${yes ? "checked" : ""}>${esc(label)}</label>`;
+function show(name, body, submit, fn) {
+  modal.innerHTML = `<div class="row"><h2>${name}</h2>${btn("dismiss", "", "x", "link").replace("<button", '<button aria-label="Close"')}</div><form>${body}<div id="err" role="alert"></div>${submit ? `<div class="actions">${btn("dismiss", "Cancel")}<button class="primary" type="submit">${submit}</button></div>` : ""}</form>`;
+  if (!modal.open) modal.showModal();
+  modal.scrollTop = 0;
+  modal.querySelector("form").onsubmit = async (e) => {
+    e.preventDefault();
+    const data = new FormData(e.target),
+      d = Object.fromEntries(data);
+    if (e.submitter) e.submitter.disabled = true;
+    try {
+      await fn(d, data);
+    } catch (ex) {
+      $("#err").textContent = ex.message;
+    } finally {
+      if (e.submitter) e.submitter.disabled = false;
+    }
+  };
+}
+function connect(a, key) {
+  const projects = Object.fromEntries(
+    vals(P)
+      .filter((p) => p.team.includes(a.id))
+      .map((p) => [p.id, { workspace: "/path/to/" + p.id }]),
+  );
+  const config = { server: location.origin, runtime: a.runtime, projects };
+  if (a.runtime !== "Host inventory")
+    config.command = ["/absolute/path/to/your-cli-adapter"];
+  show(
+    "Connect " + esc(a.name),
+    `${key ? "<p>Save this pairing key now. It is shown once. Enter it when the worker prompts you.</p><pre>" + esc(key) + "</pre>" + btn("copy", "Copy pairing key", "copy") : "<p>Use your existing pairing key or rotate it to replace this worker.</p>" + btn("key", "Rotate key", "refresh-cw", "", a.id)}<p>On the worker machine, open the workforce folder and run these commands. Use an SSH tunnel for a remote server.</p><pre>python worker.py ${a.id}.json --setup
+python worker.py ${a.id}.json --check
+python worker.py ${a.id}.json</pre><p>The setup wizard asks for this key. Keep it available for future starts. Add a directory named with the project ID under the workspace root to enable new work.</p><details><summary>Manual configuration</summary><pre>${esc(JSON.stringify(config, null, 2))}</pre></details><small>${Object.keys(projects).length ? "Use a separate checkout per developer." : "Add this agent to a project, then reopen Connect worker for its workspace mapping."}</small>${btn("dismiss", "Done", "", "primary")}`,
+  );
+  if (key)
+    modal.querySelector("[data-action=copy]").onclick = async (e) => {
+      e.stopPropagation();
+      const control = e.currentTarget;
+      try {
+        await navigator.clipboard.writeText(key);
+        control.textContent = "Copied";
+      } catch {
+        e.target.textContent = "Select the key above to copy";
+      }
+    };
+}
+async function save(op, d) {
+  const res = await api(op, d);
+  modal.close();
+  await refresh(true);
+  return res;
+}
+function action(op, id) {
+  if (op === "dismiss") return modal.close();
+  if (op === "filter") {
+    filter = id;
+    return paint();
+  }
+  const a = A[id],
+    p = P[id];
+  if (op === "event") {
+    const e = state.events.find((x) => x.id === id);
+    return show("Activity", `<div class="text">${esc(e.text)}</div>`);
+  }
+  if (op === "connect") return connect(a);
+  if (["agent", "profile", "leader"].includes(op)) {
+    const admin = "System administrator";
+    show(
+      a ? "Edit agent" : "Add agent",
+      (a
+        ? ""
+        : field("name", "Agent name") +
+          select(
+            "role",
+            "Role",
+            ["Developer", "Leader", admin],
+            op === "leader" ? "Leader" : "Developer",
+          )) +
+        select(
+          "runtime",
+          "Runtime",
+          [
+            "Codex CLI",
+            "Claude Code CLI",
+            "Qwen CLI",
+            "Custom CLI",
+            "Host inventory",
+          ],
+          a?.runtime,
+        ) +
+        field("skills", "Skills and experience", a?.skills, false, true) +
+        field("memory", "Individual memory", a?.memory, true, true) +
+        (a?.suggestion
+          ? "<p>" +
+            esc(a.suggestion) +
+            "</p>" +
+            check("clear", "Dismiss suggestion after saving", "yes", false)
+          : ""),
+      a ? "Save changes" : "Create agent",
+      async (d) => {
+        const res = await save(a ? "profile" : "agent", { ...d, id });
+        if (!a) {
+          location.hash = res.id;
+          connect(A[res.id], res.key);
+        }
+      },
+    );
+    if (!a)
+      modal.querySelector("[name=role]").onchange = (e) => {
+        const s = modal.querySelector("[name=runtime]");
+        if (e.target.value === admin) s.value = "Host inventory";
+        else if (s.value === "Host inventory") s.value = "Codex CLI";
+      };
+    return;
+  }
+  if (op === "project" || op === "edit") {
+    const leaders = vals(A).filter((x) => x.role === "Leader");
+    if (!leaders.length)
+      return show(
+        "Add a leader first",
+        "<p>Every project needs a leader. You can use the same leader across multiple projects.</p>" +
+          btn("leader", "Add leader", "user-plus", "primary"),
+      );
+    return show(
+      p ? "Edit project" : "New project",
+      field("name", "Project name", p?.name) +
+        field("goal", "Objective", p?.goal, true) +
+        field("repo", "Repository reference (optional)", p?.repo, false, true) +
+        select("lead", "Project leader", leaders, p?.lead) +
+        "<div><b>Available team</b><small>The leader is automatically included.</small>" +
+        vals(A)
+          .map((x) =>
+            check(
+              "team",
+              x.name + " · " + x.role,
+              x.id,
+              p?.team.includes(x.id),
+            ),
+          )
+          .join("") +
+        "</div>" +
+        field("rules", "Communication rules (optional)", p?.rules, true, true) +
+        field("notes", "Project memory (optional)", p?.notes, true, true) +
+        (p
+          ? ""
+          : check("start", "Queue the objective for the leader", "yes", true)),
+      p ? "Save changes" : "Create project",
+      async (d, data) => {
+        let r = await save(op, { ...d, id, team: data.getAll("team") });
+        location.hash = r.id;
+      },
+    );
+  }
+  if (op === "handbook")
+    return show(
+      "Edit handbook",
+      field(
+        "text",
+        "Organization-wide instructions",
+        state.handbook,
+        true,
+        true,
+      ),
+      "Save",
+      (d) => save(op, d),
+    );
+  if (op === "task")
+    return show(
+      "Assign work",
+      select(
+        "agent",
+        "Assign to",
+        p.team.map((x) => A[x]),
+        p.lead,
+      ) +
+        field("task", "Objective", "", true) +
+        "<small>Queued work starts when a matching worker is available and the project is active.</small>",
+      "Queue assignment",
+      (d) => save(op, { ...d, project: id }),
+    );
+  if (op === "message")
+    return show(
+      "Leave a note",
+      field("text", "Shared with the team on their next assignment", "", true),
+      "Post note",
+      (d) => save(op, { ...d, project: id }),
+    );
+  const messages = {
+    paused: "Pause new starts? Running assignments will finish.",
+    active: "Resume work on this project?",
+    archived: "Move this project to the archive?",
+    refill: "Allow 24 more delegated assignments including reviews?",
+    key: "Replace the pairing key? The old worker will lose access.",
+    disable:
+      "Revoke access? Stop the local worker first. This does not terminate running processes.",
+    retry:
+      "Confirm the previous process ended and inspect any changes before retrying.",
+    close:
+      "Close without retrying? A closed delegation will need manual follow-up.",
+  };
+  if (messages[op])
+    show(
+      "Confirm action",
+      "<p>" + messages[op] + "</p>",
+      "Confirm",
+      async () => {
+        const r = await save(
+          ["paused", "active", "archived"].includes(op) ? "status" : op,
+          { id, project: id, status: op },
+        );
+        if (r.key) connect(A[id], r.key);
+      },
+    );
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-action]");
+  if (b) action(b.dataset.action, b.dataset.id);
+});
+async function refresh(force = false) {
+  const current = ++epoch;
+  try {
+    const next = await api("state");
+    if (current !== epoch) return;
+    const changed =
+      !state ||
+      JSON.stringify({ ...state, now: 0 }) !==
+        JSON.stringify({ ...next, now: 0 }) ||
+      next.now - state.now > 30;
+    $("#connection").innerHTML =
+      '<span class="dot live"></span>' +
+      (next.demo ? "Sample data" : "Connected");
+    if (force || changed) {
+      state = next;
+      A = state.agents;
+      P = state.projects;
+      J = vals(state.jobs).reverse();
+      paint();
+    }
+  } catch (e) {
+    $("#connection").textContent = "Disconnected";
+    if (!state) view.textContent = e.message;
+    else if (force) toast(e.message);
+  }
+}
+window.onhashchange = () => {
+  if (state) paint();
+  window.scrollTo(0, 0);
+};
+refresh();
+setInterval(() => {
+  if (!modal.open && !document.hidden) refresh();
+}, 5000);

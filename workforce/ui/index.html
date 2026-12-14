@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Maestro · Workspace</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <aside>
+      <a class="brand" href="#home"
+        ><svg
+          viewBox="0 0 36 36"
+          width="35"
+          height="35"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="4.5"
+          stroke-linecap="round"
+        >
+          <path d="M4 25V13M11 30V6M18 24V12M25 30V6M32 25V13" /></svg
+        >Maestro</a
+      >
+      <nav id="nav"></nav>
+      <div class="rail" id="rail"></div>
+      <div class="owner">
+        <b class="avatar">M</b>
+        <div>Local console<small>Workspace owner</small></div>
+      </div>
+    </aside>
+    <main>
+      <header>
+        <div id="crumb">Workspace</div>
+        <div id="connection">Connecting…</div>
+      </header>
+      <div id="view"></div>
+    </main>
+    <dialog id="modal"></dialog>
+    <div id="toast" role="status" hidden></div>
+    <script src="/app.js"></script>
+  </body>
+</html>

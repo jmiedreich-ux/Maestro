@@ -1,0 +1,422 @@
+"""The control plane. Every transition is an atomic SQLite transaction."""
+
+import hashlib
+import json
+import secrets
+import sqlite3
+import time
+from contextlib import closing
+from pathlib import Path
+
+LEASE = 75
+ROLES = ("Leader", "Developer", "System administrator")
+RUNTIMES = ("Codex CLI", "Claude Code CLI", "Qwen CLI", "Custom CLI", "Host inventory")
+
+
+def token():
+    return secrets.token_urlsafe(32)
+
+
+def uid():
+    return secrets.token_hex(6)
+
+
+def digest(t):
+    return hashlib.sha256(t.encode()).hexdigest()
+
+
+def check(condition, msg):
+    if not condition:
+        raise ValueError(msg)
+
+
+def field(data, key, limit=200, optional=False):
+    v = data.get(key, "")
+    check(
+        isinstance(v, str) and len(v) <= limit and (optional or v.strip()),
+        f"Check {key} (up to {limit} characters)",
+    )
+    return v.strip()
+
+
+def require_entry(table, key):
+    check(isinstance(key, str) and key in table, "Select an existing record")
+    return table[key]
+
+
+def initial():
+    return dict(agents={}, projects={}, jobs={}, events=[], handbook="", keys={})
+
+
+def event(s, what, project="", agent="", kind="activity"):
+    s["events"].append(
+        dict(
+            id=uid(), at=time.time(), text=what, project=project, agent=agent, kind=kind
+        )
+    )
+
+
+def new_job(s, p, agent, task, source="", batch=""):
+    check(agent in p["team"], "Assign a project member")
+    j = dict(
+        id=uid(),
+        project=p["id"],
+        agent=agent,
+        task=task,
+        state="queued",
+        result="",
+        created=time.time(),
+        attempt=0,
+        source=source,
+        batch=batch,
+    )
+    s["jobs"][j["id"]] = j
+    event(
+        s,
+        "Queued for " + s["agents"][agent]["name"] + " · " + task[:140],
+        p["id"],
+        source,
+    )
+    return j
+
+
+def snapshot(s):
+    return {
+        **{k: v for k, v in s.items() if k not in ("keys", "jobs")},
+        "events": s["events"][-500:],
+        "jobs": {
+            k: {a: b for a, b in v.items() if a not in ("lease", "receipt")}
+            for k, v in s["jobs"].items()
+        },
+        "now": time.time(),
+    }
+
+
+def pending(s, p):
+    return [
+        j
+        for j in s["jobs"].values()
+        if j["project"] == p and j["state"] in ("running", "queued", "attention")
+    ]
+
+
+def expire(s):
+    for j in s["jobs"].values():
+        if j["state"] == "running" and j["expires"] < time.time():
+            j.update(
+                state="attention",
+                result="Worker heartbeat lost. Inspect the workspace before retrying.",
+            )
+            event(s, j["result"], j["project"], j["agent"], "alert")
+
+
+def agent_info(a):
+    return {
+        k: a[k]
+        for k in ("id", "name", "role", "skills", "runtime", "os", "machine", "seen")
+    }
+
+
+def dispatch(s, actor, op, d):
+    A, P, J = s["agents"], s["projects"], s["jobs"]
+    if actor:
+        a = A[actor]
+        if op == "identity":
+            return dict(
+                identity=agent_info(a),
+                projects=[
+                    dict(id=p["id"], name=p["name"])
+                    for p in P.values()
+                    if actor in p["team"] and p["status"] != "archived"
+                ],
+            )
+        if op == "poll":
+            machine = field(d, "machine")
+            check(d.get("runtime") == a["runtime"], "Runtime differs from the roster")
+            check(
+                not a["machine"] or a["machine"] == machine,
+                "Rotate the key before moving machines",
+            )
+            a.update(seen=time.time(), machine=machine, os=field(d, "os"))
+            paths = d.get("projects", [])
+            check(isinstance(paths, list), "Expected project list")
+            a["ready"] = [
+                pid for pid, p in P.items() if actor in p["team"] and pid in paths
+            ]
+            if any(j["agent"] == actor and j["state"] == "running" for j in J.values()):
+                return {}
+            for j in J.values():
+                p = P[j["project"]]
+                if (
+                    j["agent"] != actor
+                    or j["state"] != "queued"
+                    or p["status"] != "active"
+                    or p["id"] not in paths
+                ):
+                    continue
+                j.update(
+                    state="running",
+                    lease=token(),
+                    receipt=None,
+                    expires=time.time() + LEASE,
+                    attempt=j["attempt"] + 1,
+                    started=time.time(),
+                    result="",
+                )
+                event(s, "Started · " + j["task"][:140], p["id"], actor)
+                return dict(
+                    job=j,
+                    identity=agent_info(a),
+                    memory=a["memory"],
+                    handbook=s["handbook"],
+                    project=p,
+                    team=[agent_info(A[x]) for x in p["team"]],
+                    messages=[
+                        x
+                        for x in s["events"]
+                        if x["project"] == p["id"]
+                        and x["kind"] in ("message", "result", "alert")
+                    ][-25:],
+                )
+            return {}
+        check(op in ("beat", "finish"), "Action unavailable")
+        j = require_entry(J, d.get("id"))
+        check(
+            j["agent"] == actor
+            and secrets.compare_digest(
+                field(d, "lease").encode(), j.get("lease", "").encode()
+            ),
+            "Invalid lease",
+        )
+        if (
+            op == "finish"
+            and j["state"] in ("done", "attention")
+            and j.get("receipt") == j["lease"]
+        ):
+            return {"accepted": True}
+        check(j["state"] == "running", "Assignment is no longer active")
+        a["seen"] = time.time()
+        if op == "beat":
+            j["expires"] = time.time() + LEASE
+            return {"active": True}
+        p = P[j["project"]]
+        result = field(d, "result", 32000)
+        assignments = d.get("assignments", [])
+        check(
+            isinstance(assignments, list) and len(assignments) <= 16,
+            "Up to 16 assignments",
+        )
+        ok = d.get("ok") is True
+        if ok and assignments:
+            check(p["lead"] == actor, "Only the project leader can delegate")
+            check(
+                p["budget"] >= len(assignments) + 1,
+                "Project delegation allowance reached",
+            )
+            batch = uid()
+            for item in assignments:
+                check(
+                    isinstance(item, dict) and item.get("agent") != actor,
+                    "Select another member",
+                )
+                new_job(
+                    s, p, field(item, "agent"), field(item, "task", 6000), actor, batch
+                )
+            p["budget"] -= len(assignments) + 1
+        if ok and actor == p["lead"] and "rules" in d:
+            p["rules"] = field(d, "rules", 4000, True)
+        if ok and d.get("lesson"):
+            a["suggestion"] = field(d, "lesson", 2000)
+        j.update(
+            state="done" if ok else "attention",
+            result=result,
+            ended=time.time(),
+            receipt=j["lease"],
+        )
+        event(s, result[:3000], p["id"], actor, "result" if ok else "alert")
+        if ok and j["batch"]:
+            group = [x for x in J.values() if x["batch"] == j["batch"]]
+            if all(x["state"] == "done" for x in group):
+                new_job(
+                    s,
+                    p,
+                    p["lead"],
+                    "Review these completed assignments and report progress.\n"
+                    + "\n".join(
+                        A[x["agent"]]["name"] + " · " + x["result"][:1200]
+                        for x in group
+                    ),
+                    actor,
+                )
+        return {"accepted": True}
+    if op == "state":
+        return snapshot(s)
+    if op == "handbook":
+        s["handbook"] = field(d, "text", 8000, True)
+        event(s, "Shared handbook updated")
+        return {}
+    if op in ("agent", "key", "disable", "profile"):
+        if op == "agent":
+            name = field(d, "name", 60)
+            check(
+                not any(a["name"].casefold() == name.casefold() for a in A.values()),
+                "That name is in use",
+            )
+            role = field(d, "role")
+            check(role in ROLES, "Select a role")
+            a = dict(
+                id=uid(),
+                name=name,
+                role=role,
+                memory="",
+                suggestion="",
+                machine="",
+                os="",
+                seen=0,
+            )
+            A[a["id"]] = a
+        else:
+            a = require_entry(A, d.get("id"))
+        if op in ("agent", "profile"):
+            runtime = field(d, "runtime")
+            check(
+                runtime in RUNTIMES
+                and (runtime != "Host inventory" or a["role"] == ROLES[2]),
+                "Choose a compatible runtime",
+            )
+            check(
+                not any(
+                    x["agent"] == a["id"]
+                    and x["state"] == "running"
+                    and runtime != a["runtime"]
+                    for x in J.values()
+                ),
+                "Wait for the running assignment",
+            )
+            a.update(
+                runtime=runtime,
+                skills=field(d, "skills", 600, True),
+                memory=field(d, "memory", 8000, True),
+            )
+            if d.get("clear"):
+                a["suggestion"] = ""
+            if op == "profile":
+                event(s, "Profile updated", agent=a["id"])
+                return {}
+        s["keys"] = {k: v for k, v in s["keys"].items() if v != a["id"]}
+        a.update(seen=0, ready=[], machine="", os="", enabled=op != "disable")
+        if not a["enabled"]:
+            event(s, "Access revoked", agent=a["id"])
+            return {}
+        key = token()
+        s["keys"][digest(key)] = a["id"]
+        event(
+            s,
+            "Joined the workforce" if op == "agent" else "Pairing key rotated",
+            agent=a["id"],
+        )
+        return dict(id=a["id"], key=key)
+    if op in ("project", "edit"):
+        lead = field(d, "lead")
+        check(require_entry(A, lead)["role"] == "Leader", "Choose a leader")
+        team = d.get("team", [])
+        check(
+            isinstance(team, list) and all(isinstance(a, str) and a in A for a in team),
+            "Check membership",
+        )
+        team = list(dict.fromkeys([lead] + team))
+        p = (
+            dict(id=uid(), status="active", budget=24, created=time.time())
+            if op == "project"
+            else require_entry(P, d.get("id"))
+        )
+        if op == "edit" and pending(s, p["id"]):
+            check(
+                p["lead"] == lead and set(p["team"]) <= set(team),
+                "Finish open work before removing members or changing leaders",
+            )
+        p.update(
+            name=field(d, "name", 80),
+            goal=field(d, "goal", 4000),
+            repo=field(d, "repo", 300, True),
+            lead=lead,
+            team=team,
+            rules=field(d, "rules", 4000, True),
+            notes=field(d, "notes", 8000, True),
+        )
+        P[p["id"]] = p
+        event(s, "Project created" if op == "project" else "Project updated", p["id"])
+        if op == "project" and d.get("start"):
+            new_job(s, p, lead, p["goal"])
+        return dict(id=p["id"])
+    if op in ("task", "message", "status", "refill"):
+        p = require_entry(P, d.get("project"))
+        if op == "status":
+            status = field(d, "status")
+            check(status in ("paused", "active", "archived"), "Invalid status")
+            check(
+                status != "archived" or not pending(s, p["id"]),
+                "Close open assignments first",
+            )
+            p["status"] = status
+            event(s, "Project " + status, p["id"])
+        elif op == "refill":
+            p["budget"] = 24
+            event(s, "Delegation allowance reset", p["id"])
+        elif op == "message":
+            event(s, field(d, "text", 3000), p["id"], kind="message")
+        else:
+            return {
+                "id": new_job(s, p, field(d, "agent"), field(d, "task", 6000))["id"]
+            }
+        return {}
+    if op in ("retry", "close"):
+        j = require_entry(J, d.get("id"))
+        check(
+            j["state"] == "attention" or (j["state"] == "queued" and op == "close"),
+            "Check assignment status",
+        )
+        j.update(
+            state="queued" if op == "retry" else "closed",
+            lease="",
+            result="" if op == "retry" else j["result"],
+        )
+        event(
+            s,
+            "Assignment " + j["state"] + " · " + j["task"][:120],
+            j["project"],
+            j["agent"],
+        )
+        return {}
+    raise ValueError("Unknown action")
+
+
+class Store:
+    def __init__(self, path):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with closing(sqlite3.connect(path)) as c:
+            c.execute(
+                "CREATE TABLE IF NOT EXISTS state(id INTEGER PRIMARY KEY, data TEXT NOT NULL)"
+            )
+            c.execute(
+                "INSERT OR IGNORE INTO state VALUES(1,?)", (json.dumps(initial()),)
+            )
+            c.commit()
+
+    def run(self, op, d, key=None):
+        with closing(sqlite3.connect(self.path, timeout=10)) as c, c:
+            c.execute("BEGIN IMMEDIATE")
+            raw = c.execute("SELECT data FROM state").fetchone()[0]
+            s = json.loads(raw)
+            actor = None
+            if key is not None:
+                actor = s["keys"].get(digest(key))
+                if not actor:
+                    raise PermissionError("Invalid pairing key")
+            expire(s)
+            answer = dispatch(s, actor, op, d)
+            value = json.dumps(s)
+            if value != raw:
+                c.execute("UPDATE state SET data=?", (value,))
+            return answer
