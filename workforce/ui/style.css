@@ -727,3 +727,6 @@ summary .pill {
     font-size: 11px;
   }
 }
+label[hidden] {
+  display: none;
+}

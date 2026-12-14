@@ -100,14 +100,38 @@ def pending(s, p):
     ]
 
 
+def notify_leader(s, j):
+    p = s["projects"][j["project"]]
+    if (
+        not j["batch"]
+        or j["agent"] == p["lead"]
+        or j.get("notified")
+        or p["budget"] < 1
+    ):
+        return
+    j["notified"] = True
+    p["budget"] -= 1
+    new_job(
+        s,
+        p,
+        p["lead"],
+        "Investigate blocked assignment "
+        + j["id"]
+        + ". Report a recovery plan. Do not repeat the work before owner inspection. Details: "
+        + j["result"][:1200],
+        j["agent"],
+    )
+
+
 def expire(s):
-    for j in s["jobs"].values():
+    for j in list(s["jobs"].values()):
         if j["state"] == "running" and j["expires"] < time.time():
             j.update(
                 state="attention",
                 result="Worker heartbeat lost. Inspect the workspace before retrying.",
             )
             event(s, j["result"], j["project"], j["agent"], "alert")
+            notify_leader(s, j)
 
 
 def agent_info(a):
@@ -117,7 +141,22 @@ def agent_info(a):
     }
 
 
+def engine(data):
+    runtime = field(data, "runtime")
+    check(runtime in RUNTIMES, "Unknown runtime")
+    return dict(
+        runtime=runtime,
+        model=field(data, "model", 120, True),
+        level=field(data, "level", 60, True),
+    )
+
+
+def describe(route):
+    return " · ".join(x for x in route.values() if x)
+
+
 def dispatch(s, actor, op, d):
+    sessions = s.setdefault("sessions", {})
     A, P, J = s["agents"], s["projects"], s["jobs"]
     if actor:
         a = A[actor]
@@ -132,7 +171,15 @@ def dispatch(s, actor, op, d):
             )
         if op == "poll":
             machine = field(d, "machine")
-            check(d.get("runtime") == a["runtime"], "Runtime differs from the roster")
+            options = d.get("engines", [d])
+            check(
+                isinstance(options, list)
+                and 1 <= len(options) <= 30
+                and all(isinstance(x, dict) for x in options),
+                "Invalid worker profiles",
+            )
+            a["engines"] = [engine(x) for x in options]
+            a["matched"] = engine(a) in a["engines"]
             check(
                 not a["machine"] or a["machine"] == machine,
                 "Rotate the key before moving machines",
@@ -143,10 +190,25 @@ def dispatch(s, actor, op, d):
             a["ready"] = [
                 pid for pid, p in P.items() if actor in p["team"] and pid in paths
             ]
-            if any(j["agent"] == actor and j["state"] == "running" for j in J.values()):
+            if not a["matched"]:
                 return {}
-            for j in J.values():
+            running = {
+                j["project"]
+                for j in J.values()
+                if j["agent"] == actor and j["state"] == "running"
+            }
+            limit = a.get("parallel", 3) if a["role"] == "Leader" else 1
+            if len(running) >= limit:
+                return {}
+            for j in sorted(
+                J.values(),
+                key=lambda j: {"High": 0, "Normal": 1, "Low": 2}[
+                    P[j["project"]].get("priority", "Normal")
+                ],
+            ):
                 p = P[j["project"]]
+                if p["id"] in running:
+                    continue
                 if (
                     j["agent"] != actor
                     or j["state"] != "queued"
@@ -154,7 +216,22 @@ def dispatch(s, actor, op, d):
                     or p["id"] not in paths
                 ):
                     continue
+                session = sessions.setdefault(
+                    actor + ":" + p["id"],
+                    dict(
+                        id=uid(),
+                        project=p["id"],
+                        agent=actor,
+                        turns=0,
+                        checkpoint="",
+                        recent=[],
+                    ),
+                )
+                if session.get("engine") != engine(a):
+                    session.update(engine=engine(a), thread=uid())
                 j.update(
+                    engine=engine(a),
+                    session=session["id"],
                     state="running",
                     lease=token(),
                     receipt=None,
@@ -166,6 +243,17 @@ def dispatch(s, actor, op, d):
                 event(s, "Started · " + j["task"][:140], p["id"], actor)
                 return dict(
                     job=j,
+                    session=session,
+                    queued=[
+                        dict(id=x["id"], agent=x["agent"], task=x["task"][:400])
+                        for x in J.values()
+                        if x["state"] == "queued"
+                        and x["source"] == actor
+                        and x["project"] == p["id"]
+                        and x["batch"]
+                    ][:50]
+                    if p["lead"] == actor
+                    else [],
                     identity=agent_info(a),
                     memory=a["memory"],
                     handbook=s["handbook"],
@@ -223,8 +311,33 @@ def dispatch(s, actor, op, d):
                     s, p, field(item, "agent"), field(item, "task", 6000), actor, batch
                 )
             p["budget"] -= len(assignments) + 1
+        if ok and d.get("reassign"):
+            check(
+                actor == p["lead"]
+                and isinstance(d["reassign"], list)
+                and len(d["reassign"]) <= 16,
+                "Only leaders can reassign queued work",
+            )
+            for assignment in d["reassign"]:
+                check(isinstance(assignment, dict), "Expected assignment")
+                target = require_entry(J, assignment.get("id"))
+                check(
+                    target["project"] == p["id"]
+                    and target["source"] == actor
+                    and target["batch"],
+                    "Only your own delegated project work can move",
+                )
+                dispatch(s, None, "reassign", assignment)
         if ok and actor == p["lead"] and "rules" in d:
             p["rules"] = field(d, "rules", 4000, True)
+        if ok and j.get("session"):
+            session = sessions[actor + ":" + p["id"]]
+            session["turns"] += 1
+            session["recent"] = (
+                session["recent"] + [dict(task=j["task"][:1000], result=result[:2000])]
+            )[-5:]
+            session["checkpoint"] = field(d, "checkpoint", 4000, True) or result[:4000]
+            session["updated"] = time.time()
         if ok and d.get("lesson"):
             a["suggestion"] = field(d, "lesson", 2000)
         j.update(
@@ -234,6 +347,8 @@ def dispatch(s, actor, op, d):
             receipt=j["lease"],
         )
         event(s, result[:3000], p["id"], actor, "result" if ok else "alert")
+        if not ok:
+            notify_leader(s, j)
         if ok and j["batch"]:
             group = [x for x in J.values() if x["batch"] == j["batch"]]
             if all(x["state"] == "done" for x in group):
@@ -251,6 +366,34 @@ def dispatch(s, actor, op, d):
         return {"accepted": True}
     if op == "state":
         return snapshot(s)
+    if op == "switch":
+        a = require_entry(A, d.get("id"))
+        selected = engine(d)
+        check(
+            selected in a.get("engines", []),
+            "Profile unavailable. Refresh your worker.",
+        )
+        check(
+            selected["runtime"] != "Host inventory" or a["role"] == ROLES[2],
+            "Inventory requires an administrator",
+        )
+        a.update(**selected, matched=True)
+        event(s, "Next assignments use " + describe(selected), agent=a["id"])
+        return {}
+    if op == "reassign":
+        j = require_entry(J, d.get("id"))
+        check(j["state"] == "queued", "Only queued work can move")
+        p = P[j["project"]]
+        agent = field(d, "agent")
+        check(
+            agent in p["team"] and A[agent]["enabled"], "Select an enabled team member"
+        )
+        check(
+            j["agent"] != p["lead"], "Keep leader assignments with the project leader"
+        )
+        j["agent"] = agent
+        event(s, "Work reassigned to " + A[agent]["name"], p["id"], agent)
+        return {}
     if op == "handbook":
         s["handbook"] = field(d, "text", 8000, True)
         event(s, "Shared handbook updated")
@@ -278,6 +421,25 @@ def dispatch(s, actor, op, d):
         else:
             a = require_entry(A, d.get("id"))
         if op in ("agent", "profile"):
+            role = field(d, "role") if "role" in d else a["role"]
+            check(role in ROLES, "Choose a role")
+            if role != a["role"]:
+                check(
+                    not any(p["lead"] == a["id"] for p in P.values()),
+                    "Change project leadership first",
+                )
+                check(
+                    not any(
+                        j["agent"] == a["id"]
+                        and j["state"] in ("queued", "running", "attention")
+                        for j in J.values()
+                    ),
+                    "Resolve open assignments first",
+                )
+            a["role"] = role
+            parallel = str(d.get("parallel", a.get("parallel", 3)))
+            check(parallel in list("12345678"), "Choose one to eight projects")
+            a["parallel"] = int(parallel)
             runtime = field(d, "runtime")
             check(
                 runtime in RUNTIMES
@@ -293,6 +455,11 @@ def dispatch(s, actor, op, d):
                 ),
                 "Wait for the running assignment",
             )
+            if runtime != a.get("runtime"):
+                check(
+                    not a.get("engines"), "Use Switch model to select a paired runtime"
+                )
+                a.update(model="", level="")
             a.update(
                 runtime=runtime,
                 skills=field(d, "skills", 600, True),
@@ -304,7 +471,15 @@ def dispatch(s, actor, op, d):
                 event(s, "Profile updated", agent=a["id"])
                 return {}
         s["keys"] = {k: v for k, v in s["keys"].items() if v != a["id"]}
-        a.update(seen=0, ready=[], machine="", os="", enabled=op != "disable")
+        a.update(
+            seen=0,
+            ready=[],
+            engines=[],
+            matched=False,
+            machine="",
+            os="",
+            enabled=op != "disable",
+        )
         if not a["enabled"]:
             event(s, "Access revoked", agent=a["id"])
             return {}
@@ -335,7 +510,10 @@ def dispatch(s, actor, op, d):
                 p["lead"] == lead and set(p["team"]) <= set(team),
                 "Finish open work before removing members or changing leaders",
             )
+        priority = d.get("priority", p.get("priority", "Normal"))
+        check(priority in ("High", "Normal", "Low"), "Unknown priority")
         p.update(
+            priority=priority,
             name=field(d, "name", 80),
             goal=field(d, "goal", 4000),
             repo=field(d, "repo", 300, True),

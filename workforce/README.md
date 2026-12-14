@@ -36,7 +36,38 @@ The setup wizard verifies the supplied key with the server, retrieves the assign
 5. For each developer and leader, use a separate configuration and OS account or isolated environment. Choose either a local CLI adapter or a shared-file mailbox in setup. Provision a separate working copy for each identity. A workspace folder by itself contains no application source.
 6. Select **Assign work** and give the leader an objective. Check **Assignments** for missing workspaces, offline workers and results. Project notes arrive with the next job. The leader can return structured work for the team. When every member of a batch succeeds, exactly one review job is queued for the leader. A closed batch member requires manual follow-up.
 
-For a new project, include the existing team and prepare a folder named with the project ID below each member's approved workspace root. The running worker discovers those folders automatically. To use a different existing checkout, set an explicit mapping and restart the worker. Each worker owns one identity and processes one assignment at a time. The UI allows multiple leaders. Two simultaneous projects can use distinct leaders or share one that alternates between jobs.
+For a new project, include the existing team and prepare a folder named with the project ID below each member's approved workspace root. The running worker discovers those folders automatically. To use a different existing checkout, set an explicit mapping and restart the worker. One leader can manage multiple projects concurrently.
+
+## Parallel leaders and model changes
+
+Upgrade the server and workers together. Pause projects and finish current work first. Stop the server and workers, back up the local database, replace the application files, then restart with the original home and worker configuration. Existing identities and pairing keys continue to work. Existing projects default to Normal priority. New session history starts with the first assignment after upgrade.
+
+- **Workforce → leader → Edit profile → Concurrent projects** sets a limit of 1–8, initially 3. Use the continuous worker command, without `--once`. The service and worker both enforce limits. Each leader runs at most one assignment per project at once. Developers and administrators process one job at a time. Use separate, non-overlapping checkout directories. Lowering capacity lets running work finish.
+- **Projects → Edit → Queue priority** changes which eligible project is picked up next. High precedes Normal and Low. Equal priority runs in queue order. Running work is never preempted. Sustained higher priority demand can delay lower priority jobs.
+- **Workforce → agent → Project sessions** shows checkpoints and active work. Each agent and project pair has a stable Maestro session, its own last five task and result excerpts, and a checkpoint up to 4,000 characters. Return a checkpoint in the response or Maestro uses the start of the result. The worker supplies MAESTRO_SESSION plus MAESTRO_THREAD. The thread key changes when a different model profile first takes a turn. CLI adapters can map that key to their own conversation store. There is no automatic transfer of a vendor's private conversation state.
+- **Assignments → Reassign** moves a queued non-leader assignment. Leaders also receive a queued list of their own delegated work and can respond with `"reassign":[{"id":"job-id","agent":"team-id"}]` for that project. When a delegated job fails or its lease expires, one diagnostic assignment goes to the project leader if allowance remains. It costs one automatic slot. The original job stays on hold. Inspect the existing work before choosing Retry or Close.
+- **Workforce → agent → Edit profile → Role** changes the job type. Resolve all open work for that identity and transfer any projects it leads first. Switch away from Host inventory before leaving the administrator role.
+
+### Switch runtime, model or reasoning level
+
+Each choice maps to one explicit command registered locally. There is no automatic substitution between providers. On the agent machine run the following with your configuration filename:
+
+```console
+python worker.py agent.json --add-profile
+python worker.py agent.json --check
+python worker.py agent.json
+```
+
+Enter the runtime label, exact model ID, optional level or effort, and an argument array for a locally approved adapter. Example using an illustrative local adapter and model:
+
+```json
+["/opt/team/adapter", "--model", "model-a", "--effort", "high"]
+```
+
+Repeat for each combination, then restart that worker once. Leave the original command as the default. The executable must be installed. The adapter must actually select the named provider, model and effort through the arguments or MAESTRO_RUNTIME, MAESTRO_MODEL and MAESTRO_LEVEL. Maestro cannot verify what a provider ran from the label. Check the provider's own run evidence. File-based workers must implement the selection at the receiving end when using a file transport.
+
+Open **Workforce → agent → Switch model**, select a registered profile and choose **Apply profile**. Changes apply to future starts on every assigned project. Active jobs retain their original command. If the selected route disappears, new jobs wait. A new provider receives the approved identity memory, shared handbook, project instructions, messages and session excerpts. Check that the project permits this before switching. Model settings are separate from team roles.
+
 
 ## Connecting different machines
 
@@ -80,7 +111,7 @@ Example leader response, with the agent ID taken from the supplied team list:
 }
 ```
 
-The worker may return only result, ok, assignments, rules and lesson. Only the assigned leader can delegate or update project rules. Each project starts with 24 automatic slots. A batch uses one per child and one for the return review. There are at most 16 children in one response. The owner can replenish the allowance. Manual assignments are separate. These are work limits, not token or billing limits.
+The worker may return only result, ok, assignments, rules, reassign, checkpoint and lesson. Only the assigned leader can delegate or update project rules. Each project starts with 24 automatic slots. A batch uses one per child and one for the return review. There are at most 16 children in one response. The owner can replenish the allowance. Manual assignments are separate. These are work limits, not token or billing limits.
 
 ## File transport
 
@@ -98,7 +129,7 @@ The agent reads the request JSON and writes the same basename ending in `.result
 - Pause prevents new starts. Running assignments can finish. Revocation disconnects a worker and cannot guarantee termination of its processes or descendants. Stop local processes first. Default command timeout is one hour and is configurable per worker.
 - Set `--home` to change the local storage directory. The default is `~/.maestro-workforce`. Back up office.db while the server is stopped. Keep the database on a local disk. The preview serializes transactions over one SQLite state document, with a 500-event dashboard window and an unbounded stored history. It targets small trusted teams.
 - The console has one owner. Keep it private. Memory, results and project data are plaintext on disk. Use isolated accounts, restrictive permissions and approved CLI settings. Commands inherit local account access and environment. A working directory is not a sandbox. No privileged package installer, remote shell service, model subscriptions, provider credentials or automatic Git promotion are included.
-- On restart workers reconnect by key. Each run gets the current handbook, curated identity memory, project notes, team roster and up to 25 recent messages and results. Native model sessions are not restored. Router labels can be changed without discarding the identity. Reconfigure the local worker to match.
+- On restart workers reconnect by key. Each run gets the current handbook, curated identity memory, project notes, team roster and up to 25 recent messages and results. Native model sessions are not restored. Switch registered profiles without discarding the identity.
 
 ## Verification
 

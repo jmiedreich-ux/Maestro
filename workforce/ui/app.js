@@ -143,6 +143,26 @@ function feed(items) {
       .join("") || empty("Activity will appear here.")
   );
 }
+function engineName(a) {
+  return [a.runtime, a.model || "Worker default", a.level]
+    .filter(Boolean)
+    .join(" · ");
+}
+function sessions(a) {
+  const current = J.filter((j) => j.agent === a.id && j.state === "running");
+  const cap = a.role === "Leader" ? a.parallel || 3 : 1;
+  const list = vals(state.sessions || {}).filter((x) => x.agent === a.id);
+  return panel(
+    "Project sessions",
+    `<div class="pad"><b>${current.length} of ${cap} slots in use</b><small>One active assignment per project</small></div>` +
+      list
+        .map((x) => {
+          const active = current.find((j) => j.project === x.project);
+          return `<details id="session-${x.id}"><summary>${active ? pill("Running", "run") : pill("Saved", "good")} ${esc(P[x.project].name)} · ${x.turns} completed</summary><p>${esc(engineName(x.engine))}</p><small>Session ${x.id}</small>${active ? '<p class="text">' + esc(active.task) + "</p>" : ""}<div class="text">${esc(x.checkpoint || "Waiting for the first result.")}</div></details>`;
+        })
+        .join(""),
+  );
+}
 function queueHint(j) {
   if (j.state !== "queued") return "";
   const a = A[j.agent];
@@ -153,11 +173,20 @@ function queueHint(j) {
         ? "Worker disabled"
         : !online(a)
           ? "Waiting for worker"
-          : !a.ready?.includes(j.project)
-            ? "Workspace missing"
-            : busy(a)
-              ? "Worker busy"
-              : "Awaiting pickup";
+          : a.matched === false
+            ? "Model unavailable"
+            : !a.ready?.includes(j.project)
+              ? "Workspace missing"
+              : J.some(
+                    (x) =>
+                      x.agent === a.id &&
+                      x.state === "running" &&
+                      x.project === j.project,
+                  ) ||
+                  J.filter((x) => x.agent === a.id && x.state === "running")
+                    .length >= (a.role === "Leader" ? a.parallel || 3 : 1)
+                ? "Worker busy"
+                : "Awaiting pickup";
   return " · " + reason;
 }
 function jobRows(jobs) {
@@ -165,7 +194,7 @@ function jobRows(jobs) {
     jobs
       .map(
         (j) =>
-          `<details id="job-${j.id}"><summary>${badge(j)} ${esc(j.task.slice(0, 80))}${j.task.length > 80 ? "…" : ""}<small>${esc(P[j.project].name)} · ${esc(A[j.agent].name)} · ${elapsed(j.created)}${queueHint(j)}</small></summary><p class="text">${esc(j.task)}</p>${j.result ? "<pre>" + esc(j.result) + "</pre>" : ""}<small>${j.attempt} attempts · ${j.id}</small><div class="actions">${j.state === "attention" ? btn("retry", "Retry", "rotate-ccw", "", j.id) : ""}${["attention", "queued"].includes(j.state) ? btn("close", "Close assignment", "", "danger", j.id) : ""}</div></details>`,
+          `<details id="job-${j.id}"><summary>${badge(j)} ${esc(j.task.slice(0, 80))}${j.task.length > 80 ? "…" : ""}<small>${esc(P[j.project].name)} · ${esc(A[j.agent].name)} · ${elapsed(j.created)}${queueHint(j)}</small></summary><p class="text">${esc(j.task)}</p>${j.result ? "<pre>" + esc(j.result) + "</pre>" : ""}<small>${j.attempt} attempts · ${j.id} ${j.engine ? " · " + esc(engineName(j.engine)) : ""}</small><div class="actions">${j.state === "queued" && j.agent !== P[j.project].lead ? btn("reassign", "Reassign", "users", "", j.id) : ""}${j.state === "attention" ? btn("retry", "Retry", "rotate-ccw", "", j.id) : ""}${["attention", "queued"].includes(j.state) ? btn("close", "Close assignment", "", "danger", j.id) : ""}</div></details>`,
       )
       .join("") || empty("No assignments in this view.")
   );
@@ -234,7 +263,11 @@ function project(p) {
   return (
     title(
       p.name,
-      p.status.toUpperCase() + " · Led by " + A[p.lead].name,
+      p.status.toUpperCase() +
+        " · " +
+        (p.priority || "Normal") +
+        " priority · Led by " +
+        A[p.lead].name,
       act("edit", "Edit", "pencil") +
         act(
           p.status === "active" ? "paused" : "active",
@@ -253,11 +286,12 @@ function person(a) {
   return (
     title(
       a.name,
-      a.role + " · " + a.runtime,
-      btn("profile", "Edit profile", "pencil", "", a.id) +
+      a.role + " · " + engineName(a),
+      btn("switch", "Switch model", "refresh-cw", "", a.id) +
+        btn("profile", "Edit profile", "pencil", "", a.id) +
         btn("connect", "Connect worker", "plug", "primary", a.id),
     ) +
-    `<div class="grid"><div>${panel("Identity", `<div class="pad">${presence(a)}<p>${esc(a.skills || "No specialties recorded.")}</p><p>${esc([a.machine, a.os, a.seen ? elapsed(a.seen) : "No heartbeat yet"].filter(Boolean).join(" · "))}</p><small>Agent ID ${a.id}</small></div>`)}${panel("Individual memory", `<div class="pad text">${esc(a.memory || "No saved lessons yet.")}${a.suggestion ? "<p>Suggested lesson</p>" + esc(a.suggestion) + btn("profile", "Review suggestion", "", "link", a.id) : ""}</div>`)}${panel("Work history", jobRows(J.filter((j) => j.agent === a.id)))}</div><div>${panel("Projects", projects.map(projectRow).join("") || empty("No projects yet."))}${a.enabled ? btn("disable", "Revoke worker access", "", "danger", a.id) : ""}</div></div>`
+    `<div class="grid"><div>${panel("Identity", `<div class="pad">${presence(a)}<p>${esc(a.skills || "No specialties recorded.")}</p><p>${esc([a.machine, a.os, a.seen ? elapsed(a.seen) : "No heartbeat yet"].filter(Boolean).join(" · "))}</p><small>Agent ID ${a.id}</small></div>`)}${sessions(a)}${panel("Individual memory", `<div class="pad text">${esc(a.memory || "No saved lessons yet.")}${a.suggestion ? "<p>Suggested lesson</p>" + esc(a.suggestion) + btn("profile", "Review suggestion", "", "link", a.id) : ""}</div>`)}${panel("Work history", jobRows(J.filter((j) => j.agent === a.id)))}</div><div>${panel("Projects", projects.map(projectRow).join("") || empty("No projects yet."))}${a.enabled ? btn("disable", "Revoke worker access", "", "danger", a.id) : ""}</div></div>`
   );
 }
 function paint() {
@@ -425,12 +459,54 @@ function action(op, id) {
     return show("Activity", `<div class="text">${esc(e.text)}</div>`);
   }
   if (op === "connect") return connect(a);
+  if (op === "switch") {
+    const options = (a.engines || []).filter(
+      (r) =>
+        a.role === "System administrator" || r.runtime !== "Host inventory",
+    );
+    const cmd = `<p>To add another runtime, model or effort level, run this on the worker and restart it. Use your own configuration filename.</p><pre>python worker.py ${id}.json --add-profile</pre>`;
+    if (!options.length)
+      return show(
+        "Switch model",
+        "<p>Connect the worker first to see its approved profiles.</p>" +
+          cmd +
+          btn("connect", "Connect worker", "plug", "primary", id),
+      );
+    return show(
+      "Switch model",
+      select(
+        "choice",
+        "Worker profiles",
+        options.map((r, i) => ({ id: String(i), name: engineName(r) })),
+        String(options.findIndex((r) => engineName(r) === engineName(a))),
+      ) +
+        "<p>Applies to the next assignment across all projects. Running jobs finish on their current model. The new provider receives your shared instructions, agent memory and project context.</p>" +
+        cmd,
+      "Apply profile",
+      (d) => save("switch", { id, ...options[Number(d.choice)] }),
+    );
+  }
+  if (op === "reassign") {
+    const j = state.jobs[id];
+    return show(
+      "Reassign queued work",
+      select(
+        "agent",
+        "Team member",
+        P[j.project].team
+          .map((x) => A[x])
+          .filter((x) => x.enabled && x.id !== j.agent),
+      ),
+      "Reassign",
+      (d) => save(op, { ...d, id }),
+    );
+  }
   if (["agent", "profile", "leader"].includes(op)) {
     const admin = "System administrator";
     show(
       a ? "Edit agent" : "Add agent",
       (a
-        ? ""
+        ? select("role", "Role", ["Developer", "Leader", admin], a.role)
         : field("name", "Agent name") +
           select(
             "role",
@@ -439,17 +515,25 @@ function action(op, id) {
             op === "leader" ? "Leader" : "Developer",
           )) +
         select(
-          "runtime",
-          "Runtime",
-          [
-            "Codex CLI",
-            "Claude Code CLI",
-            "Qwen CLI",
-            "Custom CLI",
-            "Host inventory",
-          ],
-          a?.runtime,
+          "parallel",
+          "Concurrent projects",
+          ["1", "2", "3", "4", "5", "6", "7", "8"],
+          String(a?.parallel || 3),
         ) +
+        (a?.engines?.length
+          ? `<input type="hidden" name="runtime" value="${esc(a.runtime)}"><small>${esc(engineName(a))} · Use Switch model to change this.</small>`
+          : select(
+              "runtime",
+              "Runtime",
+              [
+                "Codex CLI",
+                "Claude Code CLI",
+                "Qwen CLI",
+                "Custom CLI",
+                "Host inventory",
+              ],
+              a?.runtime,
+            )) +
         field("skills", "Skills and experience", a?.skills, false, true) +
         field("memory", "Individual memory", a?.memory, true, true) +
         (a?.suggestion
@@ -467,6 +551,11 @@ function action(op, id) {
         }
       },
     );
+    const parallel = modal.querySelector("[name=parallel]").parentElement;
+    const role = modal.querySelector("[name=role]");
+    const display = () => (parallel.hidden = role.value !== "Leader");
+    display();
+    role.addEventListener("change", display);
     if (!a)
       modal.querySelector("[name=role]").onchange = (e) => {
         const s = modal.querySelector("[name=runtime]");
@@ -489,6 +578,12 @@ function action(op, id) {
         field("goal", "Objective", p?.goal, true) +
         field("repo", "Repository reference (optional)", p?.repo, false, true) +
         select("lead", "Project leader", leaders, p?.lead) +
+        select(
+          "priority",
+          "Queue priority",
+          ["High", "Normal", "Low"],
+          p?.priority || "Normal",
+        ) +
         "<div><b>Available team</b><small>The leader is automatically included.</small>" +
         vals(A)
           .map((x) =>

@@ -281,6 +281,144 @@ open(os.environ['MAESTRO_RESULT'],'w').write(json.dumps(dict(result='Plan', assi
         self.assertEqual(j["state"], "attention")
         self.assertIn("7", j["result"])
 
+    def test_parallel_worker_and_model_handoff(self):
+        self.serve()
+        other = self.project("Parallel")
+        for pid in (self.p, other):
+            (self.path / pid).mkdir()
+        client = Client(self.base, self.lead["key"])
+        script = """import json,sys,time,os,pathlib
+root=pathlib.Path.cwd()
+ctx=json.loads(sys.stdin.read().splitlines()[-1])
+assert os.environ['MAESTRO_PROJECT']==root.name
+assert ctx['session']['id']==os.environ['MAESTRO_SESSION']
+assert not ctx['session']['recent']
+(root/'started').touch()
+for _ in range(150):
+ if (root/'release').exists():break
+ time.sleep(.05)
+else:raise RuntimeError()
+print(json.dumps(dict(result='stage one',checkpoint=root.name+' checkpoint')))
+"""
+        follow = """import sys,os,json,pathlib
+ctx=json.loads(sys.stdin.read().splitlines()[-1])
+assert ctx['session']['checkpoint']==pathlib.Path.cwd().name+' checkpoint'
+assert os.environ['MAESTRO_LEVEL']=='deep'
+assert os.environ['MAESTRO_MODEL']=='test-model'
+assert os.environ['MAESTRO_RUNTIME']=='Codex CLI'
+print('second adapter')
+"""
+        option = dict(runtime="Codex CLI", model="test-model", level="deep")
+        cfg = dict(
+            workspace_root=str(self.path),
+            runtime="Custom CLI",
+            command=[sys.executable, "-c", script],
+            profiles=[dict(**option, command=[sys.executable, "-c", follow])],
+        )
+        with ThreadPoolExecutor(3) as pool:
+            jobs = [execute(client, cfg, pool) for _ in range(2)]
+            for _ in range(100):
+                if all(
+                    (self.path / pid / "started").exists() for pid in (self.p, other)
+                ):
+                    break
+                time.sleep(0.04)
+            self.assertEqual(len(list(self.path.glob("*/started"))), 2)
+            self.db.run(
+                "task", dict(project=self.p, agent=self.lead["id"], task="continue")
+            )
+            self.assertFalse(execute(client, cfg, pool))
+            self.db.run("switch", dict(**option, id=self.lead["id"]))
+            state = self.state()
+            self.assertEqual(
+                [
+                    j["engine"]["runtime"]
+                    for j in state["jobs"].values()
+                    if j["state"] == "running"
+                ],
+                ["Custom CLI"] * 2,
+            )
+            for pid in (self.p, other):
+                (self.path / pid / "release").touch()
+            for job in jobs:
+                self.assertTrue(job.result())
+        sessions = Store(self.file).run("state", {})["sessions"]
+        before = sessions[self.lead["id"] + ":" + self.p]
+        self.assertNotEqual(before["id"], sessions[self.lead["id"] + ":" + other]["id"])
+        self.assertFalse(execute(client, {**cfg, "profiles": []}))
+        self.assertTrue(execute(client, cfg))
+        after = self.state()["sessions"][self.lead["id"] + ":" + self.p]
+        self.assertEqual(after["turns"], 2)
+        self.assertEqual(after["checkpoint"], "second adapter")
+        self.assertEqual(before["id"], after["id"])
+        self.assertNotEqual(before["thread"], after["thread"])
+        self.assertNotIn(other, str(after))
+        with self.assertRaises(ValueError):
+            self.db.run(
+                "switch",
+                dict(id=self.lead["id"], runtime="Qwen CLI", model="not-installed"),
+            )
+
+    def test_leader_capacity_priority_and_reassignment(self):
+        second = self.project("Later")
+        p = self.state()["projects"][second]
+        self.db.run("edit", {**p, "priority": "High"})
+        self.db.run(
+            "profile", dict(id=self.lead["id"], parallel="1", runtime="Custom CLI")
+        )
+        first = self.poll(self.lead, [self.p, second])["job"]
+        self.assertEqual(first["project"], second)
+        self.assertFalse(self.poll(self.lead))
+        self.finish(self.lead, first)
+        held = self.db.run(
+            "task", dict(project=self.p, agent=self.dev["id"], task="Check host")
+        )
+        self.db.run("reassign", dict(id=held["id"], agent=self.admin["id"]))
+        self.assertEqual(self.state()["jobs"][held["id"]]["agent"], self.admin["id"])
+        with self.assertRaises(ValueError):
+            self.db.run(
+                "profile",
+                dict(id=self.lead["id"], runtime="Custom CLI", role="Developer"),
+            )
+
+    def test_reject_overlapping_workspace(self):
+        cfg = dict(
+            runtime="Custom CLI",
+            projects={
+                "one": dict(workspace=str(self.path)),
+                "two": dict(workspace=str(self.path / "child")),
+            },
+        )
+        with self.assertRaisesRegex(ValueError, "overlapping"):
+            execute(None, cfg)
+
+    def test_leader_can_move_queued_work_and_get_one_blocker(self):
+        j = self.poll(self.lead)["job"]
+        self.finish(
+            self.lead, j, assignments=[dict(agent=self.admin["id"], task="Inspect")]
+        )
+        self.db.run(
+            "task", dict(project=self.p, agent=self.lead["id"], task="Check in")
+        )
+        check = self.poll(self.lead)
+        item = check["queued"][0]
+        self.finish(
+            self.lead,
+            check["job"],
+            reassign=[dict(id=item["id"], agent=self.dev["id"])],
+        )
+        job = self.poll(self.dev)["job"]
+        for _ in range(2):
+            self.db.run(
+                "finish",
+                dict(id=job["id"], lease=job["lease"], ok=False, result="Blocked"),
+                self.dev["key"],
+            )
+        follow = self.poll(self.lead)["job"]
+        self.assertIn(job["id"], follow["task"])
+        self.assertFalse(self.poll(self.lead))
+        self.assertEqual(self.state()["jobs"][job["id"]]["state"], "attention")
+
 
 if __name__ == "__main__":
     unittest.main()
