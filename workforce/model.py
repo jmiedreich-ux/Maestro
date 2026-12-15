@@ -82,7 +82,7 @@ def new_job(s, p, agent, task, source="", batch=""):
 
 def snapshot(s):
     return {
-        **{k: v for k, v in s.items() if k not in ("keys", "jobs")},
+        **{k: v for k, v in s.items() if k not in ("keys", "jobs", "tickets", "mail")},
         "events": s["events"][-500:],
         "jobs": {
             k: {a: b for a, b in v.items() if a not in ("lease", "receipt")}
@@ -155,11 +155,68 @@ def describe(route):
     return " · ".join(x for x in route.values() if x)
 
 
+def relay(s, actor, op, d):
+    mail = s.setdefault("mail", {})
+    if op == "send":
+        p = require_entry(s["projects"], d.get("project"))
+        target = field(d, "to")
+        check(
+            p["status"] != "archived"
+            and actor in p["team"]
+            and target in p["team"]
+            and actor != target,
+            "Choose another member of this project",
+        )
+        check(s["agents"][target]["enabled"], "Recipient disabled")
+        key = field(d, "key", 128)
+        mid = digest(json.dumps([actor, p["id"], key]))
+        data = dict(
+            sender=actor, to=target, project=p["id"], text=field(d, "text", 8000)
+        )
+        if mid in mail:
+            check(
+                all(mail[mid][k] == v for k, v in data.items()),
+                "Message key reused with different content",
+            )
+        else:
+            mail[mid] = dict(id=mid, **data, created=time.time(), delivered=False)
+            event(
+                s,
+                "Runtime message to " + s["agents"][target]["name"],
+                p["id"],
+                actor,
+                "relay",
+            )
+        return dict(id=mid)
+
+    def eligible(m):
+        p = s["projects"][m["project"]]
+        return m["to"] == actor and actor in p["team"] and p["status"] != "archived"
+
+    if op == "receive":
+        return dict(
+            messages=[
+                m
+                for m in mail.values()
+                if not m["delivered"]
+                and eligible(m)
+                and m["project"] in d.get("projects", [])
+            ][:12]
+        )
+    m = require_entry(mail, d.get("id"))
+    check(eligible(m), "Wrong recipient")
+    if not m["delivered"]:
+        m["delivered"] = time.time()
+    return dict(accepted=True)
+
+
 def dispatch(s, actor, op, d):
     sessions = s.setdefault("sessions", {})
     A, P, J = s["agents"], s["projects"], s["jobs"]
     if actor:
         a = A[actor]
+        if op in ("send", "receive", "ack"):
+            return relay(s, actor, op, d)
         if op == "identity":
             return dict(
                 identity=agent_info(a),
@@ -184,7 +241,12 @@ def dispatch(s, actor, op, d):
                 not a["machine"] or a["machine"] == machine,
                 "Rotate the key before moving machines",
             )
-            a.update(seen=time.time(), machine=machine, os=field(d, "os"))
+            a.update(
+                seen=time.time(),
+                machine=machine,
+                os=field(d, "os"),
+                service=field(d, "service", 100, True),
+            )
             paths = d.get("projects", [])
             check(isinstance(paths, list), "Expected project list")
             a["ready"] = [
@@ -364,6 +426,20 @@ def dispatch(s, actor, op, d):
                     actor,
                 )
         return {"accepted": True}
+    if op == "ticket":
+        a = require_entry(A, d.get("id"))
+        check(a["enabled"], "Enable this identity first")
+        check(
+            not any(
+                j["state"] == "running" and j["agent"] == a["id"] for j in J.values()
+            ),
+            "Let active assignments finish before pairing",
+        )
+        secret = token()
+        s.setdefault("tickets", {})[a["id"]] = dict(
+            hash=digest(secret), expires=time.time() + 600
+        )
+        return dict(ticket=secret)
     if op == "state":
         return snapshot(s)
     if op == "switch":
@@ -470,6 +546,7 @@ def dispatch(s, actor, op, d):
             if op == "profile":
                 event(s, "Profile updated", agent=a["id"])
                 return {}
+        s.get("tickets", {}).pop(a["id"], None)
         s["keys"] = {k: v for k, v in s["keys"].items() if v != a["id"]}
         a.update(
             seen=0,
@@ -590,6 +667,39 @@ class Store:
             actor = None
             if key is not None:
                 actor = s["keys"].get(digest(key))
+                if not actor and op == "pair":
+                    actor = next(
+                        (
+                            aid
+                            for aid, t in s.get("tickets", {}).items()
+                            if t["hash"] == digest(key) and t["expires"] > time.time()
+                        ),
+                        None,
+                    )
+                    if actor:
+                        a = s["agents"][actor]
+                        check(
+                            not any(
+                                j["state"] == "running" and j["agent"] == actor
+                                for j in s["jobs"].values()
+                            ),
+                            "Active assignments must finish first",
+                        )
+                        s["tickets"].pop(actor)
+                        s["keys"] = {k: v for k, v in s["keys"].items() if v != actor}
+                        new_key = token()
+                        s["keys"][digest(new_key)] = actor
+                        a.update(
+                            machine=field(d, "machine"),
+                            os=field(d, "os"),
+                            seen=0,
+                            ready=[],
+                            engines=[],
+                            matched=False,
+                        )
+                        event(s, "Runtime paired on " + a["machine"], agent=actor)
+                        c.execute("UPDATE state SET data=?", (json.dumps(s),))
+                        return dict(key=new_key, agent=actor, **engine(a))
                 if not actor:
                     raise PermissionError("Invalid pairing key")
             expire(s)

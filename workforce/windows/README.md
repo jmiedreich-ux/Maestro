@@ -1,0 +1,53 @@
+# Maestro Runtime for Windows x64
+
+A Windows Service Control Manager worker for one permanent agent identity. Multiple identities can run on the same machine. The unsigned preview includes the official embedded CPython runtime and its license. No Python installation is required on the worker PC.
+
+## Start the server
+
+On the trusted Maestro host, run this from the **workforce** folder, replacing the example private IP with that machine's actual IPv4 address. Use Python 3.12+ and OpenSSL 3 on the server.
+
+```console
+python maestro.py --runtime-host 192.168.1.20
+```
+
+Keep the server running. The dashboard stays local on port 8765. Runtime workers initiate HTTPS connections to port 8766 on the chosen interface. Use a trusted LAN or VPN and restrict inbound server traffic to the participating computers. Do not expose this preview to the public internet. The installer does not open any ports. Use --runtime-port to select a different port. Preserve the server's home, database, TLS key and certificate. The generated certificate lasts 365 days. A new address or certificate requires fresh pairing.
+
+## Install one worker
+
+1. In the Maestro dashboard open **Workforce**, create or select an agent and choose **Connect worker → Create pairing code → Generate code**. The code contains the server address, certificate and a one-use secret. It expires after ten minutes. Pairing replaces the previous worker key for that identity. Stop any old worker first.
+2. Extract the complete Windows runtime ZIP to a private local folder. Copy the code onto the Windows clipboard through a trusted channel. Keep the code private. Never accept a code from an unknown server.
+3. Double-click **Setup.cmd** on the PC. Approve Windows administrator access, confirm clipboard use and check the server address in the confirmation dialog. Clear clipboard history afterward. The installer registers an automatic Windows service. Look for **Maestro Runtime** in services.msc and confirm that Workforce shows the machine online.
+4. For a first functional check use a **System administrator** agent with **Host inventory**. Add it to a project, send it an assignment and open the result in Maestro. Other runtimes start with file transport. The installer does not install a coding tool or reuse a signed-in desktop session.
+
+## Operate the service
+
+Each service has an identity-specific name such as MaestroRuntime-0123456789ab. It runs as a Windows virtual service account under NT SERVICE. The installation directory is under Program Files with the same name. Stop or restart it in **services.msc**. The runtime checks for work automatically on boot without desktop sign-in. Connection errors are retried. Unexpected service exits have recovery actions. A manually stopped service stays stopped until restarted or the PC boots.
+
+Pause the project and let running jobs finish before maintenance. Stopping a service cannot undo external effects. Inspect uncertain work before retrying it. A running service is not proof of a working model connection. Verify the dashboard heartbeat and a real assignment.
+
+- **runtime.json** stores configuration. **binding.key** is the worker secret. Only administrators and the service should have access. The service can write to the data directory.
+- **data/service.log** records service start and stop events. Check Windows Event Viewer for startup errors.
+- **data/work/PROJECT** is a separate local working directory per project. The worker creates empty directories for assigned projects. Populate them with the correct checkouts before giving development assignments.
+- **data/jobs/maestro/PROJECT/AGENT** receives file-based tasks. The local agent writes a matching result file. See the workforce guide for the request and response format.
+- **data/messages/PROJECT** holds inbox, outbox, sent and rejected directories for communication with other runtime workers. Each side uses its own local disk.
+- To use a local CLI instead of file transport, stop the service. As administrator edit runtime.json, change transport to cli and provide a command array with an absolute executable path and arguments. Configure the CLI for the service identity. Use trusted adapters only, since the child runs under the service account. Restart the service. Never assume interactive user credentials, mapped drives or a user PATH are available.
+
+## Communicate across machines
+
+Write a new file under the project's outbox using a unique filename for each message. Save first as a temporary file, then rename it to a name such as update-001.json. Use the destination agent's ID from Workforce.
+
+```json
+{"to":"0123456789ab","text":"The import check is complete. Please review the sample."}
+```
+
+The local runtime sends the message through the Maestro hub. The sender's file moves to sent after hub acceptance. The destination runtime places the message in its local inbox and acknowledges delivery. A recipient can be offline when the sender posts. Delivered means written to disk, not read by an AI. Check rejected for malformed messages, unauthorized destinations or filename conflicts. The hub retains messages in its local database. Neither a shared drive nor a direct connection between the workers is required.
+
+## Remove or re-pair
+
+Run **Remove.cmd** from the installed Program Files directory. Confirm the service is gone in services.msc. Revoke the worker's access in Maestro. The local key is deleted on removal. Source checkouts, messages and settings remain. Back up and move that folder before reinstallation. If setup fails after pairing, issue a fresh code before retrying.
+
+## Build and acceptance
+
+To build the ZIP from source run `python windows/build.py` from the workforce directory. The build verifies the [official CPython 3.13.12 embedded x64 archive](https://www.python.org/downloads/release/python-31312/) against its pinned SHA-256. The archive can also be passed with --runtime. The service host uses the native Windows service dispatcher.
+
+The Linux test suite covers HTTPS enrollment, expired and reused codes, offline delivery, duplicate sends, listener restart and project scope. Windows acceptance still requires a real install, service-account access check, reboot without sign-in, inventory assignment, cross-host message and service removal on a Windows x64 test machine.

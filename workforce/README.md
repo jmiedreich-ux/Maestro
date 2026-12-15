@@ -18,6 +18,10 @@ The trial uses five worker identities on the current computer, two projects and 
 
 The real console opens a private local link. Keep the terminal open. Use the newest printed link after restarting. The owner key changes on restart, paired worker keys persist. Use `--no-browser` on a headless host or `--port 8890` to change the port. Ctrl+C stops the console. Pause projects and let work finish before scheduled maintenance.
 
+## Windows service and network setup
+
+Start with the [Windows runtime guide](windows/README.md) for remote agents. The Windows ZIP includes its own interpreter. Use **Setup.cmd** and a one-time code from Workforce. The paired Windows service starts at boot. It automatically prepares empty project folders and enables local file transport or administrator inventory. Use the manual CLI setup below for standalone, interactive workers.
+
 ## First team
 
 1. Open **Workforce → Add agent**. Create a leader, a developer and a system administrator. Save each one-time key separately in a secret manager. Lost keys can be rotated from the agent page.
@@ -71,13 +75,16 @@ Open **Workforce → agent → Switch model**, select a registered profile and c
 
 ## Connecting different machines
 
-The console listens only on 127.0.0.1. For each remote Windows or Linux machine, use an authenticated SSH tunnel to the console host. The host needs a configured SSH server. Keep the tunnel open in another terminal.
+Start the server with `python maestro.py --runtime-host 192.168.1.20`, using the server's own LAN or VPN IPv4 address. The host needs OpenSSL 3 for first-time certificate creation. The local owner console and the worker-only HTTPS listener on port 8766 are separate. Without --runtime-host only loopback is enabled. Keep this preview on a trusted network.
+
+For Windows use the [automatic service installer](windows/README.md). For Linux use a private configuration directory, select **Connect worker → Create pairing code** on the dashboard and run:
 
 ```console
-ssh -N -L 8765:127.0.0.1:8765 account@console-host
+python worker.py agent.json --pair
+python worker.py agent.json
 ```
 
-Use the default server URL in setup. There are no inbound worker ports. For unattended workers inject MAESTRO_KEY through a local secret manager, otherwise the runner prompts on startup. Run one worker under each trusted service account. Configuration files do not contain pairing keys. The wizard writes these files locally and refuses to overwrite them.
+Protect the adjacent agent.key file and agent.json. Direct pairing starts in file mode, except for the built-in administrator inventory. See the Windows guide for the same mailbox protocol on either platform. Agents may exchange messages using local outbox and inbox folders under the relay_root setting. The CLI receives MAESTRO_MAILBOX and the job includes mailbox. A shared drive is optional.
 
 ## CLI adapter contract
 
@@ -138,6 +145,6 @@ python -m unittest -v
 python trial.py --headless
 ```
 
-Local Linux checks cover concurrency, restart, late results, access isolation, duplicate responses, setup, new workspace discovery, mailbox transport, real child processes, inventory and delegated review. Browser checks exercised creating a leader and project, queuing work, pausing, resuming, posting notes and navigating on a narrow viewport. Windows execution, a physical multi-host shared drive, live model sessions, long-duration behavior and independent review are pending. Keep the preview on its feature branch until those checks are complete.
+Local Linux checks cover concurrency, restart, late results, access isolation, duplicate responses, setup, new workspace discovery, mailbox transport, real child processes, inventory and delegated review. Browser checks exercised creating a leader and project, queuing work, pausing, resuming, posting notes and navigating on a narrow viewport. Windows service execution, physical multi-host delivery, live model sessions, long-duration behavior and independent review are pending. Keep the preview on its feature branch until those checks are complete.
 
 Icons are from Lucide. See LICENSE-icons.txt.

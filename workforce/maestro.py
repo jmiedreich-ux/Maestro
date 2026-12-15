@@ -1,8 +1,9 @@
-"""Local owner console. Remote workers connect through an encrypted tunnel."""
+"""Local owner console. Optional separate HTTPS runtime hub."""
 
 import argparse, json, os, secrets, webbrowser, threading
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import runtime_hub
 from model import Store, token
 
 UI = Path(__file__).with_name("ui")
@@ -25,6 +26,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
+        if getattr(self.server, "remote", False):
+            return self.send(404, {})
         files = {
             "/": ("index.html", "text/html; charset=utf-8"),
             "/app.js": ("app.js", "text/javascript"),
@@ -49,13 +52,25 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(data, dict):
                 raise ValueError("Expected an object")
             prefix, op = self.path.rsplit("/", 1)
+            if getattr(self.server, "remote", False) and prefix != "/worker":
+                return self.send(404, {})
             if prefix == "/api" and secrets.compare_digest(
                 key.encode(), self.server.owner.encode()
             ):
                 key = None
             elif prefix != "/worker":
                 raise PermissionError
+            if key is None and op == "ticket" and not hasattr(self.server, "endpoint"):
+                raise ValueError("Enable the runtime listener first")
             res = self.server.store.run(op, data, key)
+            if op == "ticket" and key is None:
+                res = {
+                    "code": runtime_hub.invitation(
+                        self.server, res["ticket"], data["id"]
+                    )
+                }
+            if op == "state":
+                res["endpoint"] = getattr(self.server, "endpoint", "")
             if op == "state":
                 res["demo"] = self.server.demo
             self.send(200, res)
@@ -135,6 +150,10 @@ def examples(db):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument(
+        "--runtime-host", help="Local IPv4 address for the worker-only HTTPS hub"
+    )
+    ap.add_argument("--runtime-port", type=int, default=8766)
     ap.add_argument("--demo", action="store_true")
     ap.add_argument("--no-browser", action="store_true")
     ap.add_argument("--home", type=Path, default=Path.home() / ".maestro-workforce")
@@ -144,6 +163,12 @@ def main():
     srv = server(
         args.home / ("demo.db" if args.demo else "office.db"), args.port, args.demo
     )
+    hub = None
+    if args.runtime_host:
+        hub = runtime_hub.start(
+            srv, Handler, args.runtime_host, args.runtime_port, args.home
+        )
+        print("Runtime listener", srv.endpoint, flush=True)
     if args.demo:
         examples(srv.store)
     url = f"http://127.0.0.1:{srv.server_port}/#{srv.owner}"
@@ -155,6 +180,9 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        if hub:
+            hub.shutdown()
+            hub.server_close()
         srv.server_close()
 
 

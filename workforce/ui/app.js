@@ -291,7 +291,7 @@ function person(a) {
         btn("profile", "Edit profile", "pencil", "", a.id) +
         btn("connect", "Connect worker", "plug", "primary", a.id),
     ) +
-    `<div class="grid"><div>${panel("Identity", `<div class="pad">${presence(a)}<p>${esc(a.skills || "No specialties recorded.")}</p><p>${esc([a.machine, a.os, a.seen ? elapsed(a.seen) : "No heartbeat yet"].filter(Boolean).join(" · "))}</p><small>Agent ID ${a.id}</small></div>`)}${sessions(a)}${panel("Individual memory", `<div class="pad text">${esc(a.memory || "No saved lessons yet.")}${a.suggestion ? "<p>Suggested lesson</p>" + esc(a.suggestion) + btn("profile", "Review suggestion", "", "link", a.id) : ""}</div>`)}${panel("Work history", jobRows(J.filter((j) => j.agent === a.id)))}</div><div>${panel("Projects", projects.map(projectRow).join("") || empty("No projects yet."))}${a.enabled ? btn("disable", "Revoke worker access", "", "danger", a.id) : ""}</div></div>`
+    `<div class="grid"><div>${panel("Identity", `<div class="pad">${presence(a)}<p>${esc(a.skills || "No specialties recorded.")}</p><p>${esc([a.machine, a.os, a.seen ? elapsed(a.seen) : "No heartbeat yet"].filter(Boolean).join(" · "))}</p><small>Agent ID ${a.id} ${a.service ? " · " + esc(a.service) : ""}</small></div>`)}${sessions(a)}${panel("Individual memory", `<div class="pad text">${esc(a.memory || "No saved lessons yet.")}${a.suggestion ? "<p>Suggested lesson</p>" + esc(a.suggestion) + btn("profile", "Review suggestion", "", "link", a.id) : ""}</div>`)}${panel("Work history", jobRows(J.filter((j) => j.agent === a.id)))}</div><div>${panel("Projects", projects.map(projectRow).join("") || empty("No projects yet."))}${a.enabled ? btn("disable", "Revoke worker access", "", "danger", a.id) : ""}</div></div>`
   );
 }
 function paint() {
@@ -424,9 +424,9 @@ function connect(a, key) {
     config.command = ["/absolute/path/to/your-cli-adapter"];
   show(
     "Connect " + esc(a.name),
-    `${key ? "<p>Save this pairing key now. It is shown once. Enter it when the worker prompts you.</p><pre>" + esc(key) + "</pre>" + btn("copy", "Copy pairing key", "copy") : "<p>Use your existing pairing key or rotate it to replace this worker.</p>" + btn("key", "Rotate key", "refresh-cw", "", a.id)}<p>On the worker machine, open the workforce folder and run these commands. Use an SSH tunnel for a remote server.</p><pre>python worker.py ${a.id}.json --setup
+    `<h3>Windows service</h3>${state.endpoint ? "<p>" + esc(state.endpoint) + "</p><p>Copy a one-time code, then run Setup.cmd on the Windows PC. Pairing replaces the existing worker key. Stop the previous worker first.</p>" + btn("ticket", "Create pairing code", "plug", "primary", a.id) : "<p>Start the server with its LAN address to enable remote workers.</p><pre>python maestro.py --runtime-host YOUR_LAN_IP</pre>"}<details><summary>Manual worker setup</summary>${key ? "<p>Save this pairing key now. It is shown once. Enter it when the worker prompts you.</p><pre>" + esc(key) + "</pre>" + btn("copy", "Copy pairing key", "copy") : "<p>Use your existing pairing key or rotate it to replace this worker.</p>" + btn("key", "Rotate key", "refresh-cw", "", a.id)}<p>On the worker machine, open the workforce folder and run these commands. For local workers only.</p><pre>python worker.py ${a.id}.json --setup
 python worker.py ${a.id}.json --check
-python worker.py ${a.id}.json</pre><p>The setup wizard asks for this key. Keep it available for future starts. Add a directory named with the project ID under the workspace root to enable new work.</p><details><summary>Manual configuration</summary><pre>${esc(JSON.stringify(config, null, 2))}</pre></details><small>${Object.keys(projects).length ? "Use a separate checkout per developer." : "Add this agent to a project, then reopen Connect worker for its workspace mapping."}</small>${btn("dismiss", "Done", "", "primary")}`,
+python worker.py ${a.id}.json</pre><p>The setup wizard asks for this key. Keep it available for future starts. Add a directory named with the project ID under the workspace root to enable new work.</p><details><summary>Manual configuration</summary><pre>${esc(JSON.stringify(config, null, 2))}</pre></details><small>${Object.keys(projects).length ? "Use a separate checkout per developer." : "Add this agent to a project, then reopen Connect worker for its workspace mapping."}</small></details>${btn("dismiss", "Done", "", "primary")}`,
   );
   if (key)
     modal.querySelector("[data-action=copy]").onclick = async (e) => {
@@ -457,6 +457,38 @@ function action(op, id) {
   if (op === "event") {
     const e = state.events.find((x) => x.id === id);
     return show("Activity", `<div class="text">${esc(e.text)}</div>`);
+  }
+  if (op === "ticket") {
+    return show(
+      "Runtime pairing",
+      "<p>Use this only on a trusted machine. The new registration will replace this agent’s previous key.</p>",
+      "Generate code",
+      async () => {
+        const { code } = await api("ticket", { id });
+        show(
+          "Pair " + esc(a.name),
+          '<p>Expires in ten minutes and works once. Copy on the Windows PC or transfer securely. Run Setup.cmd and approve installation. Clear clipboard history afterward.</p><textarea id="code" readonly aria-label="Pairing code">' +
+            esc(code) +
+            "</textarea>" +
+            btn("copyPair", "Copy code", "copy", "primary") +
+            "<small>Linux · python worker.py agent.json --pair</small>" +
+            btn("dismiss", "Done"),
+        );
+      },
+    );
+  }
+  if (op === "copyPair") {
+    const el = $("#code");
+    el.select();
+    navigator.clipboard
+      .writeText(el.value)
+      .then(
+        () =>
+          (modal.querySelector("[data-action=copyPair]").textContent =
+            "Copied"),
+      )
+      .catch(() => el.select());
+    return;
   }
   if (op === "connect") return connect(a);
   if (op === "switch") {
