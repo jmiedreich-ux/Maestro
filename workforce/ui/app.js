@@ -34,11 +34,13 @@ let state,
   filter = "all",
   timer,
   epoch = 0;
-if (/^#[A-Za-z0-9_-]{43}$/.test(location.hash)) {
+if (window.maestroNetwork) pages.machines = ["Machines", "plug"];
+if (!window.maestroNetwork && /^#[A-Za-z0-9_-]{43}$/.test(location.hash)) {
   sessionStorage.setItem("key", location.hash.slice(1));
   history.replaceState(null, "", "/");
 }
 async function api(op, d = {}) {
+  if (window.maestroNetwork) return window.maestroNetwork.api(op, d);
   const r = await fetch("/api/" + op, {
     method: "POST",
     headers: {
@@ -286,6 +288,7 @@ function project(p) {
   );
 }
 function runtimeUpdates(a) {
+  if (window.maestroNetwork) return "";
   if (a.local || (!a.installed && a.os !== "Windows")) return "";
   const current = a.installed,
     release = state.release,
@@ -363,6 +366,7 @@ function person(a) {
   );
 }
 function paint() {
+  window.maestroNetwork?.account();
   const here = location.hash.slice(1) || "home";
   if (here !== route) filter = "all";
   route = here;
@@ -395,6 +399,7 @@ function paint() {
     "Workspace " + ico("chevron-right") + "<b>" + pages[current][0] + "</b>";
   const open = [...view.querySelectorAll("details[open]")].map((x) => x.id);
   const screens = {
+    machines: () => window.maestroNetwork.machines(),
     home,
     projects: () =>
       title(
@@ -627,6 +632,7 @@ function runtimeSettings(a) {
 }
 
 function connect(a, key) {
+  if (window.maestroNetwork) return window.maestroNetwork.assign(a);
   const projects = Object.fromEntries(
     vals(P)
       .filter((p) => p.team.includes(a.id))
@@ -660,6 +666,7 @@ async function save(op, d) {
   return res;
 }
 function action(op, id) {
+  if (window.maestroNetwork?.action(op, id)) return;
   if (op === "dismiss") return modal.close();
   if (op === "filter") {
     filter = id;

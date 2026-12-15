@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sign in · Maestro</title>
+    <link rel="stylesheet" href="/login.css" />
+  </head>
+  <body>
+    <main>
+      <section class="intro">
+        <div class="logo">
+          <svg
+            viewBox="0 0 36 36"
+            width="32"
+            height="32"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="4.5"
+            stroke-linecap="round"
+          >
+            <path d="M4 25V13 M11 30V6 M18 24V12 M25 30V6 M32 25V13" /></svg
+          >Maestro
+        </div>
+        <svg class="traces" aria-hidden="true" viewBox="0 0 390 240">
+          <defs>
+            <path
+              id="curve"
+              d="M-40 150 C65 160 65 24 180 105S300 236 420 40"
+            />
+          </defs>
+          <g stroke="#a891ff" fill="none">
+            <use href="#curve" y="-35" />
+            <use href="#curve" y="-25" />
+            <use href="#curve" y="-15" />
+            <use href="#curve" y="-5" />
+            <use href="#curve" y="5" />
+            <use href="#curve" y="15" />
+            <use href="#curve" y="25" />
+            <use href="#curve" y="35" />
+          </g>
+          <g stroke="#44355d" stroke-width="4" fill="#f0e7ff">
+            <circle cx="180" cy="90" r="7" />
+            <circle cx="180" cy="130" r="7" />
+            <circle cx="180" cy="70" r="7" />
+          </g>
+        </svg>
+        <div class="device"><span></span>Paired console</div>
+      </section>
+      <section class="login">
+        <h1>Sign in</h1>
+        <p>Use your Maestro owner account.</p>
+        <form>
+          <label
+            >Username<input
+              name="username"
+              autocomplete="username"
+              required
+              maxlength="64"
+              autofocus
+          /></label>
+          <label
+            >Password<input
+              type="password"
+              name="password"
+              autocomplete="current-password"
+              required
+              maxlength="256"
+          /></label>
+          <button>Sign in to Maestro</button>
+          <div role="alert" id="error"></div>
+        </form>
+      </section>
+    </main>
+    <script src="/login.js"></script>
+  </body>
+</html>

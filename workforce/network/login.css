@@ -1,0 +1,136 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  background: #f5f4fa;
+  margin: 0;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  font: 15px/1.45 system-ui;
+  color: #242334;
+  padding: 22px;
+}
+main {
+  width: min(850px, 100%);
+  display: grid;
+  grid-template-columns: 44% 56%;
+  overflow: hidden;
+  border-radius: 22px;
+  background: white;
+  box-shadow: 0 22px 64px #27234116;
+}
+.intro {
+  background: linear-gradient(155deg, #211c38, #372b5a);
+  color: white;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 38px;
+  overflow: hidden;
+}
+.logo,
+.device {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.logo {
+  font-weight: 700;
+  font-size: 26px;
+  letter-spacing: -1px;
+}
+.logo svg {
+  color: #bcaafb;
+}
+.traces {
+  width: calc(100% + 76px);
+  margin: 20px -38px;
+}
+.device {
+  font-size: 13px;
+  color: #d5cee7;
+}
+.device span {
+  height: 8px;
+  width: 8px;
+  background: #70e7be;
+  border-radius: 50%;
+}
+.login {
+  padding: 62px 12% 34px;
+}
+h1 {
+  font-size: 30px;
+  letter-spacing: -1px;
+  margin: 0;
+}
+p {
+  margin: 5px 0 30px;
+  color: #716f82;
+}
+label {
+  display: block;
+  font-weight: 600;
+  font-size: 14px;
+  margin-bottom: 18px;
+}
+input,
+button {
+  width: 100%;
+  padding: 13px;
+  font: inherit;
+  border-radius: 9px;
+  border: 1px solid #dbd9e6;
+}
+input {
+  margin-top: 7px;
+  font-weight: 400;
+}
+input:focus {
+  outline: 2px solid #a796ed;
+  outline-offset: 1px;
+}
+button {
+  background: #6343ce;
+  color: white;
+  border: 0;
+  font-weight: 600;
+  cursor: pointer;
+  margin-top: 8px;
+}
+button:hover {
+  background: #5436ba;
+}
+#error {
+  min-height: 30px;
+  color: #973344;
+  font-size: 13px;
+  margin-top: 12px;
+}
+@media (max-width: 670px) {
+  body {
+    padding: 16px;
+  }
+  main {
+    display: block;
+    max-width: 430px;
+  }
+  .intro {
+    padding: 22px;
+    flex-direction: row;
+    align-items: center;
+  }
+  .logo {
+    font-size: 20px;
+  }
+  .traces {
+    display: none;
+  }
+  .device {
+    font-size: 12px;
+  }
+  .login {
+    padding: 30px 24px 15px;
+  }
+}

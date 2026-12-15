@@ -1,0 +1,412 @@
+"""Owner API. Only a verified console connection can enter the ASGI application."""
+
+import re
+from pathlib import Path
+from typing import Literal
+
+import httpx
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.security import HTTPBearer
+from pydantic import BaseModel, Field
+
+from model import Store
+from worker import LocalAgents
+
+from .identity import Registry
+
+
+class Login(BaseModel):
+    username: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=1, max_length=256)
+
+
+class Invitation(BaseModel):
+    name: str
+    role: Literal["console", "worker"]
+    hours: int = Field(default=0, ge=0, le=8760)
+
+
+class Agent(BaseModel):
+    name: str
+    role: Literal["Leader", "Developer", "System administrator"]
+    runtime: str
+    skills: str = ""
+    memory: str = ""
+    parallel: int = Field(default=3, ge=1, le=8)
+
+
+class Profile(BaseModel):
+    role: str
+    runtime: str
+    skills: str = ""
+    memory: str = ""
+    parallel: int = Field(default=3, ge=1, le=8)
+    clear: bool = False
+
+
+class Project(BaseModel):
+    name: str
+    goal: str
+    lead: str
+    team: list[str] = []
+    notes: str = ""
+    rules: str = ""
+    repo: str = ""
+    priority: Literal["Low", "Normal", "High"] = "Normal"
+    start: bool = False
+
+
+class Text(BaseModel):
+    text: str
+
+
+class Assignment(BaseModel):
+    task: str
+    agent: str
+
+
+class Assignee(BaseModel):
+    agent: str
+
+
+class Route(BaseModel):
+    runtime: str
+    model: str = ""
+    level: str = ""
+
+
+class RuntimeCommand(BaseModel):
+    action: Literal[
+        "apply", "start", "stop", "restart", "applyStart", "auth", "test", "original"
+    ]
+    runtime: str = ""
+    model: str = ""
+    level: str = ""
+
+
+class ProjectStatus(BaseModel):
+    status: Literal["active", "paused", "archived"]
+
+
+class Target(BaseModel):
+    machine: str
+
+
+class Hub:
+    def __init__(self, home, broker):
+        self.home = Path(home)
+        self.registry = Registry(home)
+        self.broker = broker
+        self.store = Store(self.home / "office.db")
+        self.agents = LocalAgents(self.store)
+        self.online = {}
+        self.app = create_api(self)
+        self.changed = lambda: None
+
+    def close(self):
+        self.agents.close()
+
+    async def handle(self, pid, request):
+        peer = self.registry.get(pid)
+        if not peer:
+            raise PermissionError
+        if peer["role"] == "worker":
+            return await self.worker(pid, request)
+        method, path = request["method"], request["path"]
+        if (
+            method not in ("GET", "POST", "PUT", "DELETE")
+            or not re.fullmatch(r"/api/v1/[A-Za-z0-9_./-]+", path)
+            or ".." in path
+        ):
+            raise PermissionError
+        session = request.get("token", "")
+        if not isinstance(session, str) or not re.fullmatch(
+            r"[A-Za-z0-9_-]{0,64}", session
+        ):
+            raise PermissionError
+        transport = httpx.ASGITransport(app=self.app, raise_app_exceptions=False)
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://internal"
+        ) as client:
+            response = await client.request(
+                method,
+                path,
+                json=request.get("data", {}),
+                headers={"X-Peer": pid, "Authorization": "Bearer " + session},
+            )
+        if method != "GET":
+            self.registry.record(pid, method + " " + path, str(response.status_code))
+            if response.is_success:
+                self.changed()
+        try:
+            body = response.json()
+        except ValueError:
+            body = {"error": "Server error"}
+        return {"status": response.status_code, "body": body}
+
+    async def worker(self, pid, request):
+        # This channel never handles an owner method. The device and each agent
+        # have distinct credentials. A key is usable only on its assigned peer.
+        import asyncio
+
+        op = request.get("op")
+        if op == "offers":
+            return dict(
+                offers=self.registry.offers(pid), members=self.registry.members(pid)
+            )
+        if op == "accept":
+            agent = request["agent"]
+            ticket = request["ticket"]
+            if not any(
+                x["agent"] == agent and x["ticket"] == ticket
+                for x in self.registry.offers(pid)
+            ):
+                raise PermissionError
+            identity = self.registry.get(pid)
+            result = self.store.run(
+                "pair", dict(machine=identity["name"], os=request["os"]), ticket
+            )
+            self.registry.finish_offer(pid, agent, ticket, result["key"])
+            self.changed()
+            return dict(**result, machine=identity["name"])
+        if op not in {
+            "identity",
+            "sync",
+            "checked",
+            "poll",
+            "beat",
+            "finish",
+            "send",
+            "receive",
+            "ack",
+        }:
+            raise PermissionError
+        key = request.get("key", "")
+        if not key or not self.registry.assigned(pid, key):
+            raise PermissionError
+        if op in {"sync", "poll"}:
+            request["data"]["machine"] = self.registry.get(pid)["name"]
+        result = await asyncio.to_thread(
+            self.store.run, op, request.get("data", {}), key
+        )
+        if op in {"finish", "send", "checked"} or op == "poll" and result:
+            self.changed()
+        return result
+
+
+def create_api(hub):
+    app = FastAPI(
+        title="Maestro Network",
+        version="1.0.0",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+    )
+    bearer = HTTPBearer(auto_error=False)
+
+    def auth(req: Request, cred=Depends(bearer)):
+        if cred:
+            name = hub.registry.authenticated(req.headers["X-Peer"], cred.credentials)
+            if name:
+                return name
+        raise HTTPException(401, "Sign in to continue.")
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(req, exc):
+        return JSONResponse({"error": "Check the required fields."}, status_code=422)
+
+    @app.exception_handler(ValueError)
+    async def error(req, exc):
+        return JSONResponse({"error": str(exc)[:220]}, status_code=400)
+
+    @app.exception_handler(PermissionError)
+    async def denied(req, exc):
+        return JSONResponse({"error": "Access denied."}, status_code=403)
+
+    @app.post("/api/v1/sessions")
+    def login(req: Request, d: Login):
+        try:
+            return {
+                "token": hub.registry.login(
+                    req.headers["X-Peer"], d.username, d.password
+                )
+            }
+        except PermissionError:
+            raise HTTPException(401, "Check your username and password.")
+        except TimeoutError as exc:
+            raise HTTPException(429, str(exc))
+
+    from fastapi import APIRouter
+
+    api = APIRouter(prefix="/api/v1", dependencies=[Depends(auth)])
+
+    @api.get("/session")
+    def session(name=Depends(auth)):
+        return dict(owner=name)
+
+    @api.delete("/sessions/current")
+    def logout(req: Request, cred=Depends(bearer)):
+        hub.registry.logout(req.headers["X-Peer"], cred.credentials)
+        return {}
+
+    @api.get("/openapi.json")
+    def schema():
+        return app.openapi()
+
+    def state():
+        snapshot = hub.store.run("state", {})
+        for agent in snapshot["agents"].values():
+            if agent.get("local"):
+                agent["local"] = True
+        return snapshot
+
+    @api.get("/workspace")
+    def workspace(req: Request, name=Depends(auth)):
+        return dict(
+            **state(),
+            owner=name,
+            network=True,
+            peers=peers(),
+            console=req.headers["X-Peer"],
+            demo=False,
+        )
+
+    @api.get("/machines")
+    def peers():
+        rows = hub.registry.peers()
+        for r in rows:
+            if r["status"] == "active":
+                r["connection"] = hub.online.get(r["id"], "offline")
+            if r["role"] == "worker":
+                r["agents"] = hub.registry.members(r["id"])
+        return rows
+
+    @api.post("/machines/invitations", status_code=201)
+    def invite(d: Invitation):
+        return dict(code=hub.registry.invite(d.name, d.role, d.hours, hub.broker))
+
+    @api.delete("/machines/{machine}")
+    def revoke(machine: str, req: Request):
+        if machine == req.headers["X-Peer"]:
+            raise ValueError(
+                "Use another console or the local admin command to revoke this device."
+            )
+        hub.registry.revoke(machine)
+        return {}
+
+    @api.get("/agents")
+    def agents():
+        return list(state()["agents"].values())
+
+    @api.get("/projects")
+    def projects():
+        return list(state()["projects"].values())
+
+    @api.get("/assignments")
+    def assignments():
+        return list(state()["jobs"].values())
+
+    @api.get("/events")
+    def events():
+        return state()["events"]
+
+    @api.get("/audit")
+    def audit():
+        with hub.registry.tx() as c:
+            return [
+                dict(r)
+                for r in c.execute("SELECT * FROM audit ORDER BY rowid DESC LIMIT 200")
+            ]
+
+    def run(op, **d):
+        return hub.store.run(op, d)
+
+    @api.post("/agents", status_code=201)
+    def create_agent(d: Agent):
+        return {"id": run("agent", **d.model_dump())["id"]}
+
+    @api.put("/agents/{agent}")
+    def profile(agent: str, d: Profile):
+        return run("profile", id=agent, **d.model_dump())
+
+    @api.post("/agents/{agent}/attach")
+    def attach(agent: str):
+        run("attach", id=agent)
+        hub.registry.unassign(agent)
+        hub.agents.launch()
+        return {}
+
+    @api.post("/agents/{agent}/runtime", status_code=202)
+    def control(agent: str, d: RuntimeCommand):
+        return run("control", id=agent, **d.model_dump())
+
+    @api.put("/agents/{agent}/profile")
+    def switch(agent: str, d: Route):
+        return run("switch", id=agent, **d.model_dump())
+
+    @api.post("/agents/{agent}/disable")
+    def disable(agent: str):
+        run("disable", id=agent)
+        hub.registry.unassign(agent)
+        return {}
+
+    @api.post("/agents/{agent}/enable")
+    def enable(agent: str):
+        if state()["agents"].get(agent, {}).get("enabled"):
+            raise ValueError("Already enabled")
+        run("key", id=agent)
+        return {}
+
+    @api.post("/agents/{agent}/pair")
+    def pair(agent: str, d: Target):
+        machine = hub.registry.get(d.machine)
+        if not machine or machine["role"] != "worker":
+            raise ValueError("Select an enrolled worker machine")
+        result = run("ticket", id=agent)
+        hub.registry.pending_agent(agent, d.machine, result["ticket"])
+        return {"agent": agent, "machine": d.machine}
+
+    @api.post("/projects", status_code=201)
+    def create_project(d: Project):
+        return run("project", **d.model_dump())
+
+    @api.put("/projects/{project}")
+    def edit(project: str, d: Project):
+        return run("edit", id=project, **d.model_dump())
+
+    @api.put("/projects/{project}/status")
+    def status(project: str, d: ProjectStatus):
+        return run("status", project=project, **d.model_dump())
+
+    @api.post("/projects/{project}/refill")
+    def refill(project: str):
+        return run("refill", project=project)
+
+    @api.post("/projects/{project}/notes", status_code=201)
+    def note(project: str, d: Text):
+        return run("message", project=project, text=d.text)
+
+    @api.post("/projects/{project}/assignments", status_code=202)
+    def task(project: str, d: Assignment):
+        return run("task", project=project, **d.model_dump())
+
+    @api.put("/handbook")
+    def handbook(d: Text):
+        return run("handbook", text=d.text)
+
+    @api.put("/assignments/{job}/agent")
+    def move(job: str, d: Assignee):
+        return run("reassign", id=job, agent=d.agent)
+
+    @api.post("/assignments/{job}/retry", status_code=202)
+    def retry(job: str):
+        return run("retry", id=job)
+
+    @api.post("/assignments/{job}/close")
+    def close(job: str):
+        return run("close", id=job)
+
+    app.include_router(api)
+    return app

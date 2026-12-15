@@ -1,0 +1,184 @@
+"""The only browser listener is on the paired console's loopback interface."""
+
+import asyncio
+from pathlib import Path
+
+from aiohttp import web
+
+HERE = Path(__file__).resolve().parent
+UI = HERE.parent / "ui"
+POLICY = "default-src 'self'; connect-src 'self' ws://127.0.0.1:{port}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
+
+
+def application(node, port):
+    if node.device["role"] != "console":
+        raise PermissionError("This device is not a console")
+    host = f"127.0.0.1:{port}"
+    cookie = "maestro_" + node.device["peer"][:12]
+    watchers = set()
+
+    @web.middleware
+    async def guard(req, handler):
+        if req.host != host:
+            raise web.HTTPForbidden()
+        if req.method not in ("GET", "HEAD") or req.path == "/api/v1/live":
+            if req.headers.get("Origin") != "http://" + host:
+                raise web.HTTPForbidden()
+        if (
+            req.path.startswith("/api/")
+            and req.path != "/api/v1/live"
+            and req.headers.get("X-Maestro") != "1"
+        ):
+            raise web.HTTPForbidden()
+        if not node.online.is_set():
+            if req.path.startswith("/api/"):
+                return web.json_response({"error": "Peer offline"}, status=503)
+            return web.Response(
+                text="Waiting for the paired Maestro server. This page will retry.",
+                status=503,
+                headers={"Refresh": "4", "Cache-Control": "no-store"},
+            )
+        try:
+            res = await handler(req)
+        except (ValueError, TimeoutError, ConnectionError):
+            res = web.json_response(
+                {"error": "Connection interrupted. Verify the result before retrying."},
+                status=503,
+            )
+        if not res.prepared:
+            res.headers.update(
+                {
+                    "Cache-Control": "no-store",
+                    "Referrer-Policy": "no-referrer",
+                    "X-Content-Type-Options": "nosniff",
+                    "Content-Security-Policy": POLICY.format(port=port),
+                }
+            )
+        return res
+
+    async def call(req, path, method="GET", data=None):
+        return await node.request(
+            dict(
+                method=method,
+                path=path,
+                data=data or {},
+                token=req.cookies.get(cookie, ""),
+            )
+        )
+
+    async def gateway(req):
+        data = await req.json() if req.can_read_body else {}
+        result = await call(req, req.path, req.method, data)
+        status = result["status"]
+        content = result["body"]
+        if isinstance(content, dict) and "detail" in content and status >= 400:
+            content = {"error": content["detail"]}
+        if req.path == "/api/v1/sessions" and status == 200:
+            res = web.json_response({"authenticated": True})
+            res.set_cookie(
+                cookie,
+                content["token"],
+                path="/",
+                max_age=43200,
+                httponly=True,
+                samesite="Strict",
+            )
+        else:
+            res = web.json_response(content, status=status)
+        if (
+            status == 401
+            or req.path == "/api/v1/sessions/current"
+            and req.method == "DELETE"
+        ):
+            res.del_cookie(cookie, path="/")
+        return res
+
+    def notify():
+        for evt in list(watchers):
+            evt.set()
+
+    node.change = notify
+
+    async def live(req):
+        if (await call(req, "/api/v1/session"))["status"] != 200:
+            raise web.HTTPUnauthorized()
+        sock = web.WebSocketResponse(heartbeat=15, max_msg_size=100)
+        await sock.prepare(req)
+        evt = asyncio.Event()
+        watchers.add(evt)
+
+        async def reader():
+            async for _ in sock:
+                break
+            evt.set()
+
+        task = asyncio.create_task(reader())
+        try:
+            while not sock.closed:
+                try:
+                    await asyncio.wait_for(evt.wait(), 20)
+                except TimeoutError:
+                    pass
+                if task.done() or not node.online.is_set():
+                    break
+                if (await call(req, "/api/v1/session"))["status"] != 200:
+                    break
+                if evt.is_set():
+                    evt.clear()
+                    await sock.send_str("changed")
+        except (ConnectionError, TimeoutError, ValueError):
+            pass
+        finally:
+            watchers.discard(evt)
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            await sock.close()
+        return sock
+
+    async def asset(req):
+        if req.path == "/":
+            authenticated = (await call(req, "/api/v1/session"))["status"] == 200
+            if not authenticated:
+                return web.Response(
+                    text=(HERE / "login.html").read_text(encoding="utf-8"),
+                    content_type="text/html",
+                )
+            index = (
+                (UI / "index.html")
+                .read_text(encoding="utf-8")
+                .replace(
+                    '<script src="/app.js">',
+                    '<script src="/network.js"></script><script src="/app.js">',
+                )
+            )
+            return web.Response(text=index, content_type="text/html")
+        name = req.path[1:]
+        if name not in {
+            "login.js",
+            "login.css",
+            "network.js",
+            "app.js",
+            "style.css",
+            "icons.svg",
+        }:
+            raise web.HTTPNotFound()
+        if (
+            name in ("app.js", "network.js")
+            and (await call(req, "/api/v1/session"))["status"] != 200
+        ):
+            raise web.HTTPUnauthorized()
+        src = HERE if name in ("network.js", "login.js", "login.css") else UI
+        return web.Response(
+            body=(src / name).read_bytes(),
+            content_type={
+                "css": "text/css",
+                "js": "text/javascript",
+                "svg": "image/svg+xml",
+            }[name.split(".")[-1]],
+        )
+
+    app = web.Application(middlewares=[guard], client_max_size=180000)
+    app.router.add_get("/api/v1/live", live)
+    app.router.add_route("*", "/api/v1/{path:.*}", gateway)
+    app.router.add_get("/{name:.*}", asset)
+    return app
