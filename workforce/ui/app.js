@@ -47,6 +47,7 @@ async function api(op, d = {}) {
     },
     body: JSON.stringify(d),
   });
+  if (op === "bootstrap" && r.ok) return r.blob();
   const data = await r.json();
   if (!r.ok) throw Error(data.error || "Request failed");
   return data;
@@ -284,6 +285,67 @@ function project(p) {
     `<div class="grid"><div>${panel("Project brief", `<div class="pad"><div class="text">${esc(p.goal)}</div><small>${esc(p.repo)} · Project ID ${p.id}</small>${p.rules ? '<h3>Team rules</h3><p class="text">' + esc(p.rules) + "</p>" : ""}${p.notes ? '<h3>Project memory</h3><p class="text">' + esc(p.notes) + "</p>" : ""}</div>`, act("message", "Leave note", "message-square"))}${panel("Assignments", jobRows(jobs))}</div><div>${panel("Project team", roster(p.team.map((x) => A[x])))}${panel("Leader allowance", `<div class="pad">${p.budget} assignments remaining<p>Each delegation and return to the leader uses one slot.</p>${btn("refill", "Reset to 24", "", "link", p.id)}</div>`)}${panel("Activity", feed(state.events.filter((e) => e.project === p.id).slice(-12)))}${p.status !== "archived" ? act("archived", "Archive project", "archive") : ""}</div></div>`
   );
 }
+function runtimeUpdates(a) {
+  if (a.local || (!a.installed && a.os !== "Windows")) return "";
+  const current = a.installed,
+    release = state.release,
+    u = a.update || {};
+  const version = release?.version;
+  let body = "";
+  if (!current) {
+    body =
+      "<p>One-time setup required. Pause this worker’s projects and wait for running assignments to finish. On the Windows machine, extract the upgrade and run <b>Upgrade.cmd</b> as administrator. It keeps the existing pairing and settings.</p>";
+    if (release)
+      body += btn(
+        "bootstrap",
+        "Download upgrade",
+        "arrow-up-right",
+        "primary",
+        a.id,
+      );
+  } else {
+    body = `<div class="row"><b>Installed · ${esc(current.version)}</b><small>Server · ${esc(version || "Unavailable")}</small></div>`;
+    if (u.status === "waiting") {
+      body +=
+        "<p>Waiting for the worker to connect and finish active assignments. New assignments are held.</p>" +
+        btn("cancelUpdate", "Cancel update", "", "", a.id);
+    } else if (u.status === "applying") {
+      body += "<p>Installing and checking the connection…</p>";
+    } else {
+      if (["failed", "rolled back"].includes(u.status))
+        body +=
+          "<p>Last update " +
+          esc(u.status) +
+          ". Check the service log before retrying.</p>";
+      if (
+        release &&
+        current.digest === release.digest &&
+        version === current.version
+      )
+        body += "<p>Up to date with this server.</p>";
+      else if (
+        release &&
+        version.localeCompare(current.version, undefined, { numeric: true }) > 0
+      )
+        body += btn(
+          "queueUpdate",
+          "Update to " + esc(version),
+          "refresh-cw",
+          "primary",
+          a.id,
+        );
+      else if (release)
+        body += "<p>Check the server release. A newer version is required.</p>";
+    }
+  }
+  if (!release)
+    body += "<p>No verified worker package is available from this server.</p>";
+  return panel(
+    "Windows runtime",
+    '<div class="pad release">' + body + "</div>",
+  );
+}
+
 function person(a) {
   const projects = vals(P).filter((p) => p.team.includes(a.id));
   return (
@@ -297,7 +359,7 @@ function person(a) {
         btn("profile", "Edit profile", "pencil", "", a.id) +
         btn("connect", "Connect worker", "plug", "", a.id),
     ) +
-    `<div class="grid"><div>${panel("Identity", `<div class="pad">${presence(a)}<p>${esc(a.skills || "No specialties recorded.")}</p><p>${esc([a.machine, a.os, a.seen ? elapsed(a.seen) : "No heartbeat yet"].filter(Boolean).join(" · "))}</p><small>Agent ID ${a.id} ${a.service ? " · " + esc(a.service) : ""}</small></div>`)}${sessions(a)}${panel("Individual memory", `<div class="pad text">${esc(a.memory || "No saved lessons yet.")}${a.suggestion ? "<p>Suggested lesson</p>" + esc(a.suggestion) + btn("profile", "Review suggestion", "", "link", a.id) : ""}</div>`)}${panel("Work history", jobRows(J.filter((j) => j.agent === a.id)))}</div><div>${panel("Projects", projects.map(projectRow).join("") || empty("No projects yet."))}${a.enabled ? btn("disable", "Revoke worker access", "", "danger", a.id) : ""}</div></div>`
+    `<div class="grid"><div>${panel("Identity", `<div class="pad">${presence(a)}<p>${esc(a.skills || "No specialties recorded.")}</p><p>${esc([a.machine, a.os, a.seen ? elapsed(a.seen) : "No heartbeat yet"].filter(Boolean).join(" · "))}</p><small>Agent ID ${a.id} ${a.service ? " · " + esc(a.service) : ""}</small></div>`)}${runtimeUpdates(a)}${sessions(a)}${panel("Individual memory", `<div class="pad text">${esc(a.memory || "No saved lessons yet.")}${a.suggestion ? "<p>Suggested lesson</p>" + esc(a.suggestion) + btn("profile", "Review suggestion", "", "link", a.id) : ""}</div>`)}${panel("Work history", jobRows(J.filter((j) => j.agent === a.id)))}</div><div>${panel("Projects", projects.map(projectRow).join("") || empty("No projects yet."))}${a.enabled ? btn("disable", "Revoke worker access", "", "danger", a.id) : ""}</div></div>`
   );
 }
 function paint() {
@@ -605,6 +667,36 @@ function action(op, id) {
   }
   const a = A[id],
     p = P[id];
+  if (op === "bootstrap") {
+    return api("bootstrap")
+      .then((blob) => {
+        const el = document.createElement("a");
+        el.href = URL.createObjectURL(blob);
+        el.download = "Maestro-Upgrade.zip";
+        el.click();
+        setTimeout(() => URL.revokeObjectURL(el.href), 30000);
+      })
+      .catch((err) => toast(err.message));
+  }
+  if (op === "queueUpdate") {
+    const release = state.release;
+    return show(
+      "Update Windows runtime",
+      "<p>Install " +
+        esc(release.version) +
+        " on " +
+        esc(a.machine) +
+        " for " +
+        esc(a.name) +
+        "? Maestro will stop new starts, finish active work and verify the new worker before switching.</p><small>SHA-256 · " +
+        esc(release.digest) +
+        "</small>",
+      "Update when idle",
+      () => save("queue_update", { id, digest: release.digest }),
+    );
+  }
+  if (op === "cancelUpdate")
+    return save("cancel_update", { id }).catch((e) => toast(e.message));
   if (op === "event") {
     const e = state.events.find((x) => x.id === id);
     return show("Activity", `<div class="text">${esc(e.text)}</div>`);

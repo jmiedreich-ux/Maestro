@@ -415,6 +415,12 @@ def controlled(client, cfg, stop):
                     if future.done():
                         running.remove(future)
                         future.result()
+                if (
+                    cfg.get("_updater")
+                    and not running
+                    and cfg["_updater"].check(client)
+                ):
+                    return
                 tools = engines.discover()
                 reply = client.call(
                     "sync",
@@ -424,6 +430,8 @@ def controlled(client, cfg, stop):
                     service=cfg.get("service", ""),
                     actual=actual,
                 )
+                if cfg.get("_updater"):
+                    cfg["_updater"].ready()
                 if "check" in reply:
                     req = reply["check"]
                     try:

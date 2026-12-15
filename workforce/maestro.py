@@ -3,7 +3,7 @@
 import argparse, json, os, secrets, webbrowser, threading
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import runtime_hub
+import runtime_hub, releases
 from worker import LocalAgents
 from model import Store, token
 
@@ -65,6 +65,14 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Enable the runtime listener first")
             if key is None and op in ("attach", "control") and self.server.demo:
                 raise ValueError("Use a live workspace for runtime management")
+            if op == "bootstrap" and key is None:
+                from windows.build import upgrade
+                from tempfile import TemporaryDirectory
+
+                with TemporaryDirectory() as tmp:
+                    path = Path(tmp) / "Maestro-Upgrade.zip"
+                    upgrade(path)
+                    return self.send(200, path.read_bytes(), "application/zip")
             res = self.server.store.run(op, data, key)
             if key is None and op == "attach":
                 self.server.agents.launch()
@@ -75,6 +83,10 @@ class Handler(BaseHTTPRequestHandler):
                     )
                 }
             if op == "state":
+                try:
+                    res["release"] = releases.published()
+                except (OSError, ValueError, KeyError):
+                    res["release"] = None
                 res["endpoint"] = getattr(self.server, "endpoint", "")
             if op == "state":
                 res["demo"] = self.server.demo

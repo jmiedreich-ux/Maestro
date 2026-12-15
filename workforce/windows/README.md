@@ -23,7 +23,28 @@ Keep the server running. The dashboard stays local on port 8765. Runtime workers
 
 An updated service reports supported native CLI executables to Runtime settings under its own account. Select a detected CLI, choose a model and effort, check login, test and apply. Stop and restart control assignment pickup while the service stays online. Use Restore local configuration to return to the original service settings. Use this server moves the identity away from this Windows PC.
 
-For an existing service, pause projects, finish work and stop the service. As an administrator copy only worker.py, engines.py, relay.py and service.py from the updated package into its installation directory. Keep the existing runtime.json, binding.key, interpreter and data directory. Start the service and verify its heartbeat before resuming. A Linux server-hosted agent does not require changing any Windows services.
+## Updating an existing Windows worker
+
+First update and restart the paired Maestro server on the same feature branch. Keep its current home directory, certificate, IP address and port. The server hosts the approved worker release from this checkout. It does not install new commits automatically.
+
+### One-time transition for existing services
+
+1. In Workforce select the agent, then look under **Windows runtime**. Select **Download upgrade** on the Windows PC. If the dashboard runs elsewhere, transfer the ZIP privately. Use a trusted server and extract into a private directory.
+2. Pause that agent's projects. Wait for all active assignments to finish. Keep the service running.
+3. Run **Upgrade.cmd** from the extracted directory, approve Windows elevation and confirm the service name. This utility uses the installed interpreter, checks the release manifest, backs up program files and restarts the same service. It does not require a pairing code. Never run Setup.cmd to upgrade.
+4. Confirm **Installed · 0.2.0** or later and an online heartbeat. Resume the projects. Repeat for other original services as needed.
+
+If installation fails a startup or connection check, the utility attempts to restore the previous files and restart the service. Inspect Services and data/service.log on a failed installation. Preserve the before-update folder until the upgrade has been verified. If interrupted during the first upgrade, restore the backed-up program files with the service stopped. Keep binding.key, runtime.json and data intact.
+
+### Subsequent worker releases
+
+After a newer worker release is present on the server, select **Workforce → agent → Windows runtime → Update to …**. Confirm **Update when idle**. A request can be queued offline. New assignments wait, active work finishes and cancellation is available until installation begins. A successful switch keeps the Windows service, account, credentials, settings, work and mailboxes in place.
+
+The service fetches the approved version over the paired HTTPS connection. The worker payload consists of worker.py, engines.py and relay.py only. The host checks the SHA-256 digest and syntax and attempts a fresh worker connection before changing the active version. A failed trial leaves the previous version active. A later unexpected worker exit can trigger fallback. An incorrect result from an otherwise healthy model is outside this check.
+
+The release authority is the paired server. These preview packages have no separate publisher signature. Protect the server checkout, owner token and certificate keys. The stable supervisor, embedded Python, Windows service registration and server itself require separate maintenance. Dashboard updates do not modify these components.
+
+For maintainers, increment VERSION in releases.py, run python releases.py from workforce and commit release.json with the worker changes. Run python -m unittest before publishing. Keep the three-file protocol and readiness handshake compatible. Build the small transition package with python windows/build.py --upgrade --output Maestro-Upgrade.zip. Verify setup, controlled shutdown, startup and rollback on a Windows test host before broad rollout.
 
 ## Operate the service
 

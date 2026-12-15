@@ -748,3 +748,14 @@ label[hidden] {
 #toolPath {
   overflow-wrap: anywhere;
 }
+.release {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+}
+.release .row {
+  width: 100%;
+}
+dialog small {
+  overflow-wrap: anywhere;
+}

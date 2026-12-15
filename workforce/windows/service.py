@@ -4,7 +4,8 @@ import ctypes as C
 from ctypes import wintypes as W
 import json, logging, logging.handlers, os, sys, threading
 from pathlib import Path
-from worker import Client, serve
+from worker import Client
+from supervisor import supervise
 
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data"
@@ -86,7 +87,7 @@ def service_main(argc, argv):
         client = Client(cfg["server"], key, cfg["certificate"])
         status(4)
         logging.info("Service online")
-        serve(client, cfg, STOP)
+        supervise(client, STOP)
     except Exception as exc:
         logging.error(
             "Runtime stopped (%s). Check configuration and pairing.", type(exc).__name__

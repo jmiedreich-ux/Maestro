@@ -224,6 +224,8 @@ def controls(s, a, op, d):
         )
         s["keys"] = {k: v for k, v in s["keys"].items() if v != aid}
         s.get("tickets", {}).pop(aid, None)
+        for name in ("installed", "update", "update_seen"):
+            a.pop(name, None)
         a.update(
             local=uid(),
             control=dict(mode="stopped", revision=uid()),
@@ -333,11 +335,90 @@ def controls(s, a, op, d):
     return {}
 
 
+def runtime_command(s, a, op, d):
+    import releases
+
+    aid = a["id"]
+    state = a.get("update", {})
+    active = any(
+        j["agent"] == aid and j["state"] == "running" for j in s["jobs"].values()
+    )
+    if op == "runtime_report":
+        installed = d.get("installed")
+        check(releases.valid(installed), "Invalid installed version")
+        a["installed"] = installed
+        a["update_seen"] = time.time()
+        req = state.get("request")
+        if req and d.get("request") == req:
+            outcome = d.get("outcome")
+            if outcome in ("failed", "rolled back", "installed") and state.get(
+                "status"
+            ) in (
+                ("applying", "waiting", "installed")
+                if outcome == "rolled back"
+                else ("applying", "waiting")
+            ):
+                if outcome == "installed":
+                    check(installed == state["target"], "Wrong runtime")
+                state.update(status=outcome, finished=time.time())
+                event(s, "Runtime update " + outcome, agent=aid)
+        if state.get("status") in ("waiting", "applying"):
+            if installed == state["target"]:
+                state.update(status="installed", finished=time.time())
+                event(s, "Runtime update installed", agent=aid)
+                return {}
+            if not active:
+                return dict(request=req, target=state["target"])
+        return {}
+    if op == "fetch_release":
+        check(
+            state.get("status") in ("waiting", "applying")
+            and d.get("request") == state["request"]
+            and not active,
+            "No matching idle update",
+        )
+        check(state["target"] == releases.published(), "Server release changed")
+        package = releases.bundle()
+        releases.verify(package, state["target"])
+        state["status"] = "applying"
+        return package
+    if op == "cancel_update":
+        check(state.get("status") == "waiting", "Installation already started")
+        state["status"] = "cancelled"
+        event(s, "Runtime update cancelled", agent=aid)
+        return {}
+    check(
+        a.get("enabled") and not a.get("local") and a.get("installed"),
+        "Install update support first",
+    )
+    check(
+        state.get("status") not in ("waiting", "applying"), "An update is in progress"
+    )
+    target = releases.published()
+    check(
+        d.get("digest") == target["digest"], "Release changed. Refresh the dashboard."
+    )
+    check(a["installed"] != target, "Already current")
+    check(
+        tuple(map(int, target["version"].split(".")))
+        > tuple(map(int, a["installed"]["version"].split("."))),
+        "Publish a newer version first",
+    )
+    a["update"] = dict(
+        request=uid(), target=target, status="waiting", requested=time.time()
+    )
+    event(s, "Runtime update requested · " + target["version"], agent=aid)
+    return {}
+
+
 def dispatch(s, actor, op, d):
     sessions = s.setdefault("sessions", {})
     A, P, J = s["agents"], s["projects"], s["jobs"]
     if actor:
         a = A[actor]
+        if op in ("runtime_report", "fetch_release"):
+            check(not a.get("local"), "Windows runtimes only")
+            return runtime_command(s, a, op, d)
         if op in ("sync", "checked"):
             return controls(s, a, op, d)
         if op in ("send", "receive", "ack"):
@@ -352,6 +433,8 @@ def dispatch(s, actor, op, d):
                 ],
             )
         if op == "poll":
+            if a.get("update", {}).get("status") in ("waiting", "applying"):
+                return {}
             control = a.get("control", {})
             if control.get("mode") == "stopped" or (
                 control.get("mode") == "running"
@@ -558,6 +641,8 @@ def dispatch(s, actor, op, d):
                     actor,
                 )
         return {"accepted": True}
+    if op in ("queue_update", "cancel_update"):
+        return runtime_command(s, require_entry(A, d.get("id")), op, d)
     if op in ("attach", "control"):
         return controls(s, require_entry(A, d.get("id")), op, d)
     if op == "ticket":
@@ -689,6 +774,8 @@ def dispatch(s, actor, op, d):
             if op == "profile":
                 event(s, "Profile updated", agent=a["id"])
                 return {}
+        for name in ("installed", "update", "update_seen"):
+            a.pop(name, None)
         a.pop("local", None)
         a.pop("control", None)
         s.get("tickets", {}).pop(a["id"], None)
@@ -834,6 +921,8 @@ class Store:
                             ),
                             "Active assignments must finish first",
                         )
+                        for name in ("installed", "update", "update_seen"):
+                            a.pop(name, None)
                         a.pop("control", None)
                         a.pop("local", None)
                         s["tickets"].pop(actor)

@@ -35,6 +35,8 @@ Upgraded paired workers with a certificate report their tools automatically. **R
 
 ## Windows service and network setup
 
+**Already paired?** Follow the [Windows update instructions](windows/README.md#updating-an-existing-windows-worker). Original services require a one-time upgrade. Later worker releases can be approved on each agent page.
+
 Start with the [Windows runtime guide](windows/README.md) for remote agents. The Windows ZIP includes its own interpreter. Use **Setup.cmd** and a one-time code from Workforce. The paired Windows service starts at boot. It automatically prepares empty project folders and enables local file transport or administrator inventory. Use the manual CLI setup below for standalone, interactive workers.
 
 ## First team
