@@ -1,5 +1,7 @@
 # Maestro Workforce · developer preview
 
+[Workforce roadmap](ROADMAP.md)
+
 A local console for permanent development teams. Keep one identity per leader, developer or administrator. Give each project access to a pool of people. The leader defines the roles for that job, writes communication rules, delegates and receives results. Separate projects can run at the same time.
 
 This implementation sits beside the existing Maestro service. Its persistent identity and cross-platform worker protocol replace the older requirement to start a registration, generate milestone declarations and configure a separate Development Manager. The earlier database, CLI, installer and upgrade service remain untouched. There is no automatic migration or promotion to production.
