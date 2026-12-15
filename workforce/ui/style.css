@@ -730,3 +730,21 @@ summary .pill {
 label[hidden] {
   display: none;
 }
+.runtime-host {
+  padding: 12px 15px;
+  border-radius: 10px;
+  background: var(--light);
+  overflow-wrap: anywhere;
+}
+.runtime-host p {
+  font-size: 13px;
+  color: var(--purple);
+}
+#rtResult:not(:empty) {
+  background: #f2f4f9;
+  padding: 12px;
+  border-radius: 8px;
+}
+#toolPath {
+  overflow-wrap: anywhere;
+}

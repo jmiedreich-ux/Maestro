@@ -1,5 +1,6 @@
 """The control plane. Every transition is an atomic SQLite transaction."""
 
+import engines
 import hashlib
 import json
 import secrets
@@ -210,11 +211,135 @@ def relay(s, actor, op, d):
     return dict(accepted=True)
 
 
+def controls(s, a, op, d):
+    aid = a["id"]
+    if op == "attach":
+        check(a["enabled"], "Enable the agent first")
+        check(
+            not any(
+                j["agent"] == aid and j["state"] == "running"
+                for j in s["jobs"].values()
+            ),
+            "Wait for current work to finish",
+        )
+        s["keys"] = {k: v for k, v in s["keys"].items() if v != aid}
+        s.get("tickets", {}).pop(aid, None)
+        a.update(
+            local=uid(),
+            control=dict(mode="stopped", revision=uid()),
+            machine="",
+            service="",
+            seen=0,
+            engines=[],
+            matched=False,
+            ready=[],
+        )
+        event(s, "Attached to the Maestro server in stopped mode", agent=aid)
+        return {}
+    if op == "sync":
+        check(
+            not a.get("machine") or a["machine"] == field(d, "machine"),
+            "Rotate the key before moving machines",
+        )
+        c = a.setdefault("control", dict(mode="original", revision=uid()))
+        tools = d.get("tools", {})
+        check(isinstance(tools, dict), "Invalid CLI list")
+        c["tools"] = {
+            k: v
+            for k, v in tools.items()
+            if k in engines.TOOLS and isinstance(v, str) and len(v) < 600
+        }
+        c["seen"] = time.time()
+        c["actual"] = field(d, "actual", 80, True)
+        a["machine"] = field(d, "machine")
+        a["os"] = field(d, "os")
+        a["service"] = field(d, "service", 100, True)
+        if c["mode"] != "original":
+            a["seen"] = c["seen"]
+        check_req = c.get("check")
+        if check_req and check_req["state"] == "waiting":
+            if time.time() - check_req["created"] > 30:
+                check_req["state"] = "expired"
+            else:
+                check_req["state"] = "testing"
+                return dict(check=check_req)
+        if (
+            check_req
+            and check_req["state"] == "testing"
+            and time.time() - check_req["created"] > 120
+        ):
+            check_req["state"] = "expired"
+        return dict(mode=c["mode"], revision=c["revision"], route=c.get("route"))
+    c = a.get("control")
+    check(c is not None, "Attach this agent or update its worker first")
+    if op == "checked":
+        req = c.get("check")
+        check(
+            req and req["id"] == d.get("request") and req["state"] == "testing",
+            "Stale test",
+        )
+        req.update(state="complete", result=field(d, "result", 250))
+        return {}
+    action = field(d, "action")
+    if action == "applyStart":
+        controls(s, a, "control", {**d, "action": "apply"})
+        return controls(s, a, "control", {**d, "action": "start"})
+    check(
+        action in ("auth", "test", "apply", "start", "stop", "restart", "original"),
+        "Unknown control",
+    )
+    if action in ("auth", "test", "apply"):
+        spec = engines.validate(d)
+        check(
+            spec["runtime"] in c.get("tools", {}),
+            "This CLI is unavailable on the selected host",
+        )
+        if action != "apply":
+            check(time.time() - c.get("seen", 0) < 30, "Worker is offline")
+            check(
+                c.get("check", {}).get("state") not in ("testing", "waiting"),
+                "Another check is running",
+            )
+            req = dict(
+                id=uid(),
+                created=time.time(),
+                state="waiting",
+                live=action == "test",
+                route=spec,
+            )
+            c["check"] = req
+            return dict(request=req["id"])
+        if c.get("mode") == "original":
+            c["previous"] = engine(a)
+            c["mode"] = "stopped"
+        a.update(**spec, matched=False)
+        c.update(route=spec)
+        c.pop("check", None)
+    elif action == "original":
+        check(not a.get("local"), "Only paired workers have an original configuration")
+        a.update(**c.get("previous", engine(a)))
+        c.update(mode="original")
+        c.pop("route", None)
+    elif action == "stop":
+        if c["mode"] == "original":
+            c["previous"] = engine(a)
+        c.update(mode="stopped")
+    else:
+        check(c.get("route"), "Apply settings before starting the agent")
+        check(c["route"]["runtime"] in c.get("tools", {}), "Selected CLI unavailable")
+        c.update(mode="running")
+    c["revision"] = uid()
+    event(s, "Runtime · " + action, agent=aid)
+    return {}
+
+
 def dispatch(s, actor, op, d):
     sessions = s.setdefault("sessions", {})
     A, P, J = s["agents"], s["projects"], s["jobs"]
     if actor:
         a = A[actor]
+        if op in ("sync", "checked"):
+            return controls(s, a, op, d)
         if op in ("send", "receive", "ack"):
             return relay(s, actor, op, d)
         if op == "identity":
@@ -227,6 +352,13 @@ def dispatch(s, actor, op, d):
                 ],
             )
         if op == "poll":
+            control = a.get("control", {})
+            if control.get("mode") == "stopped" or (
+                control.get("mode") == "running"
+                and d.get("revision") != control["revision"]
+            ):
+                return {}
+
             machine = field(d, "machine")
             options = d.get("engines", [d])
             check(
@@ -426,6 +558,8 @@ def dispatch(s, actor, op, d):
                     actor,
                 )
         return {"accepted": True}
+    if op in ("attach", "control"):
+        return controls(s, require_entry(A, d.get("id")), op, d)
     if op == "ticket":
         a = require_entry(A, d.get("id"))
         check(a["enabled"], "Enable this identity first")
@@ -444,6 +578,11 @@ def dispatch(s, actor, op, d):
         return snapshot(s)
     if op == "switch":
         a = require_entry(A, d.get("id"))
+        check(
+            not a.get("local")
+            and a.get("control", {}).get("mode", "original") == "original",
+            "Use Runtime settings for managed agents",
+        )
         selected = engine(d)
         check(
             selected in a.get("engines", []),
@@ -533,6 +672,10 @@ def dispatch(s, actor, op, d):
             )
             if runtime != a.get("runtime"):
                 check(
+                    not a.get("local") and not a.get("control", {}).get("route"),
+                    "Use Runtime settings to switch a managed CLI",
+                )
+                check(
                     not a.get("engines"), "Use Switch model to select a paired runtime"
                 )
                 a.update(model="", level="")
@@ -546,6 +689,8 @@ def dispatch(s, actor, op, d):
             if op == "profile":
                 event(s, "Profile updated", agent=a["id"])
                 return {}
+        a.pop("local", None)
+        a.pop("control", None)
         s.get("tickets", {}).pop(a["id"], None)
         s["keys"] = {k: v for k, v in s["keys"].items() if v != a["id"]}
         a.update(
@@ -659,13 +804,17 @@ class Store:
             )
             c.commit()
 
-    def run(self, op, d, key=None):
+    def run(self, op, d, key=None, *, local=None):
         with closing(sqlite3.connect(self.path, timeout=10)) as c, c:
             c.execute("BEGIN IMMEDIATE")
             raw = c.execute("SELECT data FROM state").fetchone()[0]
             s = json.loads(raw)
             actor = None
-            if key is not None:
+            if local:
+                actor, binding = local
+                if not binding or s["agents"].get(actor, {}).get("local") != binding:
+                    raise PermissionError("Agent moved")
+            elif key is not None:
                 actor = s["keys"].get(digest(key))
                 if not actor and op == "pair":
                     actor = next(
@@ -685,6 +834,8 @@ class Store:
                             ),
                             "Active assignments must finish first",
                         )
+                        a.pop("control", None)
+                        a.pop("local", None)
                         s["tickets"].pop(actor)
                         s["keys"] = {k: v for k, v in s["keys"].items() if v != actor}
                         new_key = token()

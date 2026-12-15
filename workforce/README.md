@@ -18,6 +18,19 @@ The trial uses five worker identities on the current computer, two projects and 
 
 The real console opens a private local link. Keep the terminal open. Use the newest printed link after restarting. The owner key changes on restart, paired worker keys persist. Use `--no-browser` on a headless host or `--port 8890` to change the port. Ctrl+C stops the console. Pause projects and let work finish before scheduled maintenance.
 
+## Runtime settings from the dashboard
+
+Use **Workforce → select an agent → Runtime settings** in the live console. For a CLI on the server, choose **Use this server → Attach agent**. This invalidates any previous pairing for that identity. Stop the old worker first. Saved projects, history and memory stay attached to the agent. There is no per-agent JSON file to create. The built-in runner starts with the server and uses its OS account, environment and provider login. Local directories are under the server's data directory in agents/AGENT/work/PROJECT. Empty workspaces still need project files before meaningful code review.
+
+1. Select an installed CLI. The worker looks in its own ~/.local/bin and absolute PATH directories. On Windows native .exe files are supported. A service account cannot assume access to desktop logins. Missing tools or credentials must be installed or authenticated on the host.
+2. Leave Model ID and effort at the CLI defaults or supply a supported model ID and level. CLI and subscription support varies. Maestro constructs fixed commands locally. The dashboard never accepts arbitrary executable paths or shell arguments.
+3. **Check login** checks the local CLI version and the Codex or Claude login status. For Qwen use **Test connection**. That button sends one short prompt requesting MAESTRO_OK and may consume model allowance. It sends no project files or assignment context. Login checks and probes run under the worker account. A login check cannot establish whether a particular model is available.
+4. **Apply & start** enables assignment pickup. **Apply settings** saves without starting a stopped agent. With an active agent changes take effect after in-flight work finishes. **Stop agent** prevents new starts. **Restart** recreates the agent's execution pool after current work settles. Neither action restarts the OS service. The control connection remains available. Stopping the server stops its built-in runners.
+5. Managed adapters use Codex read-only mode, Claude with built-in tools disabled, or Qwen plan mode. These are initial planning and review configurations. CLI processes run with the account's permissions, configuration and environment. Use trusted workspaces and dedicated accounts. Review the data that will be shared before changing a provider. For development requiring edits, use the separately approved local adapter workflow.
+
+Upgraded paired workers with a certificate report their tools automatically. **Restore local configuration** on a paired worker returns to its prior file, inventory or adapter settings. A remote worker from an earlier version can continue its existing duties. It needs updated runtime files for dashboard management. **Use this server** would relocate it. Legacy profile switching applies to unmanaged workers only.
+
+
 ## Windows service and network setup
 
 Start with the [Windows runtime guide](windows/README.md) for remote agents. The Windows ZIP includes its own interpreter. Use **Setup.cmd** and a one-time code from Workforce. The paired Windows service starts at boot. It automatically prepares empty project folders and enables local file transport or administrator inventory. Use the manual CLI setup below for standalone, interactive workers.
@@ -88,7 +101,7 @@ Protect the adjacent agent.key file and agent.json. Direct pairing starts in fil
 
 ## CLI adapter contract
 
-Codex CLI, Claude Code CLI and Qwen CLI are selectable identity labels. The local operator supplies the installed executable and arguments for a noninteractive adapter. The label alone never selects a binary, account, model, permissions or unattended mode. This preview does not bundle or validate vendor-specific commands. If your CLI requires an interactive session, use the file transport.
+Codex CLI, Claude Code CLI and Qwen CLI are selectable identity labels. The local operator supplies the installed executable and arguments for a noninteractive adapter. The label alone never selects a binary, account, model, permissions or unattended mode. Manual profiles use local commands. See Runtime settings for the built-in planning adapters. If your CLI requires an interactive session, use the file transport.
 
 Example configuration with an operator-owned executable:
 

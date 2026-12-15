@@ -82,6 +82,8 @@ const elapsed = (t) => {
 const busy = (a) => J.some((j) => j.agent === a.id && j.state === "running");
 const online = (a) => a.seen && state.now - a.seen < 35;
 function presence(a) {
+  if (a.enabled && a.control?.mode === "stopped" && !busy(a))
+    return pill("Stopped");
   return !a.enabled
     ? pill("Disabled")
     : busy(a)
@@ -166,6 +168,7 @@ function sessions(a) {
 function queueHint(j) {
   if (j.state !== "queued") return "";
   const a = A[j.agent];
+  if (a.control?.mode === "stopped") return " · Agent stopped";
   const reason =
     P[j.project].status !== "active"
       ? "Project paused"
@@ -287,9 +290,12 @@ function person(a) {
     title(
       a.name,
       a.role + " · " + engineName(a),
-      btn("switch", "Switch model", "refresh-cw", "", a.id) +
+      btn("runtime", "Runtime settings", "plug", "primary", a.id) +
+        (a.local || a.control?.route
+          ? ""
+          : btn("switch", "Switch model", "refresh-cw", "", a.id)) +
         btn("profile", "Edit profile", "pencil", "", a.id) +
-        btn("connect", "Connect worker", "plug", "primary", a.id),
+        btn("connect", "Connect worker", "plug", "", a.id),
     ) +
     `<div class="grid"><div>${panel("Identity", `<div class="pad">${presence(a)}<p>${esc(a.skills || "No specialties recorded.")}</p><p>${esc([a.machine, a.os, a.seen ? elapsed(a.seen) : "No heartbeat yet"].filter(Boolean).join(" · "))}</p><small>Agent ID ${a.id} ${a.service ? " · " + esc(a.service) : ""}</small></div>`)}${sessions(a)}${panel("Individual memory", `<div class="pad text">${esc(a.memory || "No saved lessons yet.")}${a.suggestion ? "<p>Suggested lesson</p>" + esc(a.suggestion) + btn("profile", "Review suggestion", "", "link", a.id) : ""}</div>`)}${panel("Work history", jobRows(J.filter((j) => j.agent === a.id)))}</div><div>${panel("Projects", projects.map(projectRow).join("") || empty("No projects yet."))}${a.enabled ? btn("disable", "Revoke worker access", "", "danger", a.id) : ""}</div></div>`
   );
@@ -413,6 +419,151 @@ function show(name, body, submit, fn) {
     }
   };
 }
+function runtimeSettings(a) {
+  const c = a.control || {},
+    id = a.id;
+  const tools = Object.keys(c.tools || {});
+  const recent = state.now - c.seen < 35;
+  const local = a.local;
+  const host = local ? "This server" : a.machine || "No worker connected";
+  const move = !local ? btn("attach", "Use this server", "plug", "", id) : "";
+  const picked = c.route || a;
+  const available = tools.length && recent;
+  let body = `<div class="runtime-host"><b>${esc(host)}</b> <small>${esc(a.machine)} ${esc(a.os)} ${esc(a.service)}</small><p>${esc(recent ? c.actual || "Connecting" : local ? "Waiting for worker heartbeat" : "To use the CLI installed on the Maestro server, attach this identity here.")}</p></div>`;
+  if (!available) {
+    show(
+      "Runtime settings",
+      body +
+        `<p>${recent ? "No supported CLIs detected for this account." : local ? "Refresh in a moment." : "An existing remote worker needs the upgraded runtime to report its CLIs."}</p><div class="actions">${move}${btn("runtimeRefresh", "Refresh", "refresh-cw", "primary", id)}</div>` +
+        (c.route ? btn("stopAgent", "Stop agent", "", "danger", id) : ""),
+    );
+    return;
+  }
+  body +=
+    select("runtime", "Provider CLI", tools, picked.runtime) +
+    '<small id="toolPath"></small>' +
+    field(
+      "model",
+      "Model ID (blank uses the CLI default)",
+      picked.model,
+      false,
+      true,
+    ) +
+    '<label>Reasoning effort<select name="level"></select></label><small id="policy"></small>' +
+    ' <div class="actions">' +
+    btn("verifyAuth", "Check login") +
+    btn("verifyLive", "Test connection") +
+    '</div><small>Test connection sends a short prompt and may use your model allowance.</small><div id="rtResult" role="status"></div>' +
+    '<div class="actions">' +
+    btn("saveRoute", "Apply settings", "", "", id) +
+    btn("runRoute", "Apply & start", "play", "primary", id) +
+    "</div>" +
+    "<small>Changing providers shares future assignment context with the selected provider. Active assignments finish first.</small>" +
+    '<div class="actions">' +
+    (c.route
+      ? btn("startAgent", "Start") +
+        btn("restartAgent", "Restart", "refresh-cw")
+      : "") +
+    btn("stopAgent", "Stop agent", "", "danger", id) +
+    "</div>";
+  if (!local)
+    body +=
+      "<details><summary>Worker options</summary>" +
+      move +
+      btn("restoreAgent", "Restore local configuration") +
+      "</details>";
+  show("Runtime settings", body);
+  const form = modal.querySelector("form");
+  const provider = form.elements.runtime;
+  function update(first) {
+    const name = provider.value;
+    const levels =
+      name === "Qwen CLI"
+        ? []
+        : [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            ...(name === "Claude Code CLI" ? ["max"] : []),
+          ];
+    form.elements.level.innerHTML =
+      '<option value="">CLI default</option>' +
+      levels.map((v) => `<option>${v}</option>`).join("");
+    if (first && name === picked.runtime)
+      form.elements.level.value = picked.level || "";
+    else form.elements.model.value = "";
+    form.elements.level.disabled = !levels.length;
+    $("#toolPath").textContent = c.tools[name];
+    $("#policy").textContent =
+      {
+        "Codex CLI": "Read-only sandbox",
+        "Claude Code CLI": "Built-in tools disabled",
+        "Qwen CLI": "Plan mode",
+      }[name] || "";
+  }
+  update(true);
+  provider.onchange = () => update(false);
+  const submit = async (action) => {
+    const output = $("#rtResult");
+    const buttons = [...form.querySelectorAll("button")];
+    buttons.forEach((b) => (b.disabled = true));
+    try {
+      const payload = {
+        id,
+        action,
+        runtime: provider.value,
+        model: form.elements.model.value.trim(),
+        level: form.elements.level.value,
+      };
+      output.textContent = "Waiting for the runtime…";
+      const response = await api("control", payload);
+      if (response.request) {
+        for (let i = 0; i < 100 && output.isConnected; i++) {
+          await new Promise((r) => setTimeout(r, 1000));
+          const t = (await api("state")).agents[id]?.control?.check;
+          if (t?.id !== response.request) throw Error("Request superseded");
+          if (t.state === "complete") {
+            output.textContent = t.result;
+            return;
+          }
+          if (t.state === "expired") break;
+        }
+        throw Error("No test result yet. Check worker availability.");
+      }
+      if (action === "applyStart") output.textContent = "Start requested.";
+      modal.close();
+      await refresh(true);
+      toast(
+        action === "stop"
+          ? "Agent will stop after active work finishes."
+          : "Runtime settings updated",
+      );
+    } catch (e) {
+      output.textContent = e.message;
+    } finally {
+      buttons.forEach((b) => (b.disabled = false));
+    }
+  };
+  for (const [key, op] of Object.entries({
+    verifyAuth: "auth",
+    verifyLive: "test",
+    saveRoute: "apply",
+    runRoute: "applyStart",
+    startAgent: "start",
+    restartAgent: "restart",
+    stopAgent: "stop",
+    restoreAgent: "original",
+  })) {
+    const button = form.querySelector('[data-action="' + key + '"]');
+    if (button)
+      button.onclick = (e) => {
+        e.stopPropagation();
+        submit(op);
+      };
+  }
+}
+
 function connect(a, key) {
   const projects = Object.fromEntries(
     vals(P)
@@ -426,7 +577,7 @@ function connect(a, key) {
     "Connect " + esc(a.name),
     `<h3>Windows service</h3>${state.endpoint ? "<p>" + esc(state.endpoint) + "</p><p>Copy a one-time code, then run Setup.cmd on the Windows PC. Pairing replaces the existing worker key. Stop the previous worker first.</p>" + btn("ticket", "Create pairing code", "plug", "primary", a.id) : "<p>Start the server with its LAN address to enable remote workers.</p><pre>python maestro.py --runtime-host YOUR_LAN_IP</pre>"}<details><summary>Manual worker setup</summary>${key ? "<p>Save this pairing key now. It is shown once. Enter it when the worker prompts you.</p><pre>" + esc(key) + "</pre>" + btn("copy", "Copy pairing key", "copy") : "<p>Use your existing pairing key or rotate it to replace this worker.</p>" + btn("key", "Rotate key", "refresh-cw", "", a.id)}<p>On the worker machine, open the workforce folder and run these commands. For local workers only.</p><pre>python worker.py ${a.id}.json --setup
 python worker.py ${a.id}.json --check
-python worker.py ${a.id}.json</pre><p>The setup wizard asks for this key. Keep it available for future starts. Add a directory named with the project ID under the workspace root to enable new work.</p><details><summary>Manual configuration</summary><pre>${esc(JSON.stringify(config, null, 2))}</pre></details><small>${Object.keys(projects).length ? "Use a separate checkout per developer." : "Add this agent to a project, then reopen Connect worker for its workspace mapping."}</small></details>${btn("dismiss", "Done", "", "primary")}`,
+python worker.py ${a.id}.json</pre><p>The setup wizard asks for this key. Keep it available for future starts. Add a directory named with the project ID under the workspace root to enable new work.</p><details><summary>Manual configuration</summary><pre>${esc(JSON.stringify(config, null, 2))}</pre></details><small>${Object.keys(projects).length ? "Use a separate checkout per developer." : "Add this agent to a project, then reopen Connect worker for its workspace mapping."}</small></details>${btn("runtime", "Runtime settings", "plug", "", a.id)}${btn("dismiss", "Done", "", "primary")}`,
   );
   if (key)
     modal.querySelector("[data-action=copy]").onclick = async (e) => {
@@ -490,6 +641,28 @@ function action(op, id) {
       .catch(() => el.select());
     return;
   }
+  if (op === "runtime") return runtimeSettings(a);
+  if (op === "runtimeRefresh")
+    return refresh(true).then(() => runtimeSettings(A[id]));
+  if (op === "stopAgent") return save("control", { id, action: "stop" });
+  if (op === "attach") {
+    return show(
+      "Use this server",
+      "<p>Run " +
+        esc(a.name) +
+        " under the account that started Maestro. This replaces any earlier pairing for this agent and keeps its existing history. The agent starts stopped.</p>",
+      "Attach agent",
+      async () => {
+        await api("attach", { id });
+        for (let i = 0; i < 10; i++) {
+          await refresh(true);
+          if (A[id].control?.tools) break;
+          await new Promise((r) => setTimeout(r, 250));
+        }
+        runtimeSettings(A[id]);
+      },
+    );
+  }
   if (op === "connect") return connect(a);
   if (op === "switch") {
     const options = (a.engines || []).filter(
@@ -552,8 +725,8 @@ function action(op, id) {
           ["1", "2", "3", "4", "5", "6", "7", "8"],
           String(a?.parallel || 3),
         ) +
-        (a?.engines?.length
-          ? `<input type="hidden" name="runtime" value="${esc(a.runtime)}"><small>${esc(engineName(a))} · Use Switch model to change this.</small>`
+        (a?.engines?.length || a?.local || a?.control?.route
+          ? `<input type="hidden" name="runtime" value="${esc(a.runtime)}"><small>${esc(engineName(a))} · Change the provider from the agent page.</small>`
           : select(
               "runtime",
               "Runtime",

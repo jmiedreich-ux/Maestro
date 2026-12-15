@@ -19,6 +19,12 @@ Keep the server running. The dashboard stays local on port 8765. Runtime workers
 3. Double-click **Setup.cmd** on the PC. Approve Windows administrator access, confirm clipboard use and check the server address in the confirmation dialog. Clear clipboard history afterward. The installer registers an automatic Windows service. Look for **Maestro Runtime** in services.msc and confirm that Workforce shows the machine online.
 4. For a first functional check use a **System administrator** agent with **Host inventory**. Add it to a project, send it an assignment and open the result in Maestro. Other runtimes start with file transport. The installer does not install a coding tool or reuse a signed-in desktop session.
 
+## Configure from Workforce
+
+An updated service reports supported native CLI executables to Runtime settings under its own account. Select a detected CLI, choose a model and effort, check login, test and apply. Stop and restart control assignment pickup while the service stays online. Use Restore local configuration to return to the original service settings. Use this server moves the identity away from this Windows PC.
+
+For an existing service, pause projects, finish work and stop the service. As an administrator copy only worker.py, engines.py, relay.py and service.py from the updated package into its installation directory. Keep the existing runtime.json, binding.key, interpreter and data directory. Start the service and verify its heartbeat before resuming. A Linux server-hosted agent does not require changing any Windows services.
+
 ## Operate the service
 
 Each service has an identity-specific name such as MaestroRuntime-0123456789ab. It runs as a Windows virtual service account under NT SERVICE. The installation directory is under Program Files with the same name. Stop or restart it in **services.msc**. The runtime checks for work automatically on boot without desktop sign-in. Connection errors are retried. Unexpected service exits have recovery actions. A manually stopped service stays stopped until restarted or the PC boots.

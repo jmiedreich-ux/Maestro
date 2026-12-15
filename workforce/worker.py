@@ -2,7 +2,7 @@
 
 import argparse, getpass, json, os, platform, shutil, socket, subprocess, sys, time, tempfile
 from pathlib import Path
-import ssl, threading, relay
+import ssl, threading, relay, engines
 from urllib.request import HTTPSHandler
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 from urllib.request import Request, build_opener, HTTPRedirectHandler, ProxyHandler
@@ -268,6 +268,7 @@ def execute(client, cfg, pool=None):
         runtime=cfg["runtime"],
         engines=[r for r, _ in routes],
         projects=sorted(ready),
+        revision=cfg.get("revision", ""),
     )
     if not bundle:
         return False
@@ -402,9 +403,137 @@ def add_profile(path, cfg):
     print("Saved. Restart the worker to advertise the updated list.")
 
 
+def controlled(client, cfg, stop):
+    generation = None
+    pool = None
+    running = set()
+    actual = "Connecting"
+    try:
+        while not stop.is_set():
+            try:
+                for future in list(running):
+                    if future.done():
+                        running.remove(future)
+                        future.result()
+                tools = engines.discover()
+                reply = client.call(
+                    "sync",
+                    tools=tools,
+                    machine=cfg.get("machine") or socket.gethostname(),
+                    os=platform.system(),
+                    service=cfg.get("service", ""),
+                    actual=actual,
+                )
+                if "check" in reply:
+                    req = reply["check"]
+                    try:
+                        result = engines.probe(req["route"], tools, req["live"])
+                    except ValueError:
+                        result = "CLI no longer available."
+                    client.call("checked", request=req["id"], result=result)
+                    continue
+                if generation != reply["revision"]:
+                    if running:
+                        actual = "Finishing active work"
+                        stop.wait(1)
+                        continue
+                    if pool:
+                        pool.shutdown()
+                    pool = ThreadPoolExecutor(max_workers=8)
+                    generation = reply["revision"]
+                mode = reply["mode"]
+                if mode == "stopped":
+                    actual = "Stopped"
+                    stop.wait(1.5)
+                    continue
+                current = cfg
+                if mode == "running":
+                    route = reply["route"]
+                    if route["runtime"] not in tools:
+                        actual = "CLI unavailable"
+                        stop.wait(2)
+                        continue
+                    current = dict(
+                        cfg,
+                        **route,
+                        transport="cli",
+                        command=engines.command(route, tools),
+                        profiles=[],
+                        revision=generation,
+                    )
+                actual = "Running" if mode == "running" else "Worker configuration"
+                f = execute(client, current, pool if len(running) < 8 else False)
+                if f:
+                    running.add(f)
+                else:
+                    stop.wait(2)
+            except PermissionError:
+                return
+            except ValueError as exc:
+                if str(exc).startswith("HTTP 401"):
+                    return
+                actual = "Check worker configuration"
+                stop.wait(4)
+            except OSError:
+                actual = "Reconnecting"
+                stop.wait(4)
+    finally:
+        if pool:
+            pool.shutdown()
+
+
+class HostClient:
+    def __init__(self, store, agent, binding):
+        self.store = store
+        self.local = (agent, binding)
+
+    def call(self, op, **kwargs):
+        return self.store.run(op, kwargs, local=self.local)
+
+
+class LocalAgents:
+    def __init__(self, store):
+        self.store = store
+        self.stop = threading.Event()
+        self.threads = {}
+        self.guard = threading.Lock()
+
+    def launch(self):
+        with self.guard:
+            agents = self.store.run("state", {})["agents"]
+            for aid, a in agents.items():
+                key = a.get("local")
+                if not key or key in self.threads and self.threads[key].is_alive():
+                    continue
+                root = self.store.path.parent / "agents" / aid
+                for sub in ("work", "messages"):
+                    (root / sub).mkdir(mode=0o700, parents=True, exist_ok=True)
+                cfg = dict(
+                    workspace_root=str(root / "work"),
+                    relay_root=str(root / "messages"),
+                    service="Maestro server",
+                    provision=True,
+                    projects={},
+                    managed=True,
+                )
+                client = HostClient(self.store, aid, key)
+                thread = threading.Thread(
+                    target=serve, args=(client, cfg, self.stop), daemon=True
+                )
+                self.threads[key] = thread
+                thread.start()
+
+    def close(self):
+        self.stop.set()
+        for thread in self.threads.values():
+            thread.join(timeout=1)
+
+
 def serve(client, cfg, stop=None):
     stop = stop or threading.Event()
     client.stop = stop
+    if cfg.get("managed") or cfg.get("certificate"):
+        return controlled(client, cfg, stop)
     running = set()
     with ThreadPoolExecutor(max_workers=8) as pool:
         while not stop.is_set():

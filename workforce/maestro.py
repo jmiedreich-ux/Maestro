@@ -4,6 +4,7 @@ import argparse, json, os, secrets, webbrowser, threading
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import runtime_hub
+from worker import LocalAgents
 from model import Store, token
 
 UI = Path(__file__).with_name("ui")
@@ -62,7 +63,11 @@ class Handler(BaseHTTPRequestHandler):
                 raise PermissionError
             if key is None and op == "ticket" and not hasattr(self.server, "endpoint"):
                 raise ValueError("Enable the runtime listener first")
+            if key is None and op in ("attach", "control") and self.server.demo:
+                raise ValueError("Use a live workspace for runtime management")
             res = self.server.store.run(op, data, key)
+            if key is None and op == "attach":
+                self.server.agents.launch()
             if op == "ticket" and key is None:
                 res = {
                     "code": runtime_hub.invitation(
@@ -92,6 +97,7 @@ class Handler(BaseHTTPRequestHandler):
 def server(path, port=0, demo=False):
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     srv.store = Store(path)
+    srv.agents = LocalAgents(srv.store)
     srv.owner = token()
     srv.demo = demo
     return srv
@@ -169,6 +175,8 @@ def main():
             srv, Handler, args.runtime_host, args.runtime_port, args.home
         )
         print("Runtime listener", srv.endpoint, flush=True)
+    if not args.demo:
+        srv.agents.launch()
     if args.demo:
         examples(srv.store)
     url = f"http://127.0.0.1:{srv.server_port}/#{srv.owner}"
@@ -180,6 +188,7 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        srv.agents.close()
         if hub:
             hub.shutdown()
             hub.server_close()

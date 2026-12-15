@@ -28,7 +28,7 @@ def build(runtime, output):
                 "Remove.cmd",
                 "README.md",
             )
-        ] + [HERE.parent / name for name in ("worker.py", "relay.py")]:
+        ] + [HERE.parent / name for name in ("worker.py", "relay.py", "engines.py")]:
             z.writestr(
                 folder + p.name,
                 p.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"),
