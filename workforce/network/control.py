@@ -11,9 +11,10 @@ from fastapi.responses import JSONResponse
 from fastapi.security import HTTPBearer
 from pydantic import BaseModel, Field
 
-from model import Store
 from worker import LocalAgents
 
+from . import talk_api
+from .conversations import Workspace
 from .identity import Registry
 
 
@@ -99,11 +100,12 @@ class Hub:
         self.home = Path(home)
         self.registry = Registry(home)
         self.broker = broker
-        self.store = Store(self.home / "office.db")
+        self.store = Workspace(self.home / "office.db")
         self.agents = LocalAgents(self.store)
         self.online = {}
         self.app = create_api(self)
         self.changed = lambda: None
+        self.store.notify = lambda: self.changed()
 
     def close(self):
         self.agents.close()
@@ -175,6 +177,7 @@ class Hub:
             "identity",
             "sync",
             "checked",
+            "answer",
             "poll",
             "beat",
             "finish",
@@ -408,5 +411,6 @@ def create_api(hub):
     def close(job: str):
         return run("close", id=job)
 
+    talk_api.mount(api, hub.store)
     app.include_router(api)
     return app

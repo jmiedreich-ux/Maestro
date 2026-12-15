@@ -879,6 +879,8 @@ def dispatch(s, actor, op, d):
 
 
 class Store:
+    transition = staticmethod(dispatch)
+
     def __init__(self, path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -943,7 +945,7 @@ class Store:
                 if not actor:
                     raise PermissionError("Invalid pairing key")
             expire(s)
-            answer = dispatch(s, actor, op, d)
+            answer = self.transition(s, actor, op, d)
             value = json.dumps(s)
             if value != raw:
                 c.execute("UPDATE state SET data=?", (value,))

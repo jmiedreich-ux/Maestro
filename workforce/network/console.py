@@ -146,9 +146,10 @@ def application(node, port):
             index = (
                 (UI / "index.html")
                 .read_text(encoding="utf-8")
+                .replace("</head>", '<link rel="stylesheet" href="/talk.css"></head>')
                 .replace(
                     '<script src="/app.js">',
-                    '<script src="/network.js"></script><script src="/app.js">',
+                    '<script src="/network.js"></script><script src="/talk.js"></script><script src="/app.js">',
                 )
             )
             return web.Response(text=index, content_type="text/html")
@@ -157,17 +158,23 @@ def application(node, port):
             "login.js",
             "login.css",
             "network.js",
+            "talk.js",
+            "talk.css",
             "app.js",
             "style.css",
             "icons.svg",
         }:
             raise web.HTTPNotFound()
         if (
-            name in ("app.js", "network.js")
+            name in ("app.js", "network.js", "talk.js")
             and (await call(req, "/api/v1/session"))["status"] != 200
         ):
             raise web.HTTPUnauthorized()
-        src = HERE if name in ("network.js", "login.js", "login.css") else UI
+        src = (
+            HERE
+            if name in ("network.js", "login.js", "login.css", "talk.js", "talk.css")
+            else UI
+        )
         return web.Response(
             body=(src / name).read_bytes(),
             content_type={

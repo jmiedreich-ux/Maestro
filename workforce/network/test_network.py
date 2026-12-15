@@ -180,6 +180,79 @@ class Live(unittest.IsolatedAsyncioTestCase):
             )
             return body
 
+    @unittest.skipIf(os.name == "nt", "POSIX CLI fixture")
+    async def test_conversation_through_managed_peer(self):
+        await self.api(
+            "POST", "sessions", username="tester", password="Temporary test value"
+        )
+        auth = await self.api(
+            "POST", "machines/invitations", 201, role="worker", name="Chat worker"
+        )
+        invitation = identity.decode_invite(auth["code"])
+        home = self.root / "chat-worker"
+        await mesh.enroll(self.end, invitation, home / "device.json")
+        # Restrict discovery to a test-only executable. Never use an installed provider.
+        exe = home / "codex"
+        exe.write_text(
+            "#!"
+            + sys.executable
+            + """
+import sys,json
+assert "read-only" in sys.argv
+context=json.loads(sys.stdin.read().splitlines()[-1])
+assert context["room"]=="dm"
+print("Review the configuration first.")
+"""
+        )
+        exe.chmod(0o700)
+        with patch.dict(os.environ, HOME=str(home), PATH=str(home)):
+            await self.start("node", "--home", home, "--allow-cli")
+        agent = (
+            await self.api(
+                "POST", "agents", 201, name="Pilot", role="Leader", runtime="Codex CLI"
+            )
+        )["id"]
+        await self.api("POST", f"agents/{agent}/pair", machine=invitation["peer"])
+
+        async def online():
+            a = (await self.api("GET", "workspace"))["agents"][agent]
+            return a.get("control", {}).get("tools", {}).get("Codex CLI") == str(exe)
+
+        await eventually(online)
+        await self.api(
+            "POST",
+            f"agents/{agent}/runtime",
+            202,
+            action="applyStart",
+            runtime="Codex CLI",
+        )
+        room = "conversations/dm.all." + agent
+        question = await self.api(
+            "POST",
+            room + "/messages",
+            201,
+            text="What should I check?",
+            intent="Discuss",
+        )
+        self.assertEqual(question["author"], "captain")
+
+        async def answered():
+            return len((await self.api("GET", room + "/messages"))["messages"]) == 2
+
+        await eventually(answered)
+        messages = (await self.api("GET", room + "/messages"))["messages"]
+        self.assertNotIn("lease", messages[0])
+        self.assertEqual(messages[1]["author"], agent)
+        self.assertEqual(messages[1]["text"], "Review the configuration first.")
+        self.assertEqual(await self.api("GET", "assignments"), [])
+        await self.api("PUT", room + "/seen", ids=[messages[1]["id"]])
+        self.assertEqual(
+            (await self.api("GET", "workspace"))["talk"]["rooms"]["dm.all." + agent][
+                "unread"
+            ],
+            0,
+        )
+
     async def test_workforce(self):
         await self.api("GET", "workspace", 401)
         async with self.client.post(

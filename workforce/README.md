@@ -1,7 +1,10 @@
 # Maestro Workforce · developer preview
 
 [Workforce roadmap](ROADMAP.md)
+
 [Try the private peer network](network/README.md) with a stable console address, owner sign-in and paired machines. This preview uses a separate workspace.
+
+[Captain’s guide](network/COMMUNICATIONS.md) covers project channels, private conversations, roadmap approvals and the activity view.
 
 A local console for permanent development teams. Keep one identity per leader, developer or administrator. Give each project access to a pool of people. The leader defines the roles for that job, writes communication rules, delegates and receives results. Separate projects can run at the same time.
 

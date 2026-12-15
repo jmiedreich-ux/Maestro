@@ -43,8 +43,7 @@ window.maestroNetwork = (() => {
     return request(...routes[op], d);
   }
   function account() {
-    $(".owner div").innerHTML =
-      esc(state.owner) + "<small>Workspace owner</small>";
+    $(".owner div").innerHTML = esc(state.owner) + "<small>Captain</small>";
     if (!$("#logout"))
       $("header").insertAdjacentHTML(
         "beforeend",
@@ -205,5 +204,5 @@ window.maestroNetwork = (() => {
       if ($("#inviteCode")) modal.replaceChildren();
     });
   });
-  return { api, action, assign, machines, account };
+  return { request, api, action, assign, machines, account };
 })();

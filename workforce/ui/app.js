@@ -21,6 +21,7 @@ const square = (i, n = 0) => `<span class="square t${n}">${ico(i)}</span>`;
 const pages = {
   home: ["Overview", "layout-dashboard"],
   projects: ["Projects", "folder-kanban"],
+  ...(window.talk ? { messages: ["Messages", "message-square"] } : {}),
   team: ["Workforce", "users"],
   work: ["Assignments", "list-checks"],
   activity: ["Activity", "activity"],
@@ -136,7 +137,9 @@ function roster(people) {
       .join("") || empty("Add a leader to get started.")
   );
 }
-function feed(items) {
+function feed(items, limit = 0) {
+  if (window.talk) return window.talk.feed(items, limit);
+  if (limit) items = items.slice(-limit);
   return (
     items
       .slice()
@@ -259,8 +262,9 @@ function home() {
       projects.length ? btn("project", "New project", "plus", "primary") : "",
     ) +
     (projects.length ? "" : hero) +
+    (window.talk?.inbox() || "") +
     metrics +
-    `<div class="grid"><div>${projects.length ? panel("Projects", projects.slice(0, 6).map(projectRow).join(""), more("projects")) : ""}${panel("Recent activity", feed(state.events.slice(-5)), more("activity"))}</div><div>${panel("Workforce", roster(agents.slice(0, 7)), btn("agent", "Add agent", "plus", "link"))}${agents.length ? more("team") : ""}</div></div>`
+    `<div class="grid"><div>${projects.length ? panel("Projects", projects.slice(0, 6).map(projectRow).join(""), more("projects")) : ""}${panel("Recent activity", feed(state.events, 5), more("activity"))}</div><div>${panel("Workforce", roster(agents.slice(0, 7)), btn("agent", "Add agent", "plus", "link"))}${agents.length ? more("team") : ""}</div></div>`
   );
 }
 function project(p) {
@@ -274,7 +278,14 @@ function project(p) {
         (p.priority || "Normal") +
         " priority · Led by " +
         A[p.lead].name,
-      act("edit", "Edit", "pencil") +
+      (window.talk
+        ? '<a href="#' +
+          p.id +
+          '/planning">Plan with ' +
+          esc(A[p.lead].name) +
+          "</a>"
+        : "") +
+        act("edit", "Edit", "pencil") +
         act(
           p.status === "active" ? "paused" : "active",
           p.status === "active" ? "Pause" : "Resume",
@@ -284,7 +295,13 @@ function project(p) {
           ? btn("task", "Assign work", "plus", "primary", p.id)
           : ""),
     ) +
-    `<div class="grid"><div>${panel("Project brief", `<div class="pad"><div class="text">${esc(p.goal)}</div><small>${esc(p.repo)} · Project ID ${p.id}</small>${p.rules ? '<h3>Team rules</h3><p class="text">' + esc(p.rules) + "</p>" : ""}${p.notes ? '<h3>Project memory</h3><p class="text">' + esc(p.notes) + "</p>" : ""}</div>`, act("message", "Leave note", "message-square"))}${panel("Assignments", jobRows(jobs))}</div><div>${panel("Project team", roster(p.team.map((x) => A[x])))}${panel("Leader allowance", `<div class="pad">${p.budget} assignments remaining<p>Each delegation and return to the leader uses one slot.</p>${btn("refill", "Reset to 24", "", "link", p.id)}</div>`)}${panel("Activity", feed(state.events.filter((e) => e.project === p.id).slice(-12)))}${p.status !== "archived" ? act("archived", "Archive project", "archive") : ""}</div></div>`
+    `<div class="grid"><div>${panel("Project brief", `<div class="pad"><div class="text">${esc(p.goal)}</div><small>${esc(p.repo)} · Project ID ${p.id}</small>${p.rules ? '<h3>Team rules</h3><p class="text">' + esc(p.rules) + "</p>" : ""}${p.notes ? '<h3>Project memory</h3><p class="text">' + esc(p.notes) + "</p>" : ""}</div>`, act("message", "Leave note", "message-square"))}${panel("Assignments", jobRows(jobs))}</div><div>${panel("Project team", roster(p.team.map((x) => A[x])))}${panel("Leader allowance", `<div class="pad">${p.budget} assignments remaining<p>Each delegation and return to the leader uses one slot.</p>${btn("refill", "Reset to 24", "", "link", p.id)}</div>`)}${panel(
+      "Activity",
+      feed(
+        state.events.filter((e) => e.project === p.id),
+        12,
+      ),
+    )}${p.status !== "archived" ? act("archived", "Archive project", "archive") : ""}</div></div>`
   );
 }
 function runtimeUpdates(a) {
@@ -355,7 +372,8 @@ function person(a) {
     title(
       a.name,
       a.role + " · " + engineName(a),
-      btn("runtime", "Runtime settings", "plug", "primary", a.id) +
+      (window.talk ? '<a href="#messages/' + a.id + '">Message</a>' : "") +
+        btn("runtime", "Runtime settings", "plug", "primary", a.id) +
         (a.local || a.control?.route
           ? ""
           : btn("switch", "Switch model", "refresh-cw", "", a.id)) +
@@ -366,8 +384,12 @@ function person(a) {
   );
 }
 function paint() {
+  window.talk?.remember();
   window.maestroNetwork?.account();
-  const here = location.hash.slice(1) || "home";
+  const here =
+    (window.talk
+      ? location.hash.slice(1).split("/")[0]
+      : location.hash.slice(1)) || "home";
   if (here !== route) filter = "all";
   route = here;
   const current = Object.hasOwn(P, route)
@@ -401,6 +423,7 @@ function paint() {
   const screens = {
     machines: () => window.maestroNetwork.machines(),
     home,
+    messages: () => window.talk.messages(),
     projects: () =>
       title(
         "Projects",
@@ -435,10 +458,12 @@ function paint() {
       jobRows(J.filter((j) => filter === "all" || j.state === filter)) +
       "</div>",
     activity: () =>
-      title("Activity", "Latest 500 events across projects.") +
-      '<div class="panel">' +
-      feed(state.events) +
-      "</div>",
+      window.talk
+        ? window.talk.activity()
+        : title("Activity", "Latest 500 events across projects.") +
+          '<div class="panel">' +
+          feed(state.events) +
+          "</div>",
     memory: () =>
       title(
         "Handbook",
@@ -453,10 +478,13 @@ function paint() {
       "</div>",
   };
   view.innerHTML = Object.hasOwn(P, route)
-    ? project(P[route])
+    ? window.talk
+      ? window.talk.projectPage(P[route], project(P[route]))
+      : project(P[route])
     : Object.hasOwn(A, route)
       ? person(A[route])
       : screens[current]();
+  window.talk?.after();
   open.forEach((id) => {
     if (document.getElementById(id)) document.getElementById(id).open = true;
   });

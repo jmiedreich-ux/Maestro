@@ -1,5 +1,7 @@
 # Maestro Network preview
 
+[Captain’s guide to messages, planning and decisions](COMMUNICATIONS.md)
+
 Bookmark **http://127.0.0.1:8787/** on an enrolled console. The browser talks to a local process that reaches the hub over an authenticated peer connection. The hub opens no dashboard or REST listening port. A worker can host several agents and has no dashboard access.
 
 This branch is an opt-in preview. It uses a separate data directory. Leave the existing Workforce services and database in place. Never point the two versions at the same database.

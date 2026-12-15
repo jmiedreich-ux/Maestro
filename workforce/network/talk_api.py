@@ -1,0 +1,92 @@
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+class Post(BaseModel):
+    text: str
+    parent: str = ""
+    target: str = ""
+    intent: Literal["Discuss", "Suggest"] = "Discuss"
+
+
+class Read(BaseModel):
+    ids: list[str] = Field(max_length=1000)
+
+
+class Text(BaseModel):
+    text: str
+
+
+class Decision(Text):
+    prior: str = ""
+    reason: str = ""
+
+
+class Revision(BaseModel):
+    action: Literal["Approve", "Override", "Revise", "Withdraw", "Complete"]
+    version: int
+    text: str = ""
+    reason: str = ""
+
+
+class Direction(Text):
+    agent: str
+
+
+class File(BaseModel):
+    name: str
+    body: str
+
+
+def mount(api, store):
+    def change(op, **d):
+        return store.run(op, d)
+
+    @api.get("/conversations/{room}/messages")
+    def messages(room: str):
+        return change("history", room=room)
+
+    @api.get("/conversations/{room}/before/{message}")
+    def older(room: str, message: str):
+        return change("history", room=room, before=message)
+
+    @api.post("/conversations/{room}/messages", status_code=201)
+    def post(room: str, d: Post):
+        return change("post", room=room, **d.model_dump())
+
+    @api.put("/conversations/{room}/seen")
+    def seen(room: str, d: Read):
+        return change("seen", room=room, **d.model_dump())
+
+    @api.post("/conversations/{room}/messages/{message}/retry")
+    def retry(room: str, message: str):
+        return change("resend", room=room, id=message)
+
+    @api.delete("/conversations/{room}/messages/{message}/request")
+    def cancel(room: str, message: str):
+        return change("cancelReply", room=room, id=message)
+
+    @api.post("/projects/{project}/milestones", status_code=201)
+    def propose(project: str, d: Text):
+        return change("proposal", project=project, text=d.text)
+
+    @api.put("/projects/{project}/milestones/{item}")
+    def revise(project: str, item: str, d: Revision):
+        return change("milestone", project=project, id=item, **d.model_dump())
+
+    @api.post("/projects/{project}/decisions", status_code=201)
+    def decision(project: str, d: Decision):
+        return change("decision", project=project, **d.model_dump())
+
+    @api.post("/projects/{project}/directions", status_code=201)
+    def direct(project: str, d: Direction):
+        return change("direct", project=project, **d.model_dump())
+
+    @api.post("/projects/{project}/files", status_code=201)
+    def share(project: str, d: File):
+        return change("share", project=project, **d.model_dump())
+
+    @api.get("/projects/{project}/files/{item}")
+    def document(project: str, item: str):
+        return change("file", project=project, id=item)
