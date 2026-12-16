@@ -18,7 +18,11 @@ window.talk = (() => {
   const parts = () => location.hash.slice(1).split("/");
   const dm = (a, p = "all") => "dm." + p + "." + a;
   const channel = (p, c) => "channel." + p.id + "." + c;
-  const planning = (p) => "plan." + p.id + "." + p.lead;
+  const groupList=()=>Object.values(data().groups||{});
+  const filters=new Map();
+  const members=()=>filters.get(room)||[];
+  const filterButton=()=>action("filterAgents", members().length?"Filter ("+members().length+")":"All agents");
+  const groupLinks=()=>groupList().map(g=>link("messages/group/"+g.id,esc(g.name)+badge("group."+g.project+"."+g.id),parts()[2]===g.id)).join("");
   const agentName = (id) =>
     id === "captain" ? state.owner : A[id]?.name || "Former member";
   const stamp = (t) =>
@@ -77,18 +81,8 @@ window.talk = (() => {
         .map(([r, v]) => {
           const [kind, pid, k] = r.split("."),
             p = P[pid],
-            name =
-              kind === "channel"
-                ? "#" + k
-                : kind === "plan"
-                  ? "Planning with " + agentName(k)
-                  : agentName(k);
-          const dest =
-            kind === "channel"
-              ? pid + "/channels/" + k
-              : kind === "plan"
-                ? pid + "/planning/" + k
-                : "messages/" + k + "/" + pid;
+            name = kind==="channel"?"Conversation":kind==="group"?data().groups[k].name:agentName(k);
+          const dest=kind==="channel"?pid+"/conversation":kind==="group"?"messages/group/"+k:"messages/"+k+"/"+pid;
           return `<a class="line" href="#${dest}"><b>${esc(name)}</b><span class="grow muted">${esc(p?.name || "Direct message")}</span><small>${v.mentions ? v.mentions + " mentions · " : ""}${v.failed ? v.failed + " failed replies" : ""}</small>${badge(r)}</a>`;
         })
         .join("") +
@@ -204,12 +198,18 @@ window.talk = (() => {
     );
   }
   function projectPage(p, overview) {
-    const [, tab = "overview", topic] = parts();
+    let [, tab = "conversation", topic] = parts();
+    if(tab==="channels")tab="conversation";
+    if(tab==="planning"){
+      const id=P[p.id].team.includes(topic)||data().rooms[dm(topic,p.id)]?topic:p.lead;
+      window.history.replaceState(null,"","#messages/"+id+"/"+p.id);
+      route="messages";
+      return messages();
+    }
     const jobs = J.filter((j) => j.project === p.id);
     const tabs = [
-      ["overview", "Overview"],
-      ["channels", "Channels" + count(total("channel." + p.id + "."))],
-      ["planning", "Planning room" + badge(planning(p))],
+      ["conversation","Conversation"+count(total("channel."+p.id+"."))],
+      ["overview","Overview"],
       ["roadmap", "Roadmap" + count(plansPending(p).length)],
       ["assignments", "Assignments"],
       ["decisions", "Decisions"],
@@ -224,7 +224,7 @@ window.talk = (() => {
       '<div class="tc-tabs mc-project-tabs">' +
       tabs
         .map(([id, name]) =>
-          link(p.id + (id === "overview" ? "" : "/" + id), name, tab === id),
+          link(p.id + (id === "conversation" ? "" : "/" + id), name, tab === id),
         )
         .join("") +
       "</div>";
@@ -247,66 +247,10 @@ window.talk = (() => {
     );
     let body;
     switch (tab) {
-      case "channels": {
-        const c = data().channels.includes(topic) ? topic : "general";
-        const sidebar =
-          '<div class="tc-side"><h3>Channels</h3>' +
-          data()
-            .channels.map((k) =>
-              link(
-                p.id + "/channels/" + k,
-                "<span>#</span>" + k + badge(channel(p, k)),
-                k === c,
-              ),
-            )
-            .join("") +
-          "<h3>Team</h3>" +
-          p.team.map((a) => personLink(a, p.id)).join("") +
-          "</div>";
-        body = chat(
-          channel(p, c),
-          p,
-          sidebar,
-          "# " + c,
-          "Visible to the project team",
-        );
-        break;
-      }
-      case "planning": {
-        const rooms = Object.keys(data().rooms).filter(
-          (k) => k.startsWith("plan." + p.id + ".") && k !== planning(p),
-        );
-        const previous = rooms.find((k) => k.split(".")[2] === topic);
-        const links = rooms
-          .map((k) =>
-            link(
-              p.id + "/planning/" + k.split(".")[2],
-              "History with " + esc(agentName(k.split(".")[2])),
-            ),
-          )
-          .join("");
-        body = chat(
-          previous || planning(p),
-          p,
-          "",
-          "Planning room",
-          previous
-            ? "History with " + agentName(topic)
-            : "Private with " +
-                A[p.lead].name +
-                " · Only approved milestones go to the team",
-          '<div class="tc-side tc-plan"><h3>Awaiting review</h3>' +
-            plansPending(p)
-              .map((x) => "<p>" + esc(x.text) + "</p>")
-              .join("") +
-            action("propose", "Propose milestone") +
-            link(p.id + "/roadmap", "Open roadmap " + ico("chevron-right")) +
-            (previous
-              ? link(p.id + "/planning", "Current planning room")
-              : "") +
-            links +
-            "</div>",
-        );
+      case "conversation":{
+        const sidebar='<div class="tc-side"><h3>Private messages</h3>'+p.team.map(a=>personLink(a,p.id)).join("")+
+          '<h3>Groups</h3>'+groupList().filter(g=>g.project===p.id).map(g=>link("messages/group/"+g.id,esc(g.name))).join("")+action("group","New group")+'</div>';
+        body=chat(channel(p,"general"),p,sidebar,p.name,"Shared with the project team");
         break;
       }
       case "roadmap":
@@ -398,7 +342,7 @@ window.talk = (() => {
     const p = projects.find((p) => p.id === pid);
     const r = dm(a.id, p?.id);
     const side =
-      '<div class="tc-side"><h3>Direct messages</h3>' +
+      '<div class="tc-side">'+action("group","New group")+groupLinks()+'<h3>Direct messages</h3>' +
       people.map((x) => personLink(x.id, "all", a.id)).join("") +
       "<h3>Project conversations</h3>" +
       Object.keys(data().rooms)
@@ -418,8 +362,15 @@ window.talk = (() => {
         })
         .join("") +
       "</div>";
+    if(aid==="group"){
+      const g=data().groups?.[pid];
+      if(!g)return title("Group unavailable","Select a conversation from Chat.");
+      const project=P[g.project];
+      return title("Group chat","Selected participants only.")+
+        chat("group."+g.project+"."+g.id,project,side,g.name,(project?.name||"General")+" · "+g.members.map(agentName).join(", "));
+    }
     const scopes =
-      '<select id="tc-scope" aria-label="Conversation context"><option value="all">No project</option>' +
+      '<select id="tc-scope" aria-label="Conversation context"><option value="all">General</option>' +
       projects
         .map(
           (x) =>
@@ -451,7 +402,7 @@ window.talk = (() => {
         })
         .join("") ||
         empty(
-          "Discuss the next milestone in the planning room or propose one here.",
+          "Discuss milestones in Conversation or privately with your Leader.",
         ),
       action("propose", "Propose milestone", "", "primary"),
     );
@@ -515,15 +466,17 @@ window.talk = (() => {
       scroll = null;
     }
     const [kind, , key] = r.split("."),
-      publicRoom = kind === "channel",
+      publicRoom = kind === "channel" || kind==="group",
+      group=kind==="group"?data().groups[key]:null,
+      roster=group?.members||p?.team||[],
       agent = A[key];
     const blocked =
       p?.status === "archived" ||
-      (kind === "plan" && key !== p.lead) ||
+      (group && p && roster.some(id=>!p.team.includes(id))) ||
       (!publicRoom && (!canChat(agent) || (p && !p.team.includes(key))));
     const targets = publicRoom
-      ? '<select aria-label="Request a reply" name="target"><option value="">Post to channel</option>' +
-        p.team
+      ? '<select aria-label="Request a reply" name="target"><option value="">No reply requested</option>' +
+        roster
           .map((id) => A[id])
           .filter(canChat)
           .map(
@@ -534,7 +487,7 @@ window.talk = (() => {
         "</select>"
       : "";
     const hint = publicRoom
-      ? "Keep it short and plain. Use @name to request a reply."
+      ? "Use @name or select one participant for a reply. Inventory agents cannot chat."
       : !ready(agent)
         ? "The agent is unavailable. Your message will wait up to an hour for a reply."
         : "Replies use your model account. Your assignment allowance stays the same.";
@@ -542,23 +495,25 @@ window.talk = (() => {
       ? '<div class="tc-block">Read only · ' +
         (p?.status === "archived"
           ? "Archived project"
-          : kind === "plan" && key !== p.lead
-            ? "Previous planning room"
+          : group
+            ? "Project membership changed. Start a new group."
             : "A current member with an enabled CLI is required.") +
         "</div>"
-      : `<form id="tc-form"><textarea aria-label="Message" rows="2" maxlength="${publicRoom ? 420 : 3000}" required placeholder="${thread ? "Reply in thread" : publicRoom ? "Message #" + esc(key) : "Write to " + esc(agent.name)}"></textarea><div class="row"><div class="actions"><select name="intent" aria-label="Intent"><option>Discuss</option><option>Suggest</option></select>${targets}</div><button class="primary" type="submit">Send</button></div><small>${hint}</small></form>`;
-    return `<div class="tc-shell">${left}<div class="tc-chat"><div class="tc-head"><div class="grow"><h2>${esc(name)}</h2><small>${esc(sub)}</small></div>${extra}${p && p.status === "active" ? action("direct", "Direct work") : ""}</div><div id="tc-thread"></div><div id="tc-log" aria-label="Messages" role="log"></div>${form}</div>${right}</div>`;
+      : `<form id="tc-form"><textarea aria-label="Message" rows="2" maxlength="3000" required placeholder="${thread ? "Reply in thread" : publicRoom ? (group?"Message group":"Message project") : "Write to " + esc(agent.name)}"></textarea><div class="row"><div class="actions"><select name="intent" aria-label="Intent"><option>Discuss</option><option>Suggest</option></select>${targets}</div><button class="primary" type="submit">Send</button></div><small>${hint}</small></form>`;
+    const toolbar=publicRoom?filterButton()+(p?action("catchup","Catch up"):"")+(group?action("participants","Members"):""):"";
+    return `<div class="tc-shell" data-kind="${kind}">${left}<div class="tc-chat"><div class="tc-head"><div class="grow"><h2>${esc(name)}</h2><small>${esc(sub)}</small></div>${extra}${toolbar}${p && p.status === "active" ? action("direct", "Direct work") : ""}</div><div id="tc-thread"></div><div id="tc-log" aria-label="Messages" role="log"></div>${form}</div>${right}</div>`;
   }
   function drawLog() {
     const log = $("#tc-log");
     if (!log) return;
     const root = history.find((x) => x.id === thread);
     $("#tc-thread").innerHTML = thread ? action("back", "← All messages") : "";
-    const inside = history.filter((x) =>
-      thread
-        ? x.id === thread || x.parent === thread
-        : !x.parent || !history.some((y) => y.id === x.parent),
-    );
+    const selected=members();
+    const inside=history.filter(x=>{
+      if(thread)return x.id===thread||x.parent===thread;
+      if(selected.length)return selected.includes(x.author);
+      return !x.parent||!history.some(y=>y.id===x.parent);
+    });
     let prev;
     log.innerHTML =
       (more ? action("older", "Load earlier messages") : "") +
@@ -567,7 +522,7 @@ window.talk = (() => {
           const date = day(m.at);
           const grouped =
             prev &&
-            prev.author === m.author &&
+            !prev.system && !m.system && prev.author === m.author &&
             m.at - prev.at < 240 &&
             date === day(prev.at) &&
             prev.intent === m.intent;
@@ -576,7 +531,7 @@ window.talk = (() => {
               ? '<div class="tc-day">' + date + "</div>"
               : "";
           prev = m;
-          const captain = m.author === "captain";
+          const captain = m.author === "captain" && !m.system;
           const replies = history.filter((x) => x.parent === m.id);
           const status = {
             waiting: "Waiting for " + agentName(m.target),
@@ -584,7 +539,7 @@ window.talk = (() => {
             failed: "No reply received",
             cancelled: "Reply cancelled",
           }[m.status];
-          const who = captain
+          const who = m.system ? "" : captain
             ? '<span class="avatar tc-cap">' +
               esc(state.owner.slice(0, 1).toUpperCase()) +
               "</span>"
@@ -614,13 +569,13 @@ window.talk = (() => {
             )
               ? action("convert", "Assign", m.id)
               : "") +
-            (room.startsWith("plan.") ? action("draft", "Propose", m.id) : "");
+            (projectId && !room.startsWith("group.") ? action("draft", "Propose", m.id) : "");
           return (
             head +
-            `<article class="tc-msg ${captain ? "from-owner" : "from-agent"} ${grouped ? "grouped" : ""}" data-msg="${m.id}">${grouped ? "<time>" + stamp(m.at) + "</time>" : who}<div class="grow">${grouped ? "" : '<div class="tc-author"><b>' + esc(agentName(m.author)) + "</b><small>" + esc(captain ? "Captain" : A[m.author].role) + "</small><time>" + stamp(m.at) + "</time>" + (m.intent === "Suggest" ? pill("Suggestion") : "") + "</div>"}<p>${mark(m.text)}</p>${window.leaderDesk?.inline(m.review) || ""}${status ? '<div class="tc-status">' + esc(status) + (m.status === "failed" ? action("retry", "Retry", m.id) + action("cancel", "Dismiss", m.id) : m.status === "cancelled" ? "" : action("cancel", "Cancel reply", m.id)) + "</div>" : ""}<div class="tc-tools ${replies.length ? "shown" : ""}">${controls}</div></div></article>`
+            `<article class="tc-msg ${m.system?"tc-update":""} ${captain ? "from-owner" : "from-agent"} ${grouped ? "grouped" : ""}" data-msg="${m.id}">${grouped ? "<time>" + stamp(m.at) + "</time>" : who}<div class="grow">${m.system ? '<div class="tc-author"><b>Project update</b><time>'+stamp(m.at)+'</time></div>' : grouped ? "" : '<div class="tc-author"><b>' + esc(agentName(m.author)) + "</b><small>" + esc(captain ? "Captain" : A[m.author].role) + "</small><time>" + stamp(m.at) + "</time>" + (m.intent === "Suggest" ? pill("Suggestion") : "") + "</div>"}<p>${mark(m.text)}</p>${window.leaderDesk?.inline(m.review) || ""}${status ? '<div class="tc-status">' + esc(status) + (m.status === "failed" ? action("retry", "Retry", m.id) + action("cancel", "Dismiss", m.id) : m.status === "cancelled" ? "" : action("cancel", "Cancel reply", m.id)) + "</div>" : ""}<div class="tc-tools ${replies.length ? "shown" : ""}">${controls}</div></div></article>`
           );
         })
-        .join("") || empty(loaded ? "No messages yet." : "Loading messages…"));
+        .join("") || empty(loaded ? (selected.length?"No matching messages in this view.":"No messages yet.") : "Loading messages…"));
     if (thread && !root && more)
       $("#tc-thread").insertAdjacentHTML(
         "beforeend",
@@ -748,13 +703,13 @@ window.talk = (() => {
     if (route === "messages" && room && P[room.split(".")[1]])
       projectId = room.split(".")[1];
     const nav = $('nav a[href="#messages"]');
-    if (nav) nav.insertAdjacentHTML("beforeend", count(total("dm.")));
+    if (nav) nav.insertAdjacentHTML("beforeend", count(total("dm.")+total("group.")));
     for (const p of vals(P))
       document
         .querySelector('.rail a[href="#' + p.id + '"]')
         ?.insertAdjacentHTML(
           "beforeend",
-          count(total("channel." + p.id + ".") + total("plan." + p.id + ".")),
+          count(total("channel." + p.id + ".")),
         );
     $(".owner .avatar").textContent = state.owner.slice(0, 1).toUpperCase();
     update().catch((e) => toast(e.message));
@@ -779,6 +734,7 @@ window.talk = (() => {
       if (key() === draftKey) {
         const current = $("#tc-form textarea");
         if (current?.value.trim() === text) {
+          const selector=$("#tc-form [name=target]"); if(selector)selector.value="";
           current.value = "";
           current.focus();
           $("#tc-log").scrollTop = $("#tc-log").scrollHeight;
@@ -805,6 +761,37 @@ window.talk = (() => {
       m = history.find((x) => x.id === id),
       item = p && currentPlan(p).find((x) => x.id === id);
     const path = (s) => docPath(projectId, s);
+    if(op==="group"){
+      const projects=vals(P).filter(x=>x.status!=="archived");
+      const start=p&&p.status!=="archived"?p.id:"all";
+      const choices=pid=>vals(A).filter(a=>a.enabled&&(pid==="all"||P[pid]?.team.includes(a.id))).map(a=>check("members",a.name+(canChat(a)?"":" · read only"),a.id,false)).join("");
+      show("New group",field("name","Group name")+select("project","Context",[{id:"all",name:"General"},...projects],start)+
+        '<small>Select at least two agents. Membership is fixed. Only selected agents can receive this history.</small><div id="group-members">'+choices(start)+'</div>',"Create group",async(d,form)=>{
+        const g=await request("POST","conversations/groups",{name:d.name,project:d.project,members:form.getAll("members")});
+        modal.close();await refresh(true);location.hash="messages/group/"+g.id;
+      });
+      modal.querySelector("[name=project]").onchange=e=>$("#group-members").innerHTML=choices(e.target.value);
+      return;
+    }
+    if(op==="participants"){
+      const g=data().groups[room.split(".")[2]];
+      return show("Group members","<p>You · Captain</p>"+g.members.map(id=>"<p>"+esc(agentName(id))+(canChat(A[id])?"":" · read only")+"</p>").join(""),"");
+    }
+    if(op==="filterAgents"){
+      const ids=data().groups?.[room.split(".")[2]]?.members||p.team;
+      const r=room;
+      return show("Show messages from",'<small>Leave all unchecked to show everyone. Opening a thread shows the entire discussion.</small>'+
+        ["captain",...ids].map(a=>check("authors",a==="captain"?"You":agentName(a),a,members().includes(a))).join(""),"Apply",(_,form)=>{
+          filters.set(r,form.getAll("authors"));modal.close();remember();thread="";view.innerHTML="";paint();
+        });
+    }
+    if(op==="catchup"&&p){
+      const lead=p.lead;
+      return show("Private catch-up","<p>Ask "+esc(agentName(lead))+" to summarize shared work, decisions and blockers for "+esc(p.name)+" in your private project chat.</p>","Ask Leader",async()=>{
+        await request("POST",path("catchup/"+lead),{});
+        modal.close();location.hash="messages/"+lead+"/"+p.id;
+      });
+    }
     if (op === "details") {
       const event = state.events.find((x) => x.id === id);
       return show(
@@ -861,7 +848,7 @@ window.talk = (() => {
           m?.text,
           true,
         ) +
-          "<small>The proposal stays in planning until you approve it.</small>",
+          "<small>The proposal stays on the roadmap for Captain review.</small>",
         "Save proposal",
         finish(path("milestones")),
       );
@@ -1034,7 +1021,10 @@ window.chatView = (() => {
     if (state) paint();
   });
   function setup(thread) {
-    const direct = narrow.matches && route === "messages" && !!find("#tc-scope");
+    const kind=find(".tc-shell")?.dataset.kind;
+    const shared=kind==="channel"||kind==="group";
+    const direct=narrow.matches && (shared || route==="messages"&&!!find("#tc-scope"));
+    doc.classList.toggle("mc-shared",!!shared&&direct);
     doc.classList.toggle("mc-active", direct);
     if(!direct)doc.classList.remove("mc-keyboard");
     dock();
@@ -1044,11 +1034,12 @@ window.chatView = (() => {
     const head = find(".tc-head");
     const title = find(".tc-head h2").textContent;
     const scope = find("#tc-scope");
-    const context = scope.value === "all" ? "" : scope.selectedOptions[0].textContent;
+    const indicator=find('.tc-head [data-talk="filterAgents"]')?.textContent;
+    const context = shared?(kind==="group"?"Group · "+(P[state.talk.groups?.[location.hash.split("/")[2]]?.project]?.name||"General"):"Project conversation"):(scope.value === "all" ? "General" : scope.selectedOptions[0].textContent);
     head.insertAdjacentHTML("afterbegin",
-      '<button type="button" class="mc-title" data-mc="chats" aria-label="Switch conversation">' +
+      '<button type="button" class="mc-title" data-mc="'+(kind==="channel"?"sections":"chats")+'" aria-label="Switch conversation">' +
       '<span>' + esc(title) + icon("down") + '</span>' +
-      (context ? '<small>' + esc(context) + '</small>' : '') + '</button>' );
+      (context ? '<small>' + esc(context+(indicator?.startsWith("Filter")?" · "+indicator:"")) + '</small>' : '') + '</button>' + (shared?button("shared","Conversation options","more"):"") );
     const form = find("#tc-form");
     if (!form && find(".tc-block")?.textContent.includes("enabled CLI")) {
       find(".tc-block").textContent = "Read only · " + title + " isn’t set up for chat.";
@@ -1061,7 +1052,8 @@ window.chatView = (() => {
       send.setAttribute("aria-label","Send message");
       area.rows = 1;
       area.enterKeyHint = "enter";
-      if (!thread) area.placeholder = "Message " + title;
+      if (form.elements.target?.value)area.placeholder="Ask "+A[form.elements.target.value].name;
+      else if (!thread) area.placeholder = shared?(kind==="group"?"Message group":"Message project"):"Message " + title;
       function sizeInput() {
         const log = find("#tc-log");
         const bottom = log.scrollHeight-log.clientHeight-log.scrollTop < 45;
@@ -1080,7 +1072,7 @@ window.chatView = (() => {
     if (!doc.classList.contains("mc-active")) return;
     const log = find("#tc-log");
     const empty = log?.querySelector(".empty");
-    if (empty && loaded && find("#tc-form") && !find("#tc-thread button")) {
+    if (!doc.classList.contains("mc-shared") && empty && loaded && find("#tc-form") && !find("#tc-thread button")) {
       empty.className="mc-welcome";
       empty.innerHTML = find(".brand svg").outerHTML +
         '<h1>How can I help?</h1>';
@@ -1119,7 +1111,7 @@ window.chatView = (() => {
       const r=panel.getBoundingClientRect();
       if (e.clientY<r.top || e.clientX>r.right || e.clientX<r.left) panel.close();
     }
-    if (e.target.closest("#mc-panel a, #mc-panel [data-action]")) panel.close();
+    if (e.target.closest("#mc-panel a, #mc-panel [data-action], #mc-panel [data-talk]")) panel.close();
     const b=e.target.closest("[data-mc]");
     if (!b) return;
     switch (b.dataset.mc) {
@@ -1162,7 +1154,22 @@ window.chatView = (() => {
         sheet("Conversations",'<div class="mc-links mc-people">'+find(".tc-side").innerHTML+'</div>'+primaryButton()+
           (find("#tc-form") ? '<button data-mc="options">Chat options</button>' : ''));
         break;
-      case "options": panel.close(); settings(); break;
+      case "shared":
+      case "options":{
+        panel.close();
+        if(!doc.classList.contains("mc-shared")){settings();break;}
+        const target=find("#tc-form [name=target]");
+        const controls=Array.from(document.querySelectorAll(".tc-head > [data-talk],.tc-side [data-talk=group]"));
+        sheet("Conversation options",(target?'<label>Ask for a reply<select id="mc-target">'+target.innerHTML+'</select></label><small>Or mention one participant using @name.</small>':"")+
+          controls.map(x=>x.outerHTML).join("")+(route!=="messages"?'<div class="mc-links">'+find(".tc-side").innerHTML.replace(/<button.*?<\/button>/g,"")+'</div>':"")+
+          '<button data-mc="close">Done</button>');
+        if(target){find("#mc-target").value=target.value;find("#mc-target").onchange=e=>{
+          const target=find("#tc-form [name=target]");if(!target)return;
+          target.value=e.target.value;
+          find("#tc-form textarea").placeholder=target.value?"Ask "+A[target.value].name:"Message conversation";
+        };}
+        break;
+      }
       case "apply": {
         const scope=find("#tc-scope"), form=find("#tc-form");
         const target=find("#mc-project").value, intent=find("#mc-intent").value;

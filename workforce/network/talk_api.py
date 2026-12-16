@@ -3,6 +3,12 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 
+class Group(BaseModel):
+    name: str
+    project: str = "all"
+    members: list[str] = Field(min_length=2, max_length=24)
+
+
 class Post(BaseModel):
     text: str
     parent: str = ""
@@ -42,6 +48,14 @@ class File(BaseModel):
 def mount(api, store):
     def change(op, **d):
         return store.run(op, d)
+
+    @api.post("/projects/{project}/catchup/{leader}", status_code=201)
+    def catchup(project: str, leader: str):
+        return change("catchup", project=project, leader=leader)
+
+    @api.post("/conversations/groups", status_code=201)
+    def group(d: Group):
+        return change("group", **d.model_dump())
 
     @api.get("/conversations/{room}/messages")
     def messages(room: str):

@@ -282,8 +282,8 @@ function project(p) {
         A[p.lead].name,
       (window.talk
         ? '<a href="#' +
-          p.id +
-          '/planning">Plan with ' +
+          'messages/' + p.lead + '/' + p.id +
+          '">Message ' +
           esc(A[p.lead].name) +
           "</a>"
         : "") +

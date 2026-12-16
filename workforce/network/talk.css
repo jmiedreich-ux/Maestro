@@ -665,3 +665,26 @@ html #mc-panel.drawer {
   .mc-active .mc-welcome h1 {font-size:21px}
   .mc-active .mc-welcome svg {width:35px;height:35px}
 }
+
+/* The conversation shares the same small-screen composer in every scope. */
+.tc-head {flex-wrap:wrap}
+.tc-update .tc-author {color:var(--muted)}
+.tc-update .grow {border-left:2px solid var(--border);padding-left:12px}
+.tc-head .grow small {overflow-wrap:anywhere}
+#group-members {display:grid;gap:6px}
+#group-members .check {min-height:42px}
+@media(max-width:800px){
+  .mc-shared .mc-sections,.mc-shared .mc-project-tabs {display:none}
+  .mc-shared .tc-head {position:relative}
+  .mc-shared .tc-head > [data-mc=shared] {position:absolute;right:9px}
+  html.mc-shared[data-theme] .tc-head button.mc-title{max-width:calc(100% - 94px)}
+  .mc-shared .from-agent .tc-author:not(:has(.pill)){display:flex;align-items:center;gap:8px;margin:0 0 4px}
+  .mc-shared .from-agent .tc-author>b:not(.pill){display:inline;color:var(--purple);font-size:14px;font-weight:550}
+  .mc-shared .tc-update .tc-author>b:not(.pill){color:var(--muted)}
+  .mc-shared #tc-log article.tc-update p{font-size:15px;line-height:1.5}
+  .mc-shared #tc-log .tc-msg p{overflow-wrap:anywhere}
+  .mc-shared #tc-thread {text-align:center}
+  .mc-shared .tc-update .grow{min-width:0}
+  .mc-shared .tc-msg.grouped .grow{margin-left:0}
+  #mc-panel .mc-people button {width:100%;min-height:44px}
+}

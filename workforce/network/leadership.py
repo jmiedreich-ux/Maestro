@@ -242,8 +242,8 @@ def briefing(s, actor, project):
 
     def job(j):
         info = pick(j, "id project agent state attempt")
-        info["task"] = j["task"][:350]
         if project:
+            info["task"] = j["task"][:350]
             info["result"] = j.get("result", "")[:600]
         return info
 
@@ -263,7 +263,11 @@ def briefing(s, actor, project):
         leader=actor,
         scope=pid or "workspace",
         projects=facts,
-        agents=[availability(a) for a in s["agents"].values()],
+        agents=[
+            availability(a)
+            for a in s["agents"].values()
+            if not project or a["id"] in project["team"]
+        ],
         jobs=[
             job(j)
             for j in sorted(

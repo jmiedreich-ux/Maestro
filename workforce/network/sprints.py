@@ -18,9 +18,9 @@ LOCK = threading.RLock()
 FILES = ("ui/app.js", "ui/style.css") + tuple(
     "network/" + f
     for f in """
-console.py control.py conversations.py dialogue.py github.js github_link.py
+COMMUNICATIONS.md console.py context.py control.py conversations.py dialogue.py github.js github_link.py
 leadership.py login.css login.html login.js native/peer.cpp review.css review.js
-sign-out.html sign-out.js talk.css talk.js sprints.py SPRINTS.md
+sign-out.html sign-out.js talk_api.py talk.css talk.js sprints.py SPRINTS.md
 """.split()
 )
 
