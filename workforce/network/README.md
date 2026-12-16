@@ -1,5 +1,7 @@
 # Maestro Network preview
 
+[Open Maestro on your phone](PHONE.md) using a private Tailscale address.
+
 [Captain’s guide to messages, planning and decisions](COMMUNICATIONS.md)
 
 Bookmark **http://127.0.0.1:8787/** on an enrolled console. The browser talks to a local process that reaches the hub over an authenticated peer connection. The hub opens no dashboard or REST listening port. A worker can host several agents and has no dashboard access.
@@ -60,7 +62,7 @@ Each agent has its own `agents/AGENT_ID/work/PROJECT_ID` directory under the nod
 
 ## Access and recovery
 
-- Sessions expire after 12 hours and are bound to the console identity. Six failed logins within two minutes block further attempts for that console until the window clears. The dashboard uses an HTTP-only SameSite cookie. Use a trusted local account and browser. Do not expose or proxy the loopback listener.
+- Sessions expire after 12 hours and are bound to the console identity. Six failed logins within two minutes block further attempts for that console until the window clears. The dashboard uses an HTTP-only SameSite cookie. Use a trusted local account and browser. Keep the desktop listener private. Use only the dedicated phone listener described in the [phone guide](PHONE.md) with Tailscale Serve.
 - Use **Machines → Revoke** for lost devices. On the hub, `python -m network list` and `python -m network revoke PEER_ID` also work without the dashboard. `python -m network reset-owner` replaces the login and ends existing sessions. Revocation blocks future requests. It cannot erase a remote disk, recall delivered data or guarantee termination of a process already running. Revoke separate provider and TURN credentials as appropriate.
 - Keep device files, the entire hub directory, environment files and backups private. Use a restricted account directory on Windows. Back up with services stopped. When upgrading this preview, stop the affected service, keep a copy of the prior checkout and data, rebuild and test in a separate folder, then restart with the original home. Roll back with the matching code and backup. The classic updater does not update the new peer service.
 - After an interrupted request check the activity log before retrying. The network reconnects without replaying mutations. A disconnected worker may leave an assignment needing review.

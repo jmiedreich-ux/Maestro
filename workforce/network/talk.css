@@ -424,3 +424,36 @@ nav a,
     min-height: 605px;
   }
 }
+@media (max-width: 800px) {
+  nav a {
+    white-space: nowrap;
+    flex-shrink: 0;
+    min-height: 44px;
+  }
+  nav {
+    scroll-snap-type: x proximity;
+  }
+  nav a {
+    scroll-snap-align: start;
+  }
+  .tc-tabs a {
+    min-height: 42px;
+  }
+  #view {
+    padding-bottom: calc(24px + env(safe-area-inset-bottom));
+  }
+  input,
+  textarea,
+  select,
+  #tc-form select,
+  .tc-head select {
+    font-size: 16px;
+  }
+  .tc-side a,
+  .tc-chat button {
+    min-height: 36px;
+  }
+  .tc-tools:not(.shown) {
+    opacity: 1;
+  }
+}

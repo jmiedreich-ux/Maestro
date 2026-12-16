@@ -5,24 +5,37 @@ from pathlib import Path
 
 from aiohttp import web
 
+from . import phone
+
 HERE = Path(__file__).resolve().parent
 UI = HERE.parent / "ui"
-POLICY = "default-src 'self'; connect-src 'self' ws://127.0.0.1:{port}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
+POLICY = "default-src 'self'; connect-src 'self' {socket}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
 
 
-def application(node, port):
+def application(node, port, mobile=None):
     if node.device["role"] != "console":
         raise PermissionError("This device is not a console")
-    host = f"127.0.0.1:{port}"
+    host = mobile.host if mobile else f"127.0.0.1:{port}"
+    origin = ("https://" if mobile else "http://") + host
+    socket = ("wss://" if mobile else "ws://") + host
     cookie = "maestro_" + node.device["peer"][:12]
+    if mobile:
+        cookie = "__Host-" + cookie
     watchers = set()
 
     @web.middleware
     async def guard(req, handler):
-        if req.host != host:
+        if mobile:
+            if (
+                req.remote != "127.0.0.1"
+                or not mobile.current()
+                or req.headers.getall("Tailscale-User-Login", []) != [mobile.login]
+            ):
+                raise web.HTTPForbidden()
+        if req.headers.getall("Host", []) != [host]:
             raise web.HTTPForbidden()
         if req.method not in ("GET", "HEAD") or req.path == "/api/v1/live":
-            if req.headers.get("Origin") != "http://" + host:
+            if req.headers.getall("Origin", []) != [origin]:
                 raise web.HTTPForbidden()
         if (
             req.path.startswith("/api/")
@@ -51,7 +64,7 @@ def application(node, port):
                     "Cache-Control": "no-store",
                     "Referrer-Policy": "no-referrer",
                     "X-Content-Type-Options": "nosniff",
-                    "Content-Security-Policy": POLICY.format(port=port),
+                    "Content-Security-Policy": POLICY.format(socket=socket),
                 }
             )
         return res
@@ -81,6 +94,7 @@ def application(node, port):
                 path="/",
                 max_age=43200,
                 httponly=True,
+                secure=bool(mobile),
                 samesite="Strict",
             )
         else:
@@ -90,10 +104,21 @@ def application(node, port):
             or req.path == "/api/v1/sessions/current"
             and req.method == "DELETE"
         ):
-            res.del_cookie(cookie, path="/")
+            res.set_cookie(
+                cookie,
+                "",
+                path="/",
+                max_age=0,
+                secure=bool(mobile),
+                httponly=True,
+                samesite="Strict",
+            )
         return res
 
+    previous = node.change
+
     def notify():
+        previous()
         for evt in list(watchers):
             evt.set()
 
@@ -119,7 +144,11 @@ def application(node, port):
                     await asyncio.wait_for(evt.wait(), 20)
                 except TimeoutError:
                     pass
-                if task.done() or not node.online.is_set():
+                if (
+                    task.done()
+                    or not node.online.is_set()
+                    or (mobile and not mobile.current())
+                ):
                     break
                 if (await call(req, "/api/v1/session"))["status"] != 200:
                     break
@@ -189,3 +218,20 @@ def application(node, port):
     app.router.add_route("*", "/api/v1/{path:.*}", gateway)
     app.router.add_get("/{name:.*}", asset)
     return app
+
+
+async def listen_phone(node, home):
+    mobile = phone.load(home)
+    if not mobile:
+        return None
+    runner = web.AppRunner(
+        application(node, phone.PORT, mobile), access_log=None, shutdown_timeout=2
+    )
+    await runner.setup()
+    try:
+        await web.TCPSite(runner, "127.0.0.1", phone.PORT).start()
+    except BaseException:
+        await runner.cleanup()
+        raise
+    print("Phone bookmark  https://" + mobile.host + "/", flush=True)
+    return runner

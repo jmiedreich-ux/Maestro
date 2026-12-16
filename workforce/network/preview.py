@@ -13,16 +13,20 @@ from aiohttp import web
 from . import broker, console, control, identity, mesh, transport
 
 
-async def preview(home, port, open_browser):
-    os.environ["MAESTRO_LOOPBACK_TEST"] = "1"
-    lib = transport.load()
-    hub = control.Hub(home / "hub", "ws://127.0.0.1:8790/signal")
-    if not hub.registry.configured():
+def initialize(registry):
+    if not registry.configured():
         owner = input("Choose an owner name ").strip()
         password = getpass.getpass("Password (15 or more characters) ")
         if password != getpass.getpass("Confirm password "):
             raise ValueError("Passwords differ")
-        hub.registry.set_owner(owner, password)
+        registry.set_owner(owner, password)
+
+
+async def preview(home, port, open_browser):
+    os.environ["MAESTRO_LOOPBACK_TEST"] = "1"
+    lib = transport.load()
+    hub = control.Hub(home / "hub", "ws://127.0.0.1:8790/signal")
+    initialize(hub.registry)
     endpoint = mesh.Endpoint(lib, hub.broker)
     runners = []
     tasks = []
@@ -50,6 +54,9 @@ async def preview(home, port, open_browser):
         tasks.append(asyncio.create_task(node.serve()))
         await asyncio.wait_for(node.online.wait(), 20)
         await listen(console.application(node, port), port)
+        mobile = await console.listen_phone(node, home)
+        if mobile:
+            runners.append(mobile)
         url = f"http://127.0.0.1:{port}/"
         print("Maestro local preview", url, flush=True)
         if open_browser:

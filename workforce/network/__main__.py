@@ -57,14 +57,18 @@ async def run(args):
                 shutdown_timeout=2,
             )
             await runner.setup()
+            mobile = None
             try:
                 await web.TCPSite(runner, "127.0.0.1", args.port).start()
+                mobile = await console.listen_phone(node, home)
                 url = f"http://127.0.0.1:{args.port}/"
                 print("Console", url, flush=True)
                 if not args.no_browser:
                     webbrowser.open(url)
                 await node.serve()
             finally:
+                if mobile:
+                    await mobile.cleanup()
                 await runner.cleanup()
         return
     registry = identity.Registry(home)

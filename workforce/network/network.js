@@ -188,7 +188,18 @@ window.maestroNetwork = (() => {
     return true;
   }
   window.addEventListener("DOMContentLoaded", () => {
-    const live = new WebSocket("ws://" + location.host + "/api/v1/live");
+    window.addEventListener("hashchange", () =>
+      requestAnimationFrame(() =>
+        document
+          .querySelector("nav .active")
+          ?.scrollIntoView({ block: "nearest", inline: "nearest" }),
+      ),
+    );
+    const live = new WebSocket(
+      (location.protocol === "https:" ? "wss://" : "ws://") +
+        location.host +
+        "/api/v1/live",
+    );
     let sync;
     live.onmessage = () => {
       clearTimeout(sync);
