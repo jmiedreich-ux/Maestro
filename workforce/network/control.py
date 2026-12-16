@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 
 from worker import LocalAgents
 
-from . import talk_api
+from . import talk_api, leadership
 from .conversations import Workspace
 from .identity import Registry
 
@@ -411,6 +411,7 @@ def create_api(hub):
     def close(job: str):
         return run("close", id=job)
 
+    leadership.mount(api, hub.store, auth)
     talk_api.mount(api, hub.store)
     app.include_router(api)
     return app

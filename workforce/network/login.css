@@ -141,3 +141,11 @@ button:hover {
     min-height: 44px;
   }
 }
+
+:root[data-theme="dark"] {color-scheme: dark}
+[data-theme="dark"] body {background:#18181b;color:#f2f2f4}
+[data-theme="dark"] main {background:#232327}
+[data-theme="dark"] input {color:#fff;background:#2c2c31;border-color:#494951}
+[data-theme="dark"] p {color:#bdbdc7}
+[data-theme="dark"] #error {color:#ff9ca8}
+[data-theme="dark"] a {color:#bcaaff}

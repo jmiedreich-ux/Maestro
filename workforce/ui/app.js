@@ -36,6 +36,8 @@ let state,
   timer,
   epoch = 0;
 if (window.maestroNetwork) pages.machines = ["Machines", "plug"];
+if (window.githubDesk) pages.github = ["GitHub","folder"];
+if (window.leaderDesk) pages.approvals = ["Approvals", "list-checks"];
 if (!window.maestroNetwork && /^#[A-Za-z0-9_-]{43}$/.test(location.hash)) {
   sessionStorage.setItem("key", location.hash.slice(1));
   history.replaceState(null, "", "/");
@@ -405,6 +407,7 @@ function paint() {
         `<a href="#${id}" class="${current === id ? "active" : ""}">${ico(i)}${n}</a>`,
     )
     .join("");
+  window.leaderDesk?.nav();
   $("#rail").innerHTML =
     '<div class="kicker">Projects</div>' +
     vals(P)
@@ -422,6 +425,8 @@ function paint() {
   const open = [...view.querySelectorAll("details[open]")].map((x) => x.id);
   const screens = {
     machines: () => window.maestroNetwork.machines(),
+    github: () => window.githubDesk.screen(),
+    approvals: () => window.leaderDesk.screen(),
     home,
     messages: () => window.talk.messages(),
     projects: () =>
@@ -1023,7 +1028,7 @@ async function refresh(force = false) {
       A = state.agents;
       P = state.projects;
       J = vals(state.jobs).reverse();
-      paint();
+      if (force || !window.talk?.refreshFocused()) paint();
     }
   } catch (e) {
     $("#connection").textContent = "Disconnected";

@@ -47,6 +47,8 @@ struct Peer {
     Peer(bool dial, const char* servers, bool relay): initiator(dial) {
         rtc::Configuration cfg;
         if (std::getenv("MAESTRO_LOOPBACK_TEST")) cfg.bindAddress = "127.0.0.1";
+        else if (const char* address = std::getenv("MAESTRO_BIND_ADDRESS"))
+            cfg.bindAddress = address;
         cfg.maxMessageSize = chunk + 1;
         if (relay) cfg.iceTransportPolicy = rtc::TransportPolicy::Relay;
         std::istringstream input(servers);

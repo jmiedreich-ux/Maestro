@@ -1,3 +1,7 @@
+try {
+  document.documentElement.dataset.theme = localStorage.getItem("maestro.theme") ||
+    (matchMedia("(max-width:800px)").matches ? "dark" : "light");
+} catch {}
 const form = document.querySelector("form");
 sessionStorage.removeItem("key");
 if (location.hash.length === 44) history.replaceState(null, "", "/");

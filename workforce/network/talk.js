@@ -68,10 +68,12 @@ window.talk = (() => {
     const plans = vals(P).filter(
       (p) => p.status !== "archived" && plansPending(p).length,
     );
-    if (!items.length && !plans.length) return "";
+    const reviewCount = window.leaderDesk?.pending() || 0;
+    const reviews = reviewCount ? '<a class="line" href="#approvals">' + ico("list-checks") + '<b class="grow">Review proposals</b>' + pill(reviewCount, "warn") + ico("chevron-right") + '</a>' : "";
+    if (!items.length && !plans.length && !reviewCount) return "";
     return panel(
       "For the Captain",
-      items
+      reviews + items
         .map(([r, v]) => {
           const [kind, pid, k] = r.split("."),
             p = P[pid],
@@ -355,7 +357,7 @@ window.talk = (() => {
     }
     return head + nav + body;
   }
-  function personLink(id, pid = "all") {
+  function personLink(id, pid = "all", selectedId = vals(A)[0]?.id) {
     const a = A[id];
     return link(
       "messages/" + id + "/" + pid,
@@ -367,7 +369,7 @@ window.talk = (() => {
         "</small></div>" +
         badge(dm(id, pid)),
       parts()[0] === "messages" &&
-        (parts()[1] || vals(A)[0]?.id) === id &&
+        (parts()[1] || selectedId) === id &&
         (parts()[2] || "all") === pid,
     );
   }
@@ -382,7 +384,8 @@ window.talk = (() => {
         "Private conversations with your workforce.",
         btn("agent", "Add agent", "plus", "primary"),
       );
-    const a = people.find((x) => x.id === aid) || people[0];
+    const a = people.find((x) => x.id === aid) ||
+      people.find(canChat) || people[0];
     const projects = vals(P).filter(
       (p) => p.team.includes(a.id) || data().rooms[dm(a.id, p.id)],
     );
@@ -390,7 +393,7 @@ window.talk = (() => {
     const r = dm(a.id, p?.id);
     const side =
       '<div class="tc-side"><h3>Direct messages</h3>' +
-      people.map((x) => personLink(x.id)).join("") +
+      people.map((x) => personLink(x.id, "all", a.id)).join("") +
       "<h3>Project conversations</h3>" +
       Object.keys(data().rooms)
         .filter((k) => k.startsWith("dm.") && !k.startsWith("dm.all."))
@@ -608,7 +611,7 @@ window.talk = (() => {
             (room.startsWith("plan.") ? action("draft", "Propose", m.id) : "");
           return (
             head +
-            `<article class="tc-msg ${grouped ? "grouped" : ""}" data-msg="${m.id}">${grouped ? "<time>" + stamp(m.at) + "</time>" : who}<div class="grow">${grouped ? "" : '<div class="tc-author"><b>' + esc(agentName(m.author)) + "</b><small>" + esc(captain ? "Captain" : A[m.author].role) + "</small><time>" + stamp(m.at) + "</time>" + (m.intent === "Suggest" ? pill("Suggestion") : "") + "</div>"}<p>${mark(m.text)}</p>${status ? '<div class="tc-status">' + esc(status) + (m.status === "failed" ? action("retry", "Retry", m.id) + action("cancel", "Dismiss", m.id) : m.status === "cancelled" ? "" : action("cancel", "Cancel reply", m.id)) + "</div>" : ""}<div class="tc-tools ${replies.length ? "shown" : ""}">${controls}</div></div></article>`
+            `<article class="tc-msg ${captain ? "from-owner" : "from-agent"} ${grouped ? "grouped" : ""}" data-msg="${m.id}">${grouped ? "<time>" + stamp(m.at) + "</time>" : who}<div class="grow">${grouped ? "" : '<div class="tc-author"><b>' + esc(agentName(m.author)) + "</b><small>" + esc(captain ? "Captain" : A[m.author].role) + "</small><time>" + stamp(m.at) + "</time>" + (m.intent === "Suggest" ? pill("Suggestion") : "") + "</div>"}<p>${mark(m.text)}</p>${window.leaderDesk?.inline(m.review) || ""}${status ? '<div class="tc-status">' + esc(status) + (m.status === "failed" ? action("retry", "Retry", m.id) + action("cancel", "Dismiss", m.id) : m.status === "cancelled" ? "" : action("cancel", "Cancel reply", m.id)) + "</div>" : ""}<div class="tc-tools ${replies.length ? "shown" : ""}">${controls}</div></div></article>`
           );
         })
         .join("") || empty(loaded ? "No messages yet." : "Loading messages…"));
@@ -617,6 +620,7 @@ window.talk = (() => {
         "beforeend",
         "<small>Load earlier messages to see the original post.</small>",
       );
+    window.chatView.decorate(loaded);
     if (scroll === null || scroll === undefined)
       log.scrollTop = log.scrollHeight;
     else log.scrollTop = scroll;
@@ -671,6 +675,7 @@ window.talk = (() => {
   async function update() {
     const token = ++generation;
     if (!$("#tc-log")) {
+      window.chatView.setup();
       room = "";
       thread = "";
       history = [];
@@ -693,7 +698,7 @@ window.talk = (() => {
       form.onsubmit = send;
       form.querySelector("button").disabled = busy.has(key());
       area.onkeydown = (e) => {
-        if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+        if (!window.chatView.isChat() && e.key === "Enter" && !e.shiftKey && !e.isComposing) {
           e.preventDefault();
           form.requestSubmit();
         }
@@ -703,7 +708,11 @@ window.talk = (() => {
       $("#tc-scope").onchange = (e) =>
         (location.hash =
           "messages/" + room.split(".")[2] + "/" + e.target.value);
+    window.chatView.setup(thread);
     drawLog();
+    return syncLog(token);
+  }
+  async function syncLog(token) {
     const signature = JSON.stringify(info(room));
     if (loaded && revision === signature) return;
     const page = await request("GET", apiPath(room, "messages"));
@@ -717,6 +726,16 @@ window.talk = (() => {
     loaded = true;
     revision = signature;
     drawLog();
+  }
+  // A heartbeat must not replace the textarea while the phone keyboard is open.
+  function refreshFocused() {
+    const log = $("#tc-log");
+    if (!log || !room || !loaded || !window.chatView.isChat() ||
+        document.activeElement !== $("#tc-form textarea")) return false;
+    scroll = log.scrollHeight - log.clientHeight - log.scrollTop > 38 ? log.scrollTop : null;
+    if (window.leaderDesk && $(".lp-short")) $(".lp-short").outerHTML = window.leaderDesk.chatButton();
+    syncLog(++generation).catch((e) => toast(e.message));
+    return true;
   }
   function after() {
     projectId = Object.hasOwn(P, route) ? route : "";
@@ -924,5 +943,196 @@ window.talk = (() => {
     if (b)
       click(b.dataset.talk, b.dataset.value).catch((err) => toast(err.message));
   });
-  return { projectPage, activity, messages, feed, inbox, remember, after };
+  return { projectPage, activity, messages, feed, inbox, remember, after, refreshFocused };
+})();
+
+// Direct messages on small screens use the same conversation, draft and send logic.
+window.chatView = (() => {
+  const narrow = matchMedia("(max-width: 800px)");
+  const doc = document.documentElement;
+  const find = (s) => document.querySelector(s);
+  const icons = {
+    menu: '<path d="M3 7h18M3 16h12"/>',
+    down: '<path d="m6 9 6 6 6-6"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
+    moon: '<path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z"/>',
+    up: '<path d="M12 20V4M5 11l7-7 7 7"/>',
+    more: '<path stroke-width="3.4" d="M5 12h.01M12 12h.01M19 12h.01"/>',
+    plus: '<path d="M12 4v16M4 12h16"/>',
+    close: '<path d="M6 6l12 12M6 18 18 6"/>',
+  };
+  const icon = (name) => '<svg class="icon" aria-hidden="true" viewBox="0 0 24 24">' + icons[name] + '</svg>';
+  const button = (op, name, symbol) =>
+    '<button type="button" class="mc-icon" data-mc="' + op + '" aria-label="' + name + '" title="' + name + '">' + icon(symbol) + '</button>';
+  const themeButton = () => doc.dataset.theme === "dark"
+    ? button("theme","Use light mode","sun") : button("theme","Use dark mode","moon");
+  let preferred;
+  try { preferred = localStorage.getItem("maestro.theme"); } catch {}
+  function applyTheme() {
+    doc.dataset.theme = preferred || (narrow.matches ? "dark" : "light");
+    document.querySelectorAll('[data-mc="theme"]').forEach(b => b.outerHTML = themeButton());
+  }
+  applyTheme();
+  if (narrow.matches && !location.hash) history.replaceState(null, "", "#messages");
+  const panel = document.createElement("dialog");
+  panel.id = "mc-panel";
+  panel.setAttribute("aria-labelledby","mc-panel-title");
+  document.body.append(panel);
+  function sheet(title, html, kind="sheet") {
+    panel.className = kind;
+    panel.innerHTML = '<div class="mc-caption"><h2 id="mc-panel-title">' + title +
+      '</h2>' + button("close","Close","close") + '</div>' + html;
+    panel.showModal();
+    panel.scrollTop = 0;
+  }
+  function resize() {
+    const v = window.visualViewport;
+    if (!v || v.scale !== 1 || !doc.classList.contains("mc-active")) return;
+    const log = find("#tc-log");
+    const bottom = log && log.scrollHeight - log.scrollTop - log.clientHeight < 55;
+    doc.style.setProperty("--chat-height", v.height + "px");
+    doc.style.setProperty("--chat-top", v.offsetTop + "px");
+    if (bottom) log.scrollTop = log.scrollHeight;
+  }
+  window.visualViewport?.addEventListener("resize",resize);
+  window.visualViewport?.addEventListener("scroll",resize);
+  narrow.addEventListener("change", () => {
+    panel.close();
+    applyTheme();
+    if (state) paint();
+  });
+  function setup(thread) {
+    const direct = narrow.matches && route === "messages" && !!find("#tc-scope");
+    doc.classList.toggle("mc-active", direct);
+    if (!find('header [data-mc="theme"]')) find("header").insertAdjacentHTML("beforeend",themeButton());
+    if (!direct) return;
+    if (find(".mc-title")) return;
+    const head = find(".tc-head");
+    const title = find(".tc-head h2").textContent;
+    const scope = find("#tc-scope");
+    const context = scope.value === "all" ? "" : scope.selectedOptions[0].textContent;
+    head.insertAdjacentHTML("afterbegin", button("menu","Workspace menu","menu") +
+      '<button type="button" class="mc-title" data-mc="chats" aria-label="Switch conversation">' +
+      '<span>' + esc(title) + icon("down") + '</span>' +
+      (context ? '<small>' + esc(context) + '</small>' : '') + '</button>' + (window.leaderDesk?.chatButton() || "") + themeButton());
+    const form = find("#tc-form");
+    if (!form && find(".tc-block")?.textContent.includes("enabled CLI")) {
+      find(".tc-block").textContent = "Read only · " + title + " isn’t set up for chat.";
+    }
+    if (form) {
+      const area = form.querySelector("textarea");
+      form.insertAdjacentHTML("beforeend",button("options","Chat options","plus"));
+      const send = form.querySelector('[type="submit"]');
+      send.innerHTML = icon("up");
+      send.setAttribute("aria-label","Send message");
+      area.rows = 1;
+      area.enterKeyHint = "enter";
+      if (!thread) area.placeholder = "Message " + title;
+      function sizeInput() {
+        const log = find("#tc-log");
+        const bottom = log.scrollHeight-log.clientHeight-log.scrollTop < 45;
+        area.style.height = "auto";
+        area.style.height = Math.min(area.scrollHeight,145) + "px";
+        form.classList.toggle("mc-typed", !!area.value.trim());
+        if (bottom) log.scrollTop=log.scrollHeight;
+      }
+      area.addEventListener("input", sizeInput);
+      form.classList.toggle("mc-suggest",form.elements.intent.value === "Suggest");
+      sizeInput();
+    }
+    resize();
+  }
+  function decorate(loaded) {
+    if (!doc.classList.contains("mc-active")) return;
+    const log = find("#tc-log");
+    const empty = log?.querySelector(".empty");
+    if (empty && loaded && find("#tc-form") && !find("#tc-thread button")) {
+      empty.className="mc-welcome";
+      empty.innerHTML = find(".brand svg").outerHTML +
+        '<h1>How can I help?</h1>';
+    }
+    for (const tools of log.querySelectorAll(".tc-tools")) {
+      if (!tools.children.length || tools.classList.contains("shown")) continue;
+      tools.insertAdjacentHTML("beforeend",button("actions","Message actions","more"));
+    }
+  }
+  function settings() {
+    const scope=find("#tc-scope"), intent=find('#tc-form [name="intent"]');
+    const direct=find('.tc-head [data-talk="direct"]');
+    sheet("Chat options", '<label>Project<select id="mc-project">' + scope.innerHTML + '</select></label>' +
+      '<label>Intent<select id="mc-intent">' + intent.innerHTML + '</select></label>' +
+      '<p>' + esc(find("#tc-form small").textContent) + '</p>' +
+      (direct ? '<button data-mc="direct">Direct work</button>' : '') +
+      '<button type="button" class="primary" data-mc="apply">Done</button>');
+    find("#mc-project").value=scope.value;
+    find("#mc-intent").value=intent.value;
+  }
+  let actionMessage;
+  document.addEventListener("click",e => {
+    if (e.target===panel) {
+      const r=panel.getBoundingClientRect();
+      if (e.clientY<r.top || e.clientX>r.right || e.clientX<r.left) panel.close();
+    }
+    if (e.target.closest("#mc-panel a")) panel.close();
+    const b=e.target.closest("[data-mc]");
+    if (!b) return;
+    switch (b.dataset.mc) {
+      case "close": panel.close(); break;
+      case "theme":
+        preferred = doc.dataset.theme === "dark" ? "light" : "dark";
+        try { localStorage.setItem("maestro.theme",preferred); } catch {}
+        applyTheme();
+        break;
+      case "menu":
+        sheet("Maestro",'<div class="mc-links">'+find("#nav").innerHTML+
+          '</div><button data-mc="logout">Sign out</button>',"drawer");
+        break;
+      case "logout":
+        panel.close();
+        find("#logout button").click();
+        break;
+      case "chats":
+        sheet("Conversations",'<div class="mc-links mc-people">'+find(".tc-side").innerHTML+'</div>'+
+          (find("#tc-form") ? '<button data-mc="options">Chat options</button>' : ''));
+        break;
+      case "options": panel.close(); settings(); break;
+      case "apply": {
+        const scope=find("#tc-scope"), form=find("#tc-form");
+        const target=find("#mc-project").value, intent=find("#mc-intent").value;
+        panel.close();
+        if (!scope || !form) break;
+        if (scope.value !== target) {
+          scope.value=target;
+          scope.dispatchEvent(new Event("change"));
+          window.addEventListener("hashchange",()=>{
+            const next=find("#tc-form");
+            if (next) {
+              next.elements.intent.value=intent;
+              next.classList.toggle("mc-suggest",intent==="Suggest");
+            }
+          },{once:true});
+        } else {
+          form.elements.intent.value=intent;
+          form.classList.toggle("mc-suggest",intent==="Suggest");
+        }
+        break;
+      }
+      case "direct": panel.close();find('.tc-head [data-talk="direct"]')?.click();break;
+      case "actions": {
+        const row=b.closest("article");
+        actionMessage=row.dataset.msg;
+        const actions=Array.from(row.querySelectorAll(".tc-tools [data-talk]"));
+        sheet("Message actions",actions.map((a,i)=>'<button data-mc="choose" data-index="'+i+'">'+esc(a.textContent)+'</button>').join(""));
+        break;
+      }
+      case "choose": {
+        panel.close();
+        const row=find('[data-msg="'+CSS.escape(actionMessage)+'"]');
+        row?.querySelectorAll(".tc-tools [data-talk]")[Number(b.dataset.index)]?.click();
+        break;
+      }
+    }
+  });
+  window.addEventListener("hashchange",()=>panel.close());
+  return {setup, decorate, isChat:()=>doc.classList.contains("mc-active")};
 })();

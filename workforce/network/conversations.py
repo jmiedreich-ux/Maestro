@@ -5,6 +5,7 @@ import secrets
 import time
 
 import model
+from . import leadership
 from model import check, event, field, require_entry, uid
 
 CHANNELS = (
@@ -116,7 +117,7 @@ def visible(m):
     return {
         k: v
         for k, v in m.items()
-        if k not in ("lease", "deadline", "revision", "route")
+        if k not in ("lease", "deadline", "revision", "route", "leader_offer")
     }
 
 
@@ -413,6 +414,25 @@ def public_context(s, p):
     )
 
 
+# Standing duties apply across conversations. Project authority depends on the
+# actual lead of the selected project, which can change independently of role.
+RESPONSIBILITIES = {
+    "Leader": (
+        "Plan the work and advise the Captain. On projects you lead, define team "
+        "responsibilities and communication rules, coordinate the team, delegate "
+        "approved work to project members, review results and report blockers."
+    ),
+    "Developer": (
+        "Implement and test assigned changes, coordinate with the project lead, "
+        "and report evidence, risks and blockers."
+    ),
+    "System administrator": (
+        "Assess and maintain assigned systems within the approved scope, "
+        "diagnose problems and report findings to the project lead."
+    ),
+}
+
+
 def claim(s, actor, out):
     if out.get("mode") != "running":
         return
@@ -444,7 +464,10 @@ def claim(s, actor, out):
         and x["id"] != m["id"]
         and (x["at"] < m["at"] or x["author"] == actor)
     ][-18:]
+    agent = s["agents"][actor]
     project = public_context(s, p) if p else {}
+    if p:
+        project["you_lead"] = p["lead"] == actor
     if kind == "plan":
         project["proposals"] = [
             x["text"]
@@ -456,8 +479,10 @@ def claim(s, actor, out):
         lease=m["lease"],
         route=c["route"],
         context=dict(
-            name=s["agents"][actor]["name"],
-            role=s["agents"][actor]["role"],
+            name=agent["name"],
+            role=agent["role"],
+            responsibilities=RESPONSIBILITIES[agent["role"]],
+            skills=agent.get("skills", ""),
             room=kind,
             project=project,
             history=context,
@@ -468,6 +493,15 @@ def claim(s, actor, out):
             message=m["text"],
         ),
     )
+    # Never expose private operating context to channels or unassigned Leaders.
+    if (
+        agent["role"] == "Leader"
+        and m["author"] == "captain"
+        and kind in ("dm", "plan")
+        and (not p or p["lead"] == actor)
+    ):
+        m["leader_offer"] = True
+        out["conversation"]["context"]["maestro"] = leadership.briefing(s, actor, p)
 
 
 def answer(s, actor, d):
@@ -488,10 +522,23 @@ def answer(s, actor, d):
     if not text or (kind == "channel" and not plain(text)):
         m["status"] = "failed"
         return {}
-    if kind == "plan" and d.get("milestone"):
+    rid = None
+    if d.get("proposal") is not None:
+        try:
+            rid = leadership.from_chat(s, actor, room, p, m, d["proposal"])
+        except ValueError as exc:
+            text = (
+                "No changes were made. I couldn’t create the proposal. "
+                + str(exc)[:180]
+            )
+    elif kind == "plan" and d.get("milestone"):
         propose(s, p, field(d, "milestone", 1200), actor)
     m["status"] = "answered"
-    append(s, room, actor, text, m["parent"] or (m["id"] if kind == "channel" else ""))
+    msg = append(
+        s, room, actor, text, m["parent"] or (m["id"] if kind == "channel" else "")
+    )
+    if rid:
+        msg["review"] = rid
     return {}
 
 
@@ -514,16 +561,78 @@ class Workspace(model.Store):
             return owner(s, op, d)
         if actor and op == "answer":
             return answer(s, actor, d)
+        if op.startswith("leader_"):
+            if actor:
+                raise PermissionError
+            return leadership.captain(s, op, d)
         before = len(s["events"])
+        proposals = []
+        if actor and op == "finish":
+            # A retry of a completed lease must never duplicate its proposal.
+            j = s["jobs"].get(d.get("id"))
+            p = s["projects"][j["project"]] if j else None
+            if (
+                j
+                and j["state"] == "running"
+                and p["lead"] == actor
+                and d.get("ok") is True
+            ):
+                d = dict(d)
+                if "rules" in d:
+                    rules = field(d, "rules", 4000, True)
+                    d.pop("rules")
+                    if rules != p.get("rules", ""):
+                        proposals.append(
+                            dict(op="edit_project", project=p["id"], rules=rules)
+                        )
+                if d.get("lesson"):
+                    proposals.append(
+                        dict(
+                            op="learn",
+                            scope="project",
+                            project=p["id"],
+                            text=field(d, "lesson", 2000),
+                        )
+                    )
+                    d.pop("lesson")
         out = model.dispatch(s, actor, op, d)
+        if proposals:
+            try:
+                leadership.submit(
+                    s,
+                    actor,
+                    p["id"],
+                    "Assignment",
+                    leadership.Proposal(
+                        summary="Review guidance from completed work", actions=proposals
+                    ),
+                )
+            except ValueError:
+                # Keep the work result even if the review queue is full or a lesson is redundant.
+                event(
+                    s,
+                    "Suggested guidance could not be queued. Check existing guidance and pending reviews.",
+                    p["id"],
+                    actor,
+                    "alert",
+                )
         if op == "state":
             out.pop("_talk", None)
             out["talk"] = summary(s)
+            out.pop("_leadership", None)
+            out["leadership"] = leadership.dashboard(s)
         if actor and op == "sync":
             claim(s, actor, out)
         if actor and op == "poll" and out:
             p = out["project"]
             out["briefing"] = public_context(s, p)
+            if p["lead"] == actor:
+                out["approved_guidance"] = leadership.learned(s, p["id"])
+                out["leader_instructions"] = (
+                    "Follow approved guidance within your assignment and permissions. "
+                    "Delegate only to enabled project members within the remaining allowance. "
+                    "Rules and lessons are proposals until reviewed by the Captain."
+                )
             out["conversation_rules"] = (
                 GUIDE
                 + " If the team needs a specific update, start your result with a single line beginning #general, #planning, #development, #infrastructure, #testing or #standup and a space followed by your own short update. To ask for advice, mention one teammate by @name and ask a question. Put evidence on later lines. Otherwise omit the update."

@@ -175,10 +175,13 @@ def application(node, port, mobile=None):
             index = (
                 (UI / "index.html")
                 .read_text(encoding="utf-8")
-                .replace("</head>", '<link rel="stylesheet" href="/talk.css"></head>')
+                .replace(
+                    "</head>",
+                    '<link rel="stylesheet" href="/talk.css"><link rel="stylesheet" href="/review.css"></head>',
+                )
                 .replace(
                     '<script src="/app.js">',
-                    '<script src="/network.js"></script><script src="/talk.js"></script><script src="/app.js">',
+                    '<script src="/network.js"></script><script src="/talk.js"></script><script src="/github.js"></script><script src="/review.js"></script><script src="/app.js">',
                 )
             )
             return web.Response(text=index, content_type="text/html")
@@ -188,6 +191,9 @@ def application(node, port, mobile=None):
             "login.css",
             "network.js",
             "talk.js",
+            "github.js",
+            "review.js",
+            "review.css",
             "talk.css",
             "app.js",
             "style.css",
@@ -195,13 +201,23 @@ def application(node, port, mobile=None):
         }:
             raise web.HTTPNotFound()
         if (
-            name in ("app.js", "network.js", "talk.js")
+            name in ("app.js", "network.js", "talk.js", "github.js", "review.js")
             and (await call(req, "/api/v1/session"))["status"] != 200
         ):
             raise web.HTTPUnauthorized()
         src = (
             HERE
-            if name in ("network.js", "login.js", "login.css", "talk.js", "talk.css")
+            if name
+            in (
+                "network.js",
+                "login.js",
+                "login.css",
+                "talk.js",
+                "talk.css",
+                "github.js",
+                "review.js",
+                "review.css",
+            )
             else UI
         )
         return web.Response(

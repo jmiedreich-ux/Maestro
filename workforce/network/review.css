@@ -1,0 +1,70 @@
+/* Captain review queue */
+.lp-short {
+  position:relative;display:inline-grid;place-items:center;color:var(--mc-icon);
+  flex:none;width:44px;height:44px;border-radius:50%;
+}
+.lp-short .icon {width:22px;height:22px}
+.lp-short .tc-count {position:absolute;right:-3px;top:0}
+.mc-active .tc-head .mc-title {margin-right:auto;margin-left:3px}
+html.mc-active[data-theme] .tc-head .mc-title {max-width:calc(100% - 160px)}
+.lp-row,.lp-inline {
+  display:flex;gap:12px;align-items:center;text-align:left;width:100%;min-width:0;
+  border-radius:0;border:none;border-bottom:1px solid var(--border);padding:15px 18px;
+  color:var(--ink);background:var(--mc-card);font-size:15px;line-height:1.42;
+  overflow-wrap:anywhere;font-weight:400;
+}
+.lp-row:last-child {border-bottom:0}
+.lp-row small,.lp-inline small {margin-top:4px}
+.lp-row .pill {flex:none;font-size:12px}
+.lp-row .icon,.lp-inline .icon {color:var(--purple)}
+.lp-guide {padding:10px 2px;}
+.lp-guide .actions {margin-top:12px}
+.lp-tabs {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;max-width:600px}
+.lp-tabs a {justify-content:center;min-height:44px}
+.tc-chat button.lp-inline {
+  padding:14px;margin:10px 0 4px;max-width:520px;border:1px solid var(--border);
+  border-radius:16px;text-align:left;justify-content:flex-start;
+}
+.lp-inline>span {flex:1;min-width:0;overflow-wrap:anywhere}
+.lp-inline small {color:var(--purple);font-weight:600}
+.lp-body,.lp-editor {display:grid;grid-template-columns:minmax(0,1fr);gap:14px;overflow-wrap:anywhere}
+.lp-body p {margin:0}
+.lp-step {border:1px solid var(--border);border-radius:14px;min-width:0;padding:15px}
+.lp-step dl {display:grid;grid-template-columns:minmax(0,1fr);margin:14px 0 0;gap:4px}
+.lp-step dt {font-size:12px;font-weight:600;color:var(--muted)}
+.lp-step dd {margin:0 0 6px;white-space:pre-wrap}
+.lp-step del {color:var(--muted)}
+.lp-body .lp-warning {margin-top:10px;padding:10px;background:var(--light);color:var(--purple);border-radius:9px;font-size:13px}
+.lp-buttons {display:flex;align-items:center;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.lp-buttons button,.lp-add button {min-height:44px;padding:9px 12px}
+#modal:has(.lp-body){width:min(580px,95vw);padding:20px;overscroll-behavior:contain}
+.lp-body .lp-editor .row {margin:0}
+.lp-team {padding:12px;margin:0;border:1px solid var(--border);border-radius:10px;min-width:0}
+.lp-team legend {font-size:13px;font-weight:600}
+.lp-add {display:flex;align-items:end;gap:8px}
+.lp-add label {flex:1;min-width:0}
+.lp-body :is(input:not([type=checkbox]),select,textarea){font-size:16px}
+.lp-body a {font-size:15px;min-height:44px}
+#modal .lp-body .actions {justify-content:start}
+#modal .lp-body details {padding:8px 0}
+#modal .lp-body summary {cursor:pointer;color:var(--purple)}
+@media(max-width:800px) {
+  nav a[href="#approvals"]{grid-column:1 / -1;flex-direction:row;min-height:44px}
+  .lp-row {padding:14px 12px;gap:8px}
+  .lp-buttons button {flex:1}
+  .lp-buttons .primary {min-width:100%;order:-1}
+  #modal:has(.lp-body){padding:16px;max-height:92dvh}
+  .lp-step {padding:12px}
+  .lp-editor .row button {padding:4px;}
+  .lp-body .check{min-height:44px}
+}
+
+.gh-tools {display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.gh-tools > :last-child {margin-left:auto}
+#gh-content .text {overflow-wrap:anywhere;line-height:1.55;padding:12px 0}
+@media(max-width:800px){
+ nav a[href="#github"],nav a[href="#approvals"]{grid-column:span 2;flex-direction:row}
+}
+.gh-patch{white-space:pre-wrap;overflow-wrap:anywhere;max-height:45dvh;overflow:auto;padding:12px;font:12px/1.55 monospace;background:rgba(127,127,127,.10);border-radius:10px;max-width:100%}
+#gh-files{min-width:0;overflow-wrap:anywhere;margin-bottom:12px}
+#gh-files summary{padding:6px 0}
