@@ -68,3 +68,70 @@ html.mc-active[data-theme] .tc-head .mc-title {max-width:calc(100% - 160px)}
 .gh-patch{white-space:pre-wrap;overflow-wrap:anywhere;max-height:45dvh;overflow:auto;padding:12px;font:12px/1.55 monospace;background:rgba(127,127,127,.10);border-radius:10px;max-width:100%}
 #gh-files{min-width:0;overflow-wrap:anywhere;margin-bottom:12px}
 #gh-files summary{padding:6px 0}
+
+/* Compact Network shell. Desktop keeps its existing sidebar. */
+#mc-bar {display:none}
+@media(max-width:800px) {
+  :root{--dock:calc(62px + env(safe-area-inset-bottom,0px))}
+  :root[data-theme="dark"]{
+    --mc-page:#1b1b1e;--mc-card:#232327;--mc-panel:#29292e;--mc-bubble:#303035;
+    --ink:#e5e3df;--mc-icon:#d5d3d1;--mc-button:#dedad6;--muted:#aaa9b1;
+    --mc-faint:#aaa9b1;--purple:#c0aff1;--border:#343439;--mc-line:#404045
+  }
+  body:has(#mc-bar)>aside, body:has(#mc-bar) main>header {display:none}
+  body:has(#mc-bar) {background:var(--mc-page)}
+  :root:not(.mc-active) body:has(#mc-bar) main{padding-bottom:calc(var(--dock) + 16px)}
+  #mc-bar {
+    position:fixed;bottom:0;left:0;right:0;z-index:10;background:var(--mc-page);
+    height:var(--dock);padding:3px max(8px,env(safe-area-inset-right)) env(safe-area-inset-bottom) max(8px,env(safe-area-inset-left));
+    display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--border);
+  }
+  html[data-theme] #mc-bar :is(a,button){
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+    position:relative;gap:4px;color:var(--muted);background:transparent;border:0;
+    padding:0;font:inherit;font-size:12px;line-height:1.2;font-weight:500;box-shadow:none;
+  }
+  #mc-bar .icon{width:21px;height:21px}
+  html[data-theme] #mc-bar [aria-current]{color:var(--purple);font-weight:650}
+  #mc-bar .tc-count{position:absolute;left:calc(50% + 7px);top:1px;min-width:17px;font-size:11px}
+  html.mc-active main{height:calc(var(--chat-height,100dvh) - var(--dock))}
+  html.mc-keyboard main{height:var(--chat-height,100dvh)}
+  .mc-keyboard #mc-bar{display:none}
+  html.mc-active .tc-head{justify-content:center;padding-block:6px}
+  html.mc-active[data-theme] .tc-head .mc-title{margin:0;max-width:96%;padding:0 12px}
+  .mc-active #tc-log .tc-tools:not(.shown){display:none}
+  .mc-active #tc-log .tc-tools.shown [data-talk]:not([data-talk="thread"]){display:none}
+  .mc-active #tc-log article.tc-msg{margin-bottom:22px;background:transparent}
+  .mc-active #tc-log article.tc-msg.grouped{margin-top:-12px}
+  .mc-active #tc-log .tc-msg p{font-size:1.04rem;line-height:1.58;cursor:pointer}
+  .mc-active #tc-log .tc-msg p:focus-visible{outline:2px solid var(--purple);outline-offset:3px}
+  .mc-active #tc-form{margin:4px 14px 10px;box-shadow:none}
+  .mc-keyboard #tc-form{margin-bottom:8px}
+  #mc-panel .mc-links a{min-height:46px}
+  #mc-panel .mc-links .icon{color:var(--muted)}
+  #mc-panel .mc-links a[data-disabled]{opacity:.75}
+  #mc-panel button{flex-shrink:0}
+  #view:has(.lp-tabs) .lp-guide,#view:has(.lp-tabs) .heading p{display:none}
+  #view:has(.lp-tabs) .heading{flex-wrap:nowrap;gap:6px}
+  #view:has(.lp-tabs) .heading .actions{width:auto;flex:none}
+  #view:has(.lp-tabs) .heading button{background:transparent;color:var(--purple);border:none;padding:6px}
+  html:not(.mc-active) #toast{bottom:calc(var(--dock) + 14px)}
+  .mc-lost #mc-bar:before{content:"Disconnected";position:absolute;bottom:100%;width:100%;text-align:center;background:var(--mc-card);color:var(--ink);font-size:13px}
+}
+.mc-sections{display:none}
+@media(max-width:800px){
+  #view:has(.mc-project-tabs)>.heading .actions,.mc-project-tabs.tc-tabs{display:none}
+  .mc-sections{display:flex;align-items:center;justify-content:space-between;margin:0 0 16px;gap:10px}
+  .mc-sections :is(a,button){display:flex;align-items:center;min-height:44px;gap:8px;font-size:15px}
+  .mc-sections a{color:var(--purple);overflow-wrap:anywhere}
+  .mc-sections button span{font-size:18px;line-height:1}
+  #mc-panel .mc-manage{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  #mc-panel .mc-manage :is(button,a){min-height:44px;flex:auto;display:flex;align-items:center;justify-content:center}
+  #view>.heading:has([data-action=project]){flex-wrap:nowrap;align-items:center}
+  #view>.heading:has([data-action=project]) .actions{width:auto;flex:none}
+  #view>.heading:has([data-action=project]) p{display:none}
+  #view>.heading [data-action=project]{background:transparent;color:var(--purple);padding:6px;border:0;box-shadow:none}
+  #view>.heading:has([data-action=project])+.filter{display:flex;gap:2px;padding:3px;background:var(--mc-panel);border-radius:12px}
+  #view>.heading:has([data-action=project])+.filter button{flex:1;padding-inline:1px;border:none;background:transparent;min-height:42px;font-size:13px;color:var(--muted);box-shadow:none}
+  #view>.heading:has([data-action=project])+.filter button.selected{color:var(--ink);background:var(--mc-page);border-radius:10px}
+}

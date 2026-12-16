@@ -7,7 +7,7 @@ window.leaderDesk = (() => {
   const label=k=>fields[k]||k[0].toUpperCase()+k.slice(1).replaceAll("_"," ");
   const person=id=>A[id]?.name||"Former Leader";
   const project=id=>P[id]?.name||"Workspace";
-  const leadOptions=()=>Object.values(A).filter(a=>a.enabled && a.role==="Leader");
+  const leadOptions=()=>workspaceLeaders();
   const cmd=(op,text,id="",cls="")=>'<button type="button" data-lp="'+op+'" data-ref="'+esc(id)+'" class="'+cls+'">'+esc(text)+'</button>';
   const stamp=t=>new Date(t*1000).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
   const queue=()=>state.leadership;
@@ -43,7 +43,7 @@ window.leaderDesk = (() => {
     if(tab==="history")return head+panel("Recent decisions",q.recent.map(row).join("")||empty("No proposals decided yet."));
     const plans=Object.values(P).flatMap(p=>(state.talk.plans[p.id]||[]).filter(x=>x.status==="Proposed").map(x=>
       '<a class="line" href="#'+esc(p.id)+'/roadmap"><div class="grow"><b>'+esc(x.text)+'</b><small>'+esc(p.name)+' · Review on Roadmap</small></div>'+ico("chevron-right")+'</a>'));
-    return head+panel("Waiting for you",q.pending.map(row).join("")||empty("No pending changes. Ask a Leader in Messages to draft a proposal."))+
+    return head+panel("Waiting for you",q.pending.map(row).join("")||empty(matchMedia("(max-width:800px)").matches?"You’re all caught up.":"No pending changes. Ask a Leader in Messages to draft a proposal."))+
       (plans.length?panel("Roadmap proposals",plans.join("")):"")+
       '<div class="lp-guide"><h2>Ask a Leader</h2><p>Try “Draft a project for the mobile rollout” or “Show me what needs attention.” Only approved changes take effect.</p><div class="actions">'+leadOptions().map(a=>'<a class="link" href="#messages/'+esc(a.id)+'/all">'+ico("message-square")+' Message '+esc(a.name)+'</a>').join("")+'</div></div>';
   }

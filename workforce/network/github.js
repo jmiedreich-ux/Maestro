@@ -101,7 +101,7 @@ window.githubDesk=(()=>{
         await window.leaderDesk.draft(p.lead,"Link "+repoName+" to "+p.name,{op:"edit_project",project:p.id,repo:"https://github.com/jmiedreich-ux/"+repoName});
       });return;
     }
-    const leaders=Object.values(A).filter(a=>a.role==="Leader"&&a.enabled);
+    const leaders=workspaceLeaders();
     if(!leaders.length){toast("Choose an enabled Leader first.");return;}
     if(op==="publish"||op.startsWith("restore-")){
       const button=e.target.closest("[data-gh]");

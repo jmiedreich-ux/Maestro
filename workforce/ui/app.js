@@ -368,13 +368,20 @@ function runtimeUpdates(a) {
   );
 }
 
+function workspaceLeaders() {
+  const primary=state.leadership?.primary;
+  return vals(A).filter(a=>a.enabled && a.role==="Leader")
+    .sort((a,b)=>Number(b.id===primary)-Number(a.id===primary));
+}
 function person(a) {
   const projects = vals(P).filter((p) => p.team.includes(a.id));
   return (
     title(
       a.name,
-      a.role + " · " + engineName(a),
+      a.role + " · " + engineName(a) + (state.leadership?.primary===a.id?" · Primary Leader":""),
       (window.talk ? '<a href="#messages/' + a.id + '">Message</a>' : "") +
+        (state.leadership && a.enabled && a.role==="Leader" && a.id!==state.leadership.primary
+          ? '<button type="button" data-mc="primary" data-leader="'+esc(a.id)+'">Make primary</button>' : "") +
         btn("runtime", "Runtime settings", "plug", "primary", a.id) +
         (a.local || a.control?.route
           ? ""
@@ -902,7 +909,8 @@ function action(op, id) {
     return;
   }
   if (op === "project" || op === "edit") {
-    const leaders = vals(A).filter((x) => x.role === "Leader");
+    const leaders = state.leadership ? workspaceLeaders() : vals(A).filter(x=>x.role==="Leader");
+    if (p && A[p.lead] && !leaders.some(a=>a.id===p.lead)) leaders.push(A[p.lead]);
     if (!leaders.length)
       return show(
         "Add a leader first",
@@ -914,7 +922,7 @@ function action(op, id) {
       field("name", "Project name", p?.name) +
         field("goal", "Objective", p?.goal, true) +
         field("repo", "Repository reference (optional)", p?.repo, false, true) +
-        select("lead", "Project leader", leaders, p?.lead) +
+        select("lead", "Project leader", leaders, p?.lead || state.leadership?.primary) +
         select(
           "priority",
           "Queue priority",
@@ -1020,6 +1028,7 @@ async function refresh(force = false) {
       JSON.stringify({ ...state, now: 0 }) !==
         JSON.stringify({ ...next, now: 0 }) ||
       next.now - state.now > 30;
+    document.documentElement.classList.remove("mc-lost");
     $("#connection").innerHTML =
       '<span class="dot live"></span>' +
       (next.demo ? "Sample data" : "Connected");
@@ -1031,6 +1040,7 @@ async function refresh(force = false) {
       if (force || !window.talk?.refreshFocused()) paint();
     }
   } catch (e) {
+    document.documentElement.classList.add("mc-lost");
     $("#connection").textContent = "Disconnected";
     if (!state) view.textContent = e.message;
     else if (force) toast(e.message);

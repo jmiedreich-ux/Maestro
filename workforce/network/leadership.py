@@ -257,6 +257,7 @@ def briefing(s, actor, project):
         for op in ("create_project", "create_agent", "runtime"):
             ops.pop(op)
     return dict(
+        primary_leader=primary(s),
         manual=MANUAL,
         operations=ops,
         leader=actor,
@@ -711,6 +712,15 @@ def from_chat(s, actor, room, p, request, raw):
     return submit(s, actor, p["id"] if p else "", "Chat", proposal)
 
 
+def primary(s):
+    """Keep the default independent of project leadership and chat recency."""
+    candidates = [
+        a["id"] for a in s["agents"].values() if a["enabled"] and a["role"] == "Leader"
+    ]
+    saved = s.get("_leadership", {}).get("primary")
+    return saved if saved in candidates else next(iter(candidates), "")
+
+
 def dashboard(s):
     b = s.get("_leadership", {})
     records = list(b.get("reviews", {}).values())
@@ -725,11 +735,17 @@ def dashboard(s):
         for x in b.get("lessons", {}).values()
         if not x.get("retired")
     ]
-    return dict(pending=pending[::-1], recent=recent, lessons=lessons)
+    return dict(
+        primary=primary(s), pending=pending[::-1], recent=recent, lessons=lessons
+    )
 
 
 def captain(s, op, d):
     b = book(s)
+    if op == "leader_primary":
+        selected = leader(s, d["id"])
+        b["primary"] = selected["id"]
+        return dict(primary=selected["id"])
     if op == "leader_draft":
         dto = Draft.model_validate(d)
         return clean(b["reviews"][submit(s, dto.leader, "", "Captain", dto.proposal)])
@@ -823,6 +839,10 @@ def mount(api, store, auth):
 
     gh.mount(api)
     sprints.mount(api, store)
+
+    @api.put("/leader/primary/{agent}")
+    def set_primary(agent: str):
+        return store.run("leader_primary", dict(id=agent))
 
     @api.get("/leader/catalog")
     def operations():
