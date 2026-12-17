@@ -360,8 +360,10 @@ def assess(db, s, d):
         and j["attempt"] == d["attempt"],
         "Reopen this completed attempt.",
     )
-    skill = field(d, "skill", 80)
-    key = (j["id"], j["attempt"], skill.casefold())
+    from . import agent_skills
+
+    skill, identity, guide = agent_skills.assessment(db, s, j, d)
+    key = (j["id"], j["attempt"], identity)
     if d.get("remove") is True:
         db.execute("DELETE FROM assessments WHERE job=? AND attempt=? AND skill=?", key)
         db.execute(
@@ -384,6 +386,7 @@ def assess(db, s, d):
     data = dict(
         attempt(j),
         skill=skill,
+        guide=guide,
         component=component,
         outcome=outcome,
         complexity=complexity,

@@ -303,8 +303,10 @@ def create_api(hub):
 
     @api.get("/workspace")
     def workspace(req: Request, name=Depends(auth)):
+        snapshot = state()
         return dict(
-            **state(),
+            **snapshot,
+            skillBook=library.agent_skills.dashboard(hub.library, snapshot),
             owner=name,
             network=True,
             peers=peers(),

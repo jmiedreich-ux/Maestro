@@ -9,12 +9,15 @@ window.libraryDesk=(()=>{
   const bytes=n=>n>=1048576?(n/1048576).toFixed(1)+" MiB":Math.ceil(n/1024)+" KiB";
   const when=t=>new Date(t*1000).toLocaleString();
   function list(data){
-    const items=data.items.filter(x=>!scope||scope===x.scope);
+    const only=routeKey==="#library/skills";
+    const items=data.items.filter(x=>only?x.kind==="Skill"&&x.status==="Published":!scope||scope===x.scope);
     const rows=items.map(x=>'<a class="line" href="#library/'+esc(x.id)+'" data-search="'+esc([x.name,x.kind,x.status,audience(x.scope)].join(" ").toLowerCase())+'"><div class="grow"><b>'+esc(x.name)+'</b><small>'+summary(x)+'</small></div>'+pill(x.status,x.status==="Published"?"good":"")+ico("chevron-right")+'</a>').join("");
     const teams=data.ownership.map((o,i)=>'<div class="line"><div class="grow"><b>'+esc(o.component)+'</b><small>'+esc(P[o.project]?.name)+" · "+esc(P[o.project]?.team.includes(o.agent)?A[o.agent]?.name:"Needs an owner")+'</small><small>'+esc(o.paths)+'</small></div>'+button("owner","Edit",i)+'</div>').join("");
+    if(only)return window.experience.link("library","‹ Library")+title("Skills","Open a published guide to assign it to an agent.")+
+      panel("Published · "+items.length,rows||empty("No published skills yet."),button("refresh","Refresh"));
     return title("Library","",window.experience.link("library/components","Components")+window.experience.link("library/experience","Experience")+button("upload","Add file","","primary"))+
       '<div class="lib-find"><input aria-label="Search library" id="lib-query" type="search" placeholder="Search name, status or collection" value="'+esc(query)+'"><select id="lib-scope" aria-label="Filter by audience"><option value="">All collections</option>'+scopes().map(x=>'<option value="'+esc(x.id)+'" '+(scope===x.id?"selected":"")+'>'+esc(x.name)+'</option>').join("")+'</select></div>'+
-      panel("Files",rows+'<div class="empty" id="lib-empty">No matching files</div>',button("refresh","Refresh"))+
+      panel("Files",rows+'<div class="empty" id="lib-empty">No matching files</div>','<div class="actions">'+window.experience.link("library/skills","Skills")+button("refresh","Refresh")+"</div>")+
       panel("Component ownership",teams||empty("Assign responsibility within a project."),button("owner","Assign"))+
       '<p class="lib-foot">'+esc(data.local?"Local reviews · "+data.model:"Local reviews unavailable")+'</p>';
   }
@@ -25,6 +28,7 @@ window.libraryDesk=(()=>{
       button("download","Download",x.id)+(x.status==="Pending"?(x.basis===x.latest?button("publish","Publish",x.id,"primary"):button("rebase","Review changed version",x.id)):"")+(valid?button("archive","Archive",x.id):"");
     return '<a class="link" href="#library">‹ Library</a>'+title(x.name,summary(x))+
       '<section class="panel pad"><b>'+esc(x.status+" · "+bytes(x.bytes))+'</b><p>'+esc(x.source||"No source note")+'</p><small>Submitted by '+esc(x.creator?A[x.creator]?.name:"Captain")+'</small><div class="actions">'+controls+'</div></section>'+
+      window.agentSkills.detail(x)+
       (x.extract?panel("Local reviews",x.reviews.map(role).join("")+
       (valid?'<div class="lib-note"><small>Only the first 6,500 characters go to the local model. Check suggestions against the source.</small><div class="actions">'+button("curate","Ask Librarian",x.id)+button("evaluate","Ask Director",x.id)+button("fidelity","Code & fidelity",x.id)+'</div></div>':""),button("refresh","Refresh")):"")+
       (x.extract?'<details class="panel pad"><summary>Source preview</summary><pre class="gh-patch">'+esc(x.extract)+'</pre></details>':"")+
@@ -32,11 +36,12 @@ window.libraryDesk=(()=>{
   }
   let current;
   function filterRows(){
+    if(routeKey==="#library/skills")return;
     document.querySelectorAll("#lib-page [data-search]").forEach(el=>el.hidden=!el.dataset.search.includes(query.toLowerCase()));
   }
   async function load(){
     const key=routeKey,turn=++generation;
-    const id=key.split("/")[1];
+    const id=key==="#library/skills"?"":key.split("/")[1];
     try{
       const data=await call(id?"detail":"catalog",id?{id}:{});
       if(turn!==generation)return;
@@ -48,7 +53,7 @@ window.libraryDesk=(()=>{
   }
   function screen(){
     if(location.hash.split("/")[1]==="components"){routeKey="";return window.mcl.screen();}
-    if(["experience","work"].includes(location.hash.split("/")[1]))return window.experience.screen();
+    if(["experience","work"].includes(location.hash.split("/")[1])){routeKey="";return window.experience.screen();}
     if(routeKey!==location.hash){routeKey=location.hash;cache=empty("Opening Library…");load();}
     queueMicrotask(filterRows);
     return '<div id="lib-page">'+cache+'</div>';
@@ -145,7 +150,7 @@ window.libraryDesk=(()=>{
     }catch(e){toast(e.message);}finally{b.disabled=false;}
   });
   setInterval(()=>{if(route==="library"&&!document.hidden&&!modal.open&&current?.reviews?.some(r=>["Running","Queued"].includes(r.status)))load();},5000);
-  return {screen};
+  return {screen,reload:load};
 })();
 
 // Keep enrichment off the chat surface. All mutations are explicit Captain actions.
@@ -172,7 +177,7 @@ window.experience=(()=>{
     }).join("");
     return link("library","‹ Library")+title("Experience","Completed work and verified outcomes")+
       '<label>Agent<select id="exp-agent">'+vals(A).map(x=>'<option value="'+esc(x.id)+'" '+(x.id===who?"selected":"")+'>'+esc(x.name)+'</option>').join("")+'</select></label>'+
-      panel("Skills",body(a.skills||"No specialties declared.")+list(m.skills))+
+      window.agentSkills.profile(a)+fold("All assessed skills",list(m.skills))+
       panel("Work history",jobs||empty("No completed work yet."))+
       fold("Project familiarity",list(m.projects,true))+
       fold("Agent and model together",list(m.pairs))+
@@ -263,21 +268,21 @@ window.experience=(()=>{
       return show(personal?"Personal lesson":"Project lesson",field("text","Verify and edit before saving",r.answer,true)+body("This creates a pending Library draft."),"Save draft",async d=>{const x=await api("lessonwork",{...ref,...d,id:r.id});modal.close();location.hash="library/"+x.id;});
     }
     const old=k!==""?current.evidence[Number(k)]:null;
-    if(op==="withdraw")return show("Remove assessment",body("Remove this outcome from current ratings? The assignment history remains."),"Remove",()=>save("assess",{...ref,skill:old.skill,remove:true}));
+    if(op==="withdraw")return show("Remove assessment",body("Remove this outcome from current ratings? The assignment history remains."),"Remove",()=>save("assess",{...ref,skill:old.skill,guide:old.guide||"",remove:true}));
     if(op==="edit"){
       const map=current.map;
-      show("Skill evidence",(old?body(old.skill):field("skill","Skill"))+
+      show("Skill evidence",(old?body(old.skill):window.agentSkills.ratingInput(job.agent,projectId))+
         select("component","Component",[{id:"-",name:"Project overall"},...map.components.map(x=>x.name)],old?.component||"-")+
         select("outcome","Observed outcome",["Choose outcome","Independent","Guided","Rework","Regression","Blocked"],old?.outcome||"Choose outcome")+
         select("complexity","Complexity",["Unknown","Routine","Complex"],old?.complexity||"Unknown")+
         field("evidence","What happened and how do you know?",old?.evidence,true)+
         field("contribution","Reusable contribution, if demonstrated",old?.contribution,false,true)+
         (map.revision&&!map.partial?check("verified","Confirmed on this component revision · "+map.revision.slice(0,9),"yes",false):""),
-        "Save",d=>save("assess",{...ref,...d,component:d.component==="-"?"":d.component,skill:old?.skill||d.skill,verified:d.verified==="yes",revision:map.revision}));
+        "Save",d=>save("assess",{...ref,...d,component:d.component==="-"?"":d.component,skill:old?.skill||d.skill,guide:old?.guide||d.guide||"",verified:d.verified==="yes",revision:map.revision}));
     }
   });
   setInterval(()=>{if(!document.hidden&&!modal.open&&routeKey===location.hash&&current?.checks?.some(x=>["Running","Queued"].includes(x.status)))load();},4000);
-  return {screen,jobLink,link};
+  return {screen,jobLink,link,reload:load};
 })();
 
 // Releases and project pins are separate. Neither action edits the project checkout.
@@ -372,4 +377,99 @@ window.mcl=(()=>{
   addEventListener("hashchange",()=>{if(location.hash!==path){cache="";seq++;}});
   setInterval(()=>{if(location.hash===path&&!busy&&!modal.open&&!document.hidden&&snapshot?.reviews.some(x=>["Running","Queued"].includes(x.status)))refreshCatalog();},5000);
   return {screen};
+})();
+
+// Captain-only management of Library guide assignments.
+window.agentSkills=(()=>{
+  const book=()=>state.skillBook||{guides:{},assigned:{}};
+  const guide=id=>book().guides[id];
+  const assigned=aid=>book().assigned[aid]||[];
+  const eligible=aid=>Object.values(book().guides).filter(g=>g.eligible.includes(aid));
+  const same=(a,b)=>a.scope===b.scope&&a.name===b.name;
+  const previous=(aid,g)=>assigned(aid).find(r=>same(guide(r.id),g))?.id||"";
+  const audience=g=>g.scope==="workspace"?"Workspace":g.scope.startsWith("personal/")?"Personal":P[g.scope.slice(8)]?.name||"Former project";
+  const button=(action,text,aid="",id="")=>'<button type="button" class="link" data-skill="'+action+'" data-agent="'+esc(aid)+'" data-guide="'+esc(id)+'">'+esc(text)+'</button>';
+  const name=g=>esc(g.title)+' · v'+g.version;
+  function profile(a){
+    const rows=assigned(a.id);
+    const cards=rows.map(r=>{
+      const g=guide(r.id);
+      const upgrade=eligible(a.id).find(x=>same(g,x)&&x.id!==g.id);
+      const status=r.active?"":g.status!=="Published"?"Archived · ":"Inactive · ";
+      return '<details id="sk-'+g.id+'" class="sk-card"><summary><span>'+name(g)+'</span><small>'+
+        esc(status+r.level+" · "+(r.count?"Confidence · "+r.confidence:"Confidence · No evidence yet"))+'</small></summary>'+
+        '<div class="sk-more"><small>'+esc(audience(g)+" · Assigned "+new Date(r.at*1000).toLocaleDateString())+'</small>'+
+        '<p>'+esc(g.source||"Library")+'</p><small>'+esc("Assessed assignments · "+r.count)+'</small>'+
+        '<div class="actions"><a class="link" href="#library/'+g.id+'">View source</a>'+
+        (upgrade?button("add","Update to v"+upgrade.version,a.id,upgrade.id):"")+
+        button("remove","Remove",a.id,g.id)+'</div></div></details>';
+    }).join("");
+    const info=a.runtime==="Host inventory"?'<small class="sk-hint">Inventory only. Guides do not enable chat or command execution.</small>':"";
+    return panel("Skills",'<div class="sk-list">'+info+(cards||empty("No Library skills assigned yet."))+'</div>',a.enabled?button("add","Add skill",a.id):"");
+  }
+  function detail(x){
+    if(x.kind!=="Skill"||x.status!=="Published")return "";
+    const linked=vals(A).filter(a=>assigned(a.id).some(r=>r.id===x.id));
+    return window.experience.link("library/skills","Browse skills")+panel("Assigned agents",linked.map(a=>'<a class="line" href="#'+esc(a.id)+'"><b>'+esc(a.name)+'</b></a>').join("")||empty("No assignments yet."),button("add","Assign to agent","",x.id));
+  }
+  const option=(value,label)=>'<option value="'+esc(value)+'">'+esc(label)+'</option>';
+  function add(aid,id){
+    const targets=id&&!aid?guide(id)?.eligible.filter(k=>previous(k,guide(id))!==id)||[]:[];
+    const choices=aid&&!id?eligible(aid).filter(g=>previous(aid,g)!==g.id):[];
+    if(!aid&&!targets.length)return toast("No additional eligible agents.");
+    if(!id&&!choices.length)return toast("No additional published skills available.");
+    const options=aid?choices.map(g=>option(g.id,g.title+" · v"+g.version+" · "+audience(g))):targets.map(k=>option(k,A[k].name));
+    const picker=options.length?'<label>'+(aid?"Published skill":"Agent")+'<select required id="sk-picker"><option value="">Choose…</option>'+options.join("")+'</select></label>':"";
+    let selection;
+    show(aid&&id?"Update skill":aid?"Add skill to "+esc(A[aid].name):"Assign to agent",
+      picker+'<div id="sk-preview"></div><small>Guides support relevant work. Permissions and proficiency remain separate.</small>',aid&&id?"Update":"Assign",async()=>{
+        if(!selection)throw Error("Choose a skill and agent.");
+        await change(selection);
+      });
+    const selectEl=modal.querySelector("#sk-picker");
+    function preview(){
+      const a=aid||selectEl.value,g=guide(id||selectEl.value);
+      selection=null;
+      const el=modal.querySelector("#sk-preview");
+      if(!a||!g){el.textContent="";return;}
+      const old=previous(a,g);
+      selection={agent:a,id:g.id,previous:old};
+      el.innerHTML='<b>'+name(g)+'</b><p>'+esc(audience(g)+" · "+(g.source||"Library"))+'</p>'+
+        (old?'<p>Replaces v'+guide(old).version+' for '+esc(A[a].name)+'. Earlier evidence stays in Experience.</p>':"")+
+        (A[a].runtime==="Host inventory"?"<p>This agent remains inventory only.</p>":"");
+    }
+    if(selectEl)selectEl.onchange=preview;
+    preview();
+  }
+  async function change(data){
+    await window.maestroNetwork.request("POST","library/assignSkill",data);
+    modal.close();
+    await refresh(true);
+    if(location.hash.startsWith("#library/experience/"))await window.experience.reload();
+    else if(location.hash==="#library/"+data.id)await window.libraryDesk.reload();
+    toast(data.remove?"Skill removed.":"Skill assigned.");
+  }
+  function ratingInput(aid,pid){
+    const picks=assigned(aid).filter(x=>x.active).map(x=>guide(x.id))
+      .filter(g=>g.scope==="workspace"||g.scope==="project/"+pid);
+    const custom=field("skill","Skill");
+    if(!picks.length)return custom;
+    return '<label>Skill<select name="guide" id="sk-rating"><option value="">Enter another skill</option>'+
+      picks.map(g=>option(g.id,g.title+" · v"+g.version+" · "+audience(g))).join("")+
+      '</select></label><div id="sk-custom">'+custom+'</div>';
+  }
+  document.addEventListener("change",e=>{
+    if(e.target.id!=="sk-rating")return;
+    const custom=modal.querySelector("#sk-custom");
+    custom.hidden=!!e.target.value;
+    custom.querySelector("input").disabled=!!e.target.value;
+  });
+  document.addEventListener("click",e=>{
+    const el=e.target.closest("[data-skill]");
+    if(!el)return;
+    const {agent,guide:id,skill}=el.dataset;
+    if(skill==="add")return add(agent,id);
+    show("Remove skill","<p>Remove "+name(guide(id))+" from "+esc(A[agent].name)+"?</p><small>The Library source and past evidence remain available.</small>","Remove",()=>change({agent,id,previous:id,remove:true}));
+  });
+  return {profile,detail,ratingInput};
 })();

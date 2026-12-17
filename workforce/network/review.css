@@ -168,3 +168,20 @@ html.mc-active[data-theme] .tc-head .mc-title {max-width:calc(100% - 160px)}
 #exp-view .exp-fold[open] {padding-bottom:10px}
 #exp-view select {max-width:100%}
 #mcl-page [hidden]{display:none} #mcl-page .lib-find{display:block} #mcl-page input{width:100%} #mcl-page .actions{display:flex;flex-wrap:wrap}
+
+/* Individual Library skill records. Keep evidence and sources behind disclosure. */
+.sk-list{min-width:0;overflow-wrap:anywhere}
+.sk-list .sk-card{padding:0;border-top:1px solid var(--border);margin:0}
+.sk-list .sk-card summary{padding:13px 16px;cursor:pointer;color:var(--ink);display:block;min-height:44px;line-height:1.4}
+.sk-list .sk-card summary::after{display:none}
+.sk-list .sk-card summary span{font-weight:600}
+.sk-list .sk-card summary span::after{content:"⌄";float:right;margin-left:8px}
+.sk-list .sk-card[open] summary span::after{content:"⌃"}
+.sk-list .sk-card small{display:block;margin-top:4px}
+.sk-hint{padding:12px 16px;display:block}
+.sk-more{padding:0 16px 12px;font-size:14px}
+.sk-more .actions{display:flex;flex-wrap:wrap;justify-content:flex-start}
+.sk-more .link,[data-skill]{min-height:42px}
+#sk-preview{overflow-wrap:anywhere;padding:10px 0}
+#sk-picker,#sk-rating{width:100%;min-width:0;max-width:100%}
+#sk-custom[hidden]{display:none}

@@ -956,6 +956,10 @@ class Workspace(model.Store):
                 out["job"]["training_context"] = dict(
                     skills=s["agents"][actor].get("skills", ""),
                     role=s["agents"][actor]["role"],
+                    acquired_skills=[
+                        (x["id"], x["version"])
+                        for x in out["library"].get("acquired_skills", [])
+                    ],
                     references=[
                         (x["id"], x["version"])
                         for x in out["library"].get("references", [])
