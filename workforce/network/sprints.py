@@ -27,7 +27,7 @@ FILES = (
 ) + tuple(
     "network/" + f
     for f in """
-COMMUNICATIONS.md enrichment.py LIBRARY.md library.py library.js stewards.py fabric_files.py machine.py console.py context.py control.py conversations.py dialogue.py github.js github_link.py
+COMMUNICATIONS.md components.py enrichment.py LIBRARY.md library.py library.js stewards.py fabric_files.py machine.py console.py context.py control.py conversations.py dialogue.py github.js github_link.py
 network.js leadership.py login.css login.html login.js native/peer.cpp review.css review.js
 sign-out.html sign-out.js talk_api.py talk.css talk.js sprints.py SPRINTS.md
 """.split()

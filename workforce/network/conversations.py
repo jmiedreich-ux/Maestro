@@ -5,7 +5,7 @@ import secrets
 import time
 
 import model
-from . import leadership, context as memory, stewards, enrichment
+from . import leadership, context as memory, stewards, enrichment, components
 from model import check, event, field, require_entry, uid
 
 CHANNELS = (
@@ -556,16 +556,17 @@ def public_context(s, p, query=""):
 # actual lead of the selected project, which can change independently of role.
 RESPONSIBILITIES = {
     "Code & Fidelity Reviewer": stewards.REVIEW_DUTY,
-    "Librarian": "Catalog authorized references, check sources, find duplicate lessons and flag conflicts. Never change identity or permissions or disclose private records.",
-    "Director of Engineering Excellence": "Evaluate real engineering, UX, visual design and test evidence. Recommend improvements with source references and verify outcomes. Never impose policy.",
+    "Librarian": "Maintain the Maestro Component Library catalog, versions, usage notes and discoverability. Catalog authorized references, check sources, find duplicate lessons and flag conflicts. Never change identity or permissions or disclose private records.",
+    "Director of Engineering Excellence": components.DIRECTOR,
     "Leader": (
         "Plan the work and advise the Captain. On projects you lead, define team "
         "responsibilities and communication rules, coordinate the team, delegate "
-        "approved work to project members, review results and report blockers."
+        "approved work to project members, review results and report blockers. "
+        + components.RULES
     ),
     "Developer": (
         "Implement and test assigned changes, coordinate with the project lead, "
-        "and report evidence, risks and blockers."
+        "and report evidence, risks and blockers. " + components.RULES
     ),
     "System administrator": (
         "Assess and maintain assigned systems within the approved scope, "

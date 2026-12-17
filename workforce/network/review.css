@@ -167,3 +167,4 @@ html.mc-active[data-theme] .tc-head .mc-title {max-width:calc(100% - 160px)}
 #exp-view .exp-fold summary {cursor:pointer;padding:14px 4px;color:var(--ink)}
 #exp-view .exp-fold[open] {padding-bottom:10px}
 #exp-view select {max-width:100%}
+#mcl-page [hidden]{display:none} #mcl-page .lib-find{display:block} #mcl-page input{width:100%} #mcl-page .actions{display:flex;flex-wrap:wrap}

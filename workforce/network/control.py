@@ -164,6 +164,7 @@ class Hub:
             and path.rsplit("/", 1)[-1]
             in {
                 "catalog",
+                "mcl",
                 "map",
                 "profiles",
                 "work",

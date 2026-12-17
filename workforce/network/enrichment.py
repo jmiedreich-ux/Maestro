@@ -159,6 +159,23 @@ def track_baselines(hub, stop):
     while not stop.wait(300):
         try:
             projects = hub.store.run("state", {})["projects"]
+            from . import components
+
+            mcl_project = components.project({"projects": projects})
+            if mcl_project and mcl_project["status"] == "active" and gh.enabled:
+                try:
+                    with hub.library.tx() as db:
+                        last = db.execute("SELECT sha FROM mcl_head").fetchone()
+                    if (
+                        not last
+                        or last[0] != gh.api(components.BASE + "/commits/main")["sha"]
+                    ):
+                        components.sync(hub.library)
+                        hub.changed()
+                except (ValueError, OSError, KeyError):
+                    logging.warning(
+                        "Component metadata unavailable. Retained prior catalog."
+                    )
             for p in projects.values():
                 if stop.is_set():
                     return
@@ -184,6 +201,9 @@ def structure(db, p, origin=""):
     ]
     baseline = current_map(db, p, "github")
     workers = {i: current_map(db, p, i) for i in p["team"]}
+    # A provisioned but empty agent directory is not a checkout.
+    if baseline:
+        workers = {k: (x if x.get("files") else {}) for k, x in workers.items()}
     sources = [k for k, x in workers.items() if x]
     scan = baseline if origin == "github" else workers.get(origin)
     if not scan:

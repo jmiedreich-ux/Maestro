@@ -12,7 +12,7 @@ window.libraryDesk=(()=>{
     const items=data.items.filter(x=>!scope||scope===x.scope);
     const rows=items.map(x=>'<a class="line" href="#library/'+esc(x.id)+'" data-search="'+esc([x.name,x.kind,x.status,audience(x.scope)].join(" ").toLowerCase())+'"><div class="grow"><b>'+esc(x.name)+'</b><small>'+summary(x)+'</small></div>'+pill(x.status,x.status==="Published"?"good":"")+ico("chevron-right")+'</a>').join("");
     const teams=data.ownership.map((o,i)=>'<div class="line"><div class="grow"><b>'+esc(o.component)+'</b><small>'+esc(P[o.project]?.name)+" · "+esc(P[o.project]?.team.includes(o.agent)?A[o.agent]?.name:"Needs an owner")+'</small><small>'+esc(o.paths)+'</small></div>'+button("owner","Edit",i)+'</div>').join("");
-    return title("Library","",window.experience.link("library/experience","Experience")+button("upload","Add file","","primary"))+
+    return title("Library","",window.experience.link("library/components","Components")+window.experience.link("library/experience","Experience")+button("upload","Add file","","primary"))+
       '<div class="lib-find"><input aria-label="Search library" id="lib-query" type="search" placeholder="Search name, status or collection" value="'+esc(query)+'"><select id="lib-scope" aria-label="Filter by audience"><option value="">All collections</option>'+scopes().map(x=>'<option value="'+esc(x.id)+'" '+(scope===x.id?"selected":"")+'>'+esc(x.name)+'</option>').join("")+'</select></div>'+
       panel("Files",rows+'<div class="empty" id="lib-empty">No matching files</div>',button("refresh","Refresh"))+
       panel("Component ownership",teams||empty("Assign responsibility within a project."),button("owner","Assign"))+
@@ -47,6 +47,7 @@ window.libraryDesk=(()=>{
     if(page&&location.hash===key){page.innerHTML=cache;filterRows();}
   }
   function screen(){
+    if(location.hash.split("/")[1]==="components"){routeKey="";return window.mcl.screen();}
     if(["experience","work"].includes(location.hash.split("/")[1]))return window.experience.screen();
     if(routeKey!==location.hash){routeKey=location.hash;cache=empty("Opening Library…");load();}
     queueMicrotask(filterRows);
@@ -277,4 +278,98 @@ window.experience=(()=>{
   });
   setInterval(()=>{if(!document.hidden&&!modal.open&&routeKey===location.hash&&current?.checks?.some(x=>["Running","Queued"].includes(x.status)))load();},4000);
   return {screen,jobLink,link};
+})();
+
+// Releases and project pins are separate. Neither action edits the project checkout.
+window.mcl=(()=>{
+  const path="#library/components", api=(op,d={})=>window.maestroNetwork.request("POST","library/"+op,d);
+  let snapshot,cache="",query="",seq=0,busy=false;
+  const act=(op,label,i="")=>'<button class="link" type="button" data-mcl="'+op+'" data-row="'+i+'">'+esc(label)+'</button>';
+  const external=(suffix,label)=>'<a class="link" target="_blank" rel="noopener noreferrer" href="https://github.com/'+esc(snapshot.repo+suffix)+'">'+esc(label)+'</a>';
+  const line=(heading,desc)=>'<div class="line"><div class="grow"><b>'+esc(heading)+'</b><small>'+esc(desc)+'</small></div></div>';
+  const fold=(heading,html)=>'<details class="exp-fold"><summary>'+esc(heading)+'</summary>'+html+'</details>';
+  const when=t=>new Date(t*1000).toLocaleString();
+  const uses=x=>snapshot.pins.filter(y=>y.package===x.package);
+  const release=x=>external("/releases/tag/"+x.tag,"Package "+x.version);
+  function card(x,i){
+    const versions=snapshot.items.filter(y=>y.package===x.package&&y.name===x.name);
+    const pins=uses(x);
+    const type=x.namespace+"."+x.name;
+    const source="/tree/"+x.commit+"/"+x.source;
+    const owner=A[snapshot.owners[type]]?.name||"Unassigned";
+    const usage=pins.map(y=>line(P[y.project]?.name||"Former project",y.version+(x.version!==y.version?" · Check available versions":""))).join("");
+    return '<section class="panel" data-match="'+esc([type,x.package,x.framework,x.summary,x.name,owner].join(" ").toLowerCase())+'">'+
+      '<div class="section"><h2>'+esc(x.name)+'</h2>'+pill(x.status+" · "+x.version)+'</div>'+
+      '<p class="text">'+esc(x.summary)+'</p>'+line(x.framework+" · "+owner,type)+
+      '<div class="actions">'+release(x)+external(source,"Source")+external("/blob/"+x.commit+"/README.md","Usage")+'</div>'+
+      fold("Projects · "+pins.length,(usage||empty("No recorded consumers."))+act("pin","Manage versions",i))+
+      fold("Details and releases",line("Dependencies",x.dependencies.join(", ")||"Framework only")+line("Limits",x.limitations)+
+        versions.map(y=>'<div class="pad">'+release(y)+line(y.status+" · "+y.changes,"SHA-256 · "+y.sha256)+'</div>').join(""))+
+      '</section>';
+  }
+  function render(){
+    const d=snapshot;
+    const cards=d.items.map((x,i)=>d.items.findIndex(y=>y.name===x.name&&y.package===x.package)===i?card(x,i):"").join("");
+    const opp=d.opportunities.map(x=>line(x.reason,Object.entries(x.locations).map(([pid,p])=>P[pid]?.name+" / "+p).join(" · "))).join("");
+    const reviews=d.reviews.map(x=>line(x.status+" · "+when(x.at)+" · "+x.model,x.answer)).join("");
+    return window.experience.link("library","‹ Library")+title("Components","Maestro.Components",act("sync","Sync GitHub"))+
+      '<div class="lib-find"><input type="search" id="mcl-query" aria-label="Find components" placeholder="Search controls, packages or platforms" value="'+esc(query)+'"></div>'+
+      (cards||empty("Sync the GitHub catalog to load components."))+'<p id="mcl-empty" hidden>No matches</p>'+
+      fold("Reuse opportunities · "+d.opportunities.length,(opp||empty("No matching names or identical files in current project maps."))+
+        (opp&&d.local?act("review","Ask Director"):"")+reviews)+
+      fold("Version history",d.history.map(x=>line(P[x.project]?.name+" · "+when(x.at),x.package+" · "+(x.version||"Removed"))).join("")||empty("No version changes."))+
+      '<div class="actions">'+external("","Repository")+(d.project?window.experience.link(d.project+"/architecture","Ownership & architecture"):"")+'</div>'+
+      (d.head?'<small>Catalog checked '+esc(when(d.head.checked))+" · "+esc(d.head.sha.slice(0,9))+'</small>':"");
+  }
+  function filter(){
+    const cards=[...document.querySelectorAll("#mcl-page [data-match]")];
+    for(const el of cards)el.hidden=!el.dataset.match.includes(query.trim().toLowerCase());
+    const msg=document.querySelector("#mcl-empty");
+    if(msg)msg.hidden=!cards.length||cards.some(c=>!c.hidden);
+  }
+  async function refreshCatalog(){
+    const n=++seq;
+    try{
+      const d=await api("mcl");
+      if(n!==seq)return;
+      snapshot=d;cache=render();
+    }catch(e){if(n!==seq)return;cache=empty(esc(e.message))+act("reload","Retry");}
+    const root=document.querySelector("#mcl-page");
+    if(root&&location.hash===path){root.innerHTML=cache;filter();}
+  }
+  function screen(){
+    if(!cache){cache=empty("Loading components…");refreshCatalog();}
+    queueMicrotask(filter);
+    return '<div id="exp-view"><div id="mcl-page">'+cache+'</div></div>';
+  }
+  function pin(x){
+    const projects=vals(P).filter(p=>p.status==="active"&&p.id!==snapshot.project);
+    if(!projects.length)return toast("No active consuming project.");
+    const versions=[...new Set(snapshot.items.filter(y=>y.package===x.package&&y.status==="Active").map(y=>y.version))];
+    const prior=pid=>uses(x).find(y=>y.project===pid)?.version||"";
+    function options(pid){
+      const v=prior(pid);
+      return '<small>'+esc(v?"Recorded version "+v:"No version recorded")+'</small>'+select("version","Package version",["Choose version",...versions,...(v?["Remove record"]:[])],"Choose version");
+    }
+    show("Record package version",'<p>'+esc(x.package)+'</p>'+select("project","Project",projects,projects[0].id)+'<div id="mcl-pin">'+options(projects[0].id)+'</div><small>Records usage only. Install or upgrade separately in the project.</small>',"Save",async d=>{
+      if(d.version==="Choose version")throw Error("Choose the installed version.");
+      await api("mclPin",{project:d.project,package:x.package,version:d.version==="Remove record"?"":d.version,previous:prior(d.project)});
+      modal.close();await refreshCatalog();
+    });
+    modal.querySelector("[name=project]").onchange=e=>document.querySelector("#mcl-pin").innerHTML=options(e.target.value);
+  }
+  document.addEventListener("input",e=>{if(e.target.id==="mcl-query"){query=e.target.value;filter();}});
+  document.addEventListener("click",async e=>{
+    const b=e.target.closest("[data-mcl]");if(!b||busy)return;
+    busy=true;b.disabled=true;
+    try{
+      if(b.dataset.mcl==="pin")return pin(snapshot.items[Number(b.dataset.row)]);
+      if(b.dataset.mcl==="sync")await api("mclSync");
+      if(b.dataset.mcl==="review")await api("mclDirector");
+      await refreshCatalog();
+    }catch(err){toast(err.message);}finally{busy=false;b.disabled=false;}
+  });
+  addEventListener("hashchange",()=>{if(location.hash!==path){cache="";seq++;}});
+  setInterval(()=>{if(location.hash===path&&!busy&&!modal.open&&!document.hidden&&snapshot?.reviews.some(x=>["Running","Queued"].includes(x.status)))refreshCatalog();},5000);
+  return {screen};
 })();
