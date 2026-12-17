@@ -206,7 +206,7 @@ function jobRows(jobs) {
     jobs
       .map(
         (j) =>
-          `<details id="job-${j.id}"><summary>${badge(j)} ${esc(j.task.slice(0, 80))}${j.task.length > 80 ? "…" : ""}<small>${esc(P[j.project].name)} · ${esc(A[j.agent].name)} · ${elapsed(j.created)}${queueHint(j)}</small></summary><p class="text">${esc(j.task)}</p>${j.result ? "<pre>" + esc(j.result) + "</pre>" : ""}<small>${j.attempt} attempts · ${j.id} ${j.engine ? " · " + esc(engineName(j.engine)) : ""}</small><div class="actions">${j.state === "queued" && j.agent !== P[j.project].lead ? btn("reassign", "Reassign", "users", "", j.id) : ""}${j.state === "attention" ? btn("retry", "Retry", "rotate-ccw", "", j.id) : ""}${["attention", "queued"].includes(j.state) ? btn("close", "Close assignment", "", "danger", j.id) : ""}</div></details>`,
+          `<details id="job-${j.id}"><summary>${badge(j)} ${esc(j.task.slice(0, 80))}${j.task.length > 80 ? "…" : ""}<small>${esc(P[j.project].name)} · ${esc(A[j.agent].name)} · ${elapsed(j.created)}${queueHint(j)}</small></summary><p class="text">${esc(j.task)}</p>${j.result ? "<pre>" + esc(j.result) + "</pre>" : ""}<small>${j.attempt} attempts · ${j.id} ${j.engine ? " · " + esc(engineName(j.engine)) : ""}</small><div class="actions">${window.experience && j.result && ["done","attention","closed"].includes(j.state) ? window.experience.jobLink(j) : ""}${j.state === "queued" && j.agent !== P[j.project].lead ? btn("reassign", "Reassign", "users", "", j.id) : ""}${j.state === "attention" ? btn("retry", "Retry", "rotate-ccw", "", j.id) : ""}${["attention", "queued"].includes(j.state) ? btn("close", "Close assignment", "", "danger", j.id) : ""}</div></details>`,
       )
       .join("") || empty("No assignments in this view.")
   );
@@ -390,7 +390,7 @@ function person(a) {
         btn("profile", "Edit profile", "pencil", "", a.id) +
         btn("connect", "Connect worker", "plug", "", a.id),
     ) +
-    `<div class="grid"><div>${panel("Identity", `<div class="pad">${presence(a)}<p>${esc(a.skills || "No specialties recorded.")}</p><p>${esc([a.machine, a.os, a.seen ? elapsed(a.seen) : "No heartbeat yet"].filter(Boolean).join(" · "))}</p><small>Agent ID ${a.id} ${a.service ? " · " + esc(a.service) : ""}</small></div>`)}${runtimeUpdates(a)}${sessions(a)}${panel("Individual memory", `<div class="pad text">${esc(a.memory || "No saved lessons yet.")}${a.suggestion ? "<p>Suggested lesson</p>" + esc(a.suggestion) + btn("profile", "Review suggestion", "", "link", a.id) : ""}</div>`)}${panel("Work history", jobRows(J.filter((j) => j.agent === a.id)))}</div><div>${panel("Projects", projects.map(projectRow).join("") || empty("No projects yet."))}${a.enabled ? btn("disable", "Revoke worker access", "", "danger", a.id) : ""}</div></div>`
+    `<div class="grid"><div>${panel("Identity", `<div class="pad">${presence(a)}<p>${esc(a.skills || "No specialties recorded.")}</p><p>${esc([a.machine, a.os, a.seen ? elapsed(a.seen) : "No heartbeat yet"].filter(Boolean).join(" · "))}</p><small>Agent ID ${a.id} ${a.service ? " · " + esc(a.service) : ""}</small></div>`)}${runtimeUpdates(a)}${sessions(a)}${panel("Individual memory", `<div class="pad text">${esc(a.memory || "No saved lessons yet.")}${a.suggestion ? "<p>Suggested lesson</p>" + esc(a.suggestion) + btn("profile", "Review suggestion", "", "link", a.id) : ""}</div>`)}${panel("Work history", jobRows(J.filter((j) => j.agent === a.id)),window.experience?.link("library/experience/"+a.id,"Experience")||"")}</div><div>${panel("Projects", projects.map(projectRow).join("") || empty("No projects yet."))}${a.enabled ? btn("disable", "Revoke worker access", "", "danger", a.id) : ""}</div></div>`
   );
 }
 function paint() {
@@ -854,12 +854,12 @@ function action(op, id) {
     show(
       a ? "Edit agent" : "Add agent",
       (a
-        ? select("role", "Role", ["Developer", "Leader", admin, "Librarian", "Director of Engineering Excellence"], a.role)
+        ? select("role", "Role", ["Developer", "Leader", admin, "Librarian", "Director of Engineering Excellence", "Code & Fidelity Reviewer"], a.role)
         : field("name", "Agent name") +
           select(
             "role",
             "Role",
-            ["Developer", "Leader", admin, "Librarian", "Director of Engineering Excellence"],
+            ["Developer", "Leader", admin, "Librarian", "Director of Engineering Excellence", "Code & Fidelity Reviewer"],
             op === "leader" ? "Leader" : "Developer",
           )) +
         select(

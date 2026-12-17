@@ -1,5 +1,7 @@
 ## Network sprint reviews
 
+A development sprint is complete once its application source is committed and pushed to feature/maestro-network and the remote commit and tree match the deployed source. Include the push and verification in the same development session. Report any outstanding differences or blocked delivery. Keep workspace data, secrets and host configuration private.
+
 The private hub can publish selected application source to the public feature/maestro-network branch. A bare Git cache at ~/.local/share/maestro-network-live/network-sprints.git must start at the reviewed Network base. Configure a GitHub CLI login with push access for the service user. Keep deployment-specific launchers and data outside the file list in sprints.py.
 
 Open GitHub, Maestro, Network sprint. Inspect the changed files and submit a review. The Captain can inspect each patch and approve one commit. Refresh after an external branch change and reconcile independently before continuing. A failed or interrupted delivery requires checking GitHub before retrying. Compare the remote head, parent and tree before repairing the cache.

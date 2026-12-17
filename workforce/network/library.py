@@ -3,8 +3,8 @@
 import base64, hashlib, json, re, sqlite3, time, secrets
 from contextlib import contextmanager, closing
 from pathlib import Path
-from model import check
-from . import stewards
+from model import check, field
+from . import stewards, enrichment
 from .context import terms
 
 from relay import CHUNK, LIMIT, clean_name, digest
@@ -36,6 +36,8 @@ class Library:
             CREATE INDEX IF NOT EXISTS names ON items(scope,name,version);
             """)
             db.execute("UPDATE reviews SET status='Queued' WHERE status='Running'")
+            db.executescript(enrichment.SCHEMA)
+            db.execute("UPDATE work_checks SET status='Queued' WHERE status='Running'")
             self.expire(db)
 
     def start(self, notify):
@@ -270,6 +272,19 @@ class Library:
     def call(self, s, a, op, d):
         if a and not s["agents"].get(a, {}).get("enabled"):
             raise PermissionError
+        if a and op == "architecture":
+            return enrichment.observe(self, s, a, d)
+        if not a and op in (
+            "baseline",
+            "annotate",
+            "map",
+            "assess",
+            "profiles",
+            "checkwork",
+            "work",
+            "lessonwork",
+        ):
+            return enrichment.report(self, s, op, d)
         if a and d.get("id") == "fabric-guide" and op in ("manifest", "get"):
             body = Path(__file__).with_name("LIBRARY.md").read_bytes()
             check(0 < len(body) <= CHUNK, "Invalid client guide")
@@ -333,7 +348,7 @@ class Library:
                 pid, name, aid = d["project"], d["component"].strip(), d["agent"]
                 check(
                     pid in s["projects"]
-                    and 0 < len(name) <= 90
+                    and 0 < len(name) <= 240
                     and len(d["paths"]) <= 600,
                     "Select a project and component.",
                 )
@@ -372,7 +387,8 @@ class Library:
                 result["reviews"] = [
                     dict(r)
                     for r in db.execute(
-                        "SELECT * FROM reviews WHERE item=? ORDER BY at DESC", (item,)
+                        "SELECT r.*,c.goal,c.model FROM reviews r LEFT JOIN criteria c ON c.id=r.id WHERE item=? ORDER BY at DESC",
+                        (item,),
                     )
                 ]
                 result["events"] = [
@@ -451,9 +467,14 @@ class Library:
                     ).fetchone(),
                     "Review already queued.",
                 )
+                rid = uid()
+                goal = field(d, "goal", 1200) if role == stewards.REVIEWER else ""
+                db.execute(
+                    "INSERT INTO criteria VALUES(?,?,?)", (rid, goal, stewards.MODEL)
+                )
                 db.execute(
                     "INSERT INTO reviews VALUES(?,?,?,?,?,?)",
-                    (uid(), item, role, "Queued", "", time.time()),
+                    (rid, item, role, "Queued", "", time.time()),
                 )
                 self.event(db, a, "Requested " + role, item)
                 self.team.wake.set()
@@ -509,6 +530,14 @@ class Library:
     def claim(self):
         with self.tx(True) as db:
             self.expire(db)
+            job = db.execute(
+                "SELECT * FROM work_checks WHERE status='Queued' ORDER BY at LIMIT 1"
+            ).fetchone()
+            if job:
+                db.execute(
+                    "UPDATE work_checks SET status='Running' WHERE id=?", (job["id"],)
+                )
+                return "work/" + job["id"], stewards.REVIEWER, job["packet"]
             db.execute(
                 "UPDATE reviews SET status='Cancelled' WHERE status='Queued' AND item IN (SELECT id FROM items WHERE status='Archived')"
             )
@@ -519,10 +548,28 @@ class Library:
                 db.execute(
                     "UPDATE reviews SET status='Running' WHERE id=?", (row["id"],)
                 )
-                return row["id"], row["role"], row["name"] + "\n" + row["extract"]
+                criteria = db.execute(
+                    "SELECT goal FROM criteria WHERE id=?", (row["id"],)
+                ).fetchone()
+                goal = (
+                    ("Requirements: " + criteria[0] + "\n")
+                    if criteria and criteria[0]
+                    else ""
+                )
+                return (
+                    row["id"],
+                    row["role"],
+                    goal + row["name"] + "\n" + row["extract"],
+                )
 
     def complete(self, rid, answer):
         with self.tx(True) as db:
+            if rid.startswith("work/"):
+                db.execute(
+                    "UPDATE work_checks SET status=?,answer=? WHERE id=?",
+                    ("Ready" if answer else "Failed", answer, rid[5:]),
+                )
+                return
             db.execute(
                 "UPDATE reviews SET status=?,answer=? WHERE id=?",
                 ("Ready" if answer else "Failed", answer, rid),
@@ -543,10 +590,20 @@ class Library:
                 scopes,
             )
             ranked = []
+            pinned = set()
+            if pid and aid in s["projects"][pid]["team"]:
+                for component in db.execute(
+                    "SELECT component,links FROM component_notes WHERE project=?",
+                    (pid,),
+                ):
+                    if terms(component["component"]) & query:
+                        pinned.update(json.loads(component["links"]))
             for r in rows:
                 score = len(query & terms(r["extract"])) + 3 * len(
                     query & terms(r["name"])
                 )
+                if r["id"] in pinned:
+                    score += 10
                 if score:
                     ranked.append((score, dict(r)))
             own = (

@@ -156,3 +156,14 @@ html.mc-active[data-theme] .tc-head .mc-title {max-width:calc(100% - 160px)}
   #lib-page .lib-find>*{font-size:16px}
   #lib-page .lib-note{padding:14px}
 }
+#exp-view {min-width:0;overflow-wrap:anywhere}
+#exp-view .panel {margin-bottom:16px}
+#exp-view .text {padding:10px 16px;white-space:pre-wrap;max-height:36vh;overflow:auto}
+#exp-view .line {flex-wrap:wrap;gap:10px}
+#exp-view .grow {min-width:min(100%,155px)}
+#exp-view .actions {padding:8px 12px;flex-wrap:wrap}
+#exp-view .link {min-height:42px;white-space:normal}
+#exp-view .exp-fold {margin:0;padding:0 12px;border-top:1px solid var(--border)}
+#exp-view .exp-fold summary {cursor:pointer;padding:14px 4px;color:var(--ink)}
+#exp-view .exp-fold[open] {padding-bottom:10px}
+#exp-view select {max-width:100%}

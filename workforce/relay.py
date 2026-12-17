@@ -277,7 +277,7 @@ def sync(client, root):
                 receipt.touch(mode=0o600, exist_ok=True)
 
 
-def watch(client, root, stop):
+def watch(client, root, stop, projects=None):
     import logging
 
     while not stop.is_set():
@@ -285,4 +285,209 @@ def watch(client, root, stop):
             sync(client, root)
         except (OSError, ValueError, RuntimeError, KeyError, TimeoutError):
             logging.warning("Library synchronization paused. Will retry on next cycle.")
+        if projects:
+            try:
+                survey(client, projects())
+            except (ValueError, RuntimeError, OSError, KeyError, PermissionError):
+                logging.warning("Architecture sync deferred.")
         stop.wait(60)
+
+
+# Architecture observations contain paths, import edges and Git blob identities,
+# never the body of a source file. Do not execute builds or repository scripts.
+SOURCE_TYPES = {
+    ".py",
+    ".js",
+    ".ts",
+    ".tsx",
+    ".jsx",
+    ".cs",
+    ".xaml",
+    ".csproj",
+    ".vbproj",
+    ".fsproj",
+    ".go",
+    ".rs",
+    ".java",
+    ".cpp",
+    ".h",
+    ".hpp",
+    ".c",
+    ".css",
+    ".html",
+    ".swift",
+    ".kt",
+    ".vue",
+    ".rb",
+    ".php",
+}
+SKIP_DIRS = {
+    "obj",
+    "bin",
+    "node_modules",
+    "target",
+    "dist",
+    "build",
+    "vendor",
+    "__pycache__",
+    "venv",
+    "packages",
+    "coverage",
+    "mailbox",
+    "outbox",
+}
+
+
+def source_path(name):
+    p = Path(name)
+    return (
+        isinstance(name, str)
+        and len(name) <= 240
+        and not p.is_absolute()
+        and not any(c in name for c in "\\:\0\n\r")
+        and p.suffix.lower() in SOURCE_TYPES
+        and all(
+            x and not x.startswith(".") and x.lower() not in SKIP_DIRS
+            for x in name.split("/")
+        )
+        and not re.search(
+            r"(?i)(secrets?|credentials?|signing[._-]?key|passwords?|tokens?)[.-]", name
+        )
+    )
+
+
+def inspect_tree(root):
+    import ast, posixpath, stat
+
+    root = Path(root)
+    files = {}
+    references = {}
+    partial = False
+
+    def linked(p):
+        st = p.lstat()
+        return stat.S_ISLNK(st.st_mode) or getattr(st, "st_file_attributes", 0) & 1024
+
+    def incomplete(err):
+        nonlocal partial
+        partial = True
+
+    if linked(root) or not root.is_dir():
+        return None
+    remaining = 32 * 1024 * 1024
+    for folder, dirs, names in os.walk(root, onerror=incomplete):
+        base = Path(folder)
+        dirs[:] = sorted(
+            x
+            for x in dirs
+            if not x.startswith(".")
+            and x.lower() not in SKIP_DIRS
+            and not linked(base / x)
+        )
+        for name in sorted(names):
+            path = base / name
+            rel = path.relative_to(root).as_posix()
+            if not source_path(rel) or linked(path) or not path.is_file():
+                continue
+            if len(files) >= 850 or remaining <= 0:
+                partial = True
+                dirs.clear()
+                break
+            try:
+                with path.open("rb") as f:
+                    raw = f.read(1048577)
+                if len(raw) > 1048576:
+                    partial = True
+                    continue
+                remaining -= len(raw)
+                files[rel] = hashlib.sha1(
+                    b"blob " + str(len(raw)).encode() + b"\0" + raw
+                ).hexdigest()
+                src = raw.decode("utf-8-sig")
+                parent = posixpath.dirname(rel)
+                refs = set()
+                if rel.endswith(".py"):
+                    for node in ast.walk(ast.parse(src)):
+                        if isinstance(node, ast.Import):
+                            refs.update(n.name.replace(".", "/") for n in node.names)
+                        if isinstance(node, ast.ImportFrom):
+                            prefix = (
+                                posixpath.join(parent, "../" * (node.level - 1))
+                                if node.level
+                                else ""
+                            )
+                            prefix = posixpath.join(
+                                prefix, (node.module or "").replace(".", "/")
+                            )
+                            if node.module:
+                                refs.add(prefix)
+                            refs.update(
+                                posixpath.join(prefix, n.name.replace(".", "/"))
+                                for n in node.names
+                            )
+                else:
+                    for value in re.findall(
+                        r"""(?:\bfrom\s*|\bimport\s*|\brequire\s*\(\s*|#include\s*|ProjectReference\s+Include\s*=\s*|\bSource\s*=\s*)["']([^"'\n]+)["']""",
+                        src,
+                    ):
+                        refs.add(posixpath.join(parent, value.replace("\\", "/")))
+                references[rel] = sorted(posixpath.normpath(x) for x in refs)[:120]
+            except (OSError, SyntaxError, UnicodeError, ValueError, RecursionError):
+                partial = True
+    edges = []
+    for rel, refs in references.items():
+        for ref in refs:
+            dest = next(
+                (
+                    ref + ext
+                    for ext in (
+                        "",
+                        ".py",
+                        "/__init__.py",
+                        ".js",
+                        ".ts",
+                        ".tsx",
+                        "/index.js",
+                        "/index.ts",
+                    )
+                    if ref + ext in files
+                ),
+                None,
+            )
+            if dest and dest != rel:
+                edges.append([rel, dest])
+    result = dict(files=files, edges=edges, partial=partial)
+    while len(json.dumps(result)) > 115000 and edges:
+        del edges[len(edges) // 2 :]
+        result["partial"] = True
+    while len(json.dumps(result)) > 115000:
+        files.popitem()
+        result["partial"] = True
+    return result
+
+
+def survey(client, projects):
+    import time
+
+    snapshots = getattr(client, "architecture", {})
+    mapped = {p["id"] for p in client.call("identity")["projects"] if p.get("mapped")}
+    for pid, item in projects.items():
+        if pid not in mapped:
+            continue
+        if not valid_id(pid):
+            continue
+        try:
+            scan = inspect_tree(item["workspace"])
+            if scan is None:
+                continue
+            key = digest(json.dumps(scan, sort_keys=True).encode())
+            prior = snapshots.get(pid)
+            if prior and prior[0] == key and time.monotonic() - prior[1] < 900:
+                continue
+            client.call(
+                "fabric", action="architecture", payload=dict(project=pid, **scan)
+            )
+            snapshots[pid] = (key, time.monotonic())
+        except (ValueError, RuntimeError, KeyError, OSError, RecursionError):
+            continue
+    client.architecture = snapshots

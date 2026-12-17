@@ -1,6 +1,7 @@
 """Owner API. Only a verified console connection can enter the ASGI application."""
 
 import re
+import threading
 from pathlib import Path
 from typing import Literal
 
@@ -13,7 +14,7 @@ from pydantic import BaseModel, Field
 
 from worker import LocalAgents
 
-from . import talk_api, leadership, library
+from . import leadership, library, talk_api
 from .conversations import Workspace
 from .identity import Registry
 
@@ -37,6 +38,7 @@ class Agent(BaseModel):
         "System administrator",
         "Librarian",
         "Director of Engineering Excellence",
+        "Code & Fidelity Reviewer",
     ]
     runtime: str
     skills: str = ""
@@ -115,8 +117,17 @@ class Hub:
         self.changed = lambda: None
         self.store.notify = lambda: self.changed()
         self.library.start(self.store.notify)
+        self.monitor_stop = threading.Event()
+        self.monitor = threading.Thread(
+            target=library.enrichment.track_baselines,
+            args=(self, self.monitor_stop),
+            daemon=True,
+            name="Architecture monitor",
+        )
+        self.monitor.start()
 
     def close(self):
+        self.monitor_stop.set()
         self.library.close()
         self.agents.close()
 
@@ -153,6 +164,9 @@ class Hub:
             and path.rsplit("/", 1)[-1]
             in {
                 "catalog",
+                "map",
+                "profiles",
+                "work",
                 "manifest",
                 "get",
                 "put",

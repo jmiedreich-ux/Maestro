@@ -12,21 +12,21 @@ window.libraryDesk=(()=>{
     const items=data.items.filter(x=>!scope||scope===x.scope);
     const rows=items.map(x=>'<a class="line" href="#library/'+esc(x.id)+'" data-search="'+esc([x.name,x.kind,x.status,audience(x.scope)].join(" ").toLowerCase())+'"><div class="grow"><b>'+esc(x.name)+'</b><small>'+summary(x)+'</small></div>'+pill(x.status,x.status==="Published"?"good":"")+ico("chevron-right")+'</a>').join("");
     const teams=data.ownership.map((o,i)=>'<div class="line"><div class="grow"><b>'+esc(o.component)+'</b><small>'+esc(P[o.project]?.name)+" · "+esc(P[o.project]?.team.includes(o.agent)?A[o.agent]?.name:"Needs an owner")+'</small><small>'+esc(o.paths)+'</small></div>'+button("owner","Edit",i)+'</div>').join("");
-    return title("Library","",button("upload","Add file","","primary"))+
+    return title("Library","",window.experience.link("library/experience","Experience")+button("upload","Add file","","primary"))+
       '<div class="lib-find"><input aria-label="Search library" id="lib-query" type="search" placeholder="Search name, status or collection" value="'+esc(query)+'"><select id="lib-scope" aria-label="Filter by audience"><option value="">All collections</option>'+scopes().map(x=>'<option value="'+esc(x.id)+'" '+(scope===x.id?"selected":"")+'>'+esc(x.name)+'</option>').join("")+'</select></div>'+
       panel("Files",rows+'<div class="empty" id="lib-empty">No matching files</div>',button("refresh","Refresh"))+
       panel("Component ownership",teams||empty("Assign responsibility within a project."),button("owner","Assign"))+
       '<p class="lib-foot">'+esc(data.local?"Local reviews · "+data.model:"Local reviews unavailable")+'</p>';
   }
   function detail(x){
-    const role=(r)=>'<section class="lib-note"><b>'+esc(r.role)+'</b><small>'+esc(r.status+" · "+when(r.at))+'</small><p>'+esc(r.answer|| (r.status==="Failed"?"Local review failed. Retry when the model is available.":""))+'</p>'+(r.status==='Ready'&&valid?button('lesson','Draft lesson',r.id):'')+'</section>';
+    const role=(r)=>'<section class="lib-note"><b>'+esc(r.role)+'</b><small>'+esc([r.status,r.model,when(r.at),r.goal].filter(Boolean).join(" · "))+'</small><p>'+esc(r.answer|| (r.status==="Failed"?"Local review failed. Retry when the model is available.":""))+'</p>'+(r.status==='Ready'&&valid?button('lesson','Draft lesson',r.id):'')+'</section>';
     const valid=x.status==="Published"||x.status==="Pending";
     const controls=x.status==="Uploading"?button("upload","Resume",x.id)+button("cancel","Cancel upload",x.id):
       button("download","Download",x.id)+(x.status==="Pending"?(x.basis===x.latest?button("publish","Publish",x.id,"primary"):button("rebase","Review changed version",x.id)):"")+(valid?button("archive","Archive",x.id):"");
     return '<a class="link" href="#library">‹ Library</a>'+title(x.name,summary(x))+
       '<section class="panel pad"><b>'+esc(x.status+" · "+bytes(x.bytes))+'</b><p>'+esc(x.source||"No source note")+'</p><small>Submitted by '+esc(x.creator?A[x.creator]?.name:"Captain")+'</small><div class="actions">'+controls+'</div></section>'+
       (x.extract?panel("Local reviews",x.reviews.map(role).join("")+
-      (valid?'<div class="lib-note"><small>Only the first 6,500 characters go to the local model. Check suggestions against the source.</small><div class="actions">'+button("curate","Ask Librarian",x.id)+button("evaluate","Ask Director",x.id)+'</div></div>':""),button("refresh","Refresh")):"")+
+      (valid?'<div class="lib-note"><small>Only the first 6,500 characters go to the local model. Check suggestions against the source.</small><div class="actions">'+button("curate","Ask Librarian",x.id)+button("evaluate","Ask Director",x.id)+button("fidelity","Code & fidelity",x.id)+'</div></div>':""),button("refresh","Refresh")):"")+
       (x.extract?'<details class="panel pad"><summary>Source preview</summary><pre class="gh-patch">'+esc(x.extract)+'</pre></details>':"")+
       '<details class="panel pad"><summary>Version and activity</summary><p>SHA-256 · '+esc(x.sha)+'</p>'+x.events.map(e=>'<small>'+esc(when(e.at)+" · "+e.action+" · "+(e.actor?A[e.actor]?.name:"Captain"))+'</small>').join("")+'</details>';
   }
@@ -47,6 +47,7 @@ window.libraryDesk=(()=>{
     if(page&&location.hash===key){page.innerHTML=cache;filterRows();}
   }
   function screen(){
+    if(["experience","work"].includes(location.hash.split("/")[1]))return window.experience.screen();
     if(routeKey!==location.hash){routeKey=location.hash;cache=empty("Opening Library…");load();}
     queueMicrotask(filterRows);
     return '<div id="lib-page">'+cache+'</div>';
@@ -128,6 +129,11 @@ window.libraryDesk=(()=>{
       }
       if(op==="download")return await download(id);
       if(op==="owner")return owner(id?current.ownership[Number(id)]:null);
+      if(op==="fidelity"){
+        show("Code & fidelity review",field("goal","Requirements and agreed design","",true)+"<small>Local text review only. Include relevant acceptance criteria.</small>","Review",async d=>{
+          await call("review",{id,role:"Code & Fidelity Reviewer",goal:d.goal});modal.close();await load();
+        });return;
+      }
       if(op==="curate"||op==="evaluate"){
         await call("review",{id,role:op==="curate"?"Librarian":"Director of Engineering Excellence"});await load();return;
       }
@@ -139,4 +145,136 @@ window.libraryDesk=(()=>{
   });
   setInterval(()=>{if(route==="library"&&!document.hidden&&!modal.open&&current?.reviews?.some(r=>["Running","Queued"].includes(r.status)))load();},5000);
   return {screen};
+})();
+
+// Keep enrichment off the chat surface. All mutations are explicit Captain actions.
+window.experience=(()=>{
+  const api=(op,d={})=>window.maestroNetwork.request("POST","library/"+op,d);
+  const action=(op,label,id="")=>'<button type="button" class="link" data-exp="'+op+'" data-key="'+esc(id)+'">'+esc(label)+'</button>';
+  const link=(route,label)=>'<a class="link" href="#'+esc(route)+'">'+esc(label)+'</a>';
+  const fmt=t=>t?new Date(t*1000).toLocaleString():"";
+  const agent=id=>A[id]?.name||"Unassigned";
+  const row=(label,info,extra="")=>'<div class="line"><div class="grow"><b>'+esc(label)+'</b><small>'+esc(info)+'</small></div>'+extra+'</div>';
+  const fold=(label,content)=>'<details class="exp-fold"><summary>'+esc(label)+'</summary>'+content+'</details>';
+  const body=t=>'<p class="text">'+esc(t)+'</p>';
+  const metrics=m=>m.level+" · "+m.confidence+" confidence · "+m.independent+"/"+m.count+" independent · "+m.complex+" complex · "+m.rework+" rework · "+m.regressions+" regressions · "+m.blocked+" blocked";
+  const list=(rows,project=false)=>rows.map(m=>row(project?P[m.name]?.name:m.name,metrics(m))).join("")||empty("No verified outcomes yet.");
+  const jobLink=j=>link("library/work/"+j.id,"Review & feedback");
+  let routeKey="",cache="",ticket=0,current,project,job,origin="",who="";
+  function profile(data){
+    const a=A[who],m=data.agents[who];
+    const facts=data.facts.filter(x=>x.agent===who).sort((x,y)=>y.ended-x.ended);
+    const jobs=facts.map(x=>{
+      const j=state.jobs[x.job];
+      const info=[P[x.project]?.name,x.state,x.role,x.skills,x.references?.length?x.references.length+" references":"",x.working_revision?.slice(0,8),"Attempt "+x.attempt,x.engine?.runtime,x.engine?.model||"Model unspecified",x.engine?.level,x.seconds!=null?x.seconds+"s":"",fmt(x.ended)].filter(Boolean).join(" · ");
+      return row(j?.task.slice(0,90)||x.job,info,j?.attempt===x.attempt?jobLink(j):"");
+    }).join("");
+    return link("library","‹ Library")+title("Experience","Completed work and verified outcomes")+
+      '<label>Agent<select id="exp-agent">'+vals(A).map(x=>'<option value="'+esc(x.id)+'" '+(x.id===who?"selected":"")+'>'+esc(x.name)+'</option>').join("")+'</select></label>'+
+      panel("Skills",body(a.skills||"No specialties declared.")+list(m.skills))+
+      panel("Work history",jobs||empty("No completed work yet."))+
+      fold("Project familiarity",list(m.projects,true))+
+      fold("Agent and model together",list(m.pairs))+
+      fold("Model history across agents",body("Only identified models are included. These observations depend on task mix and agent experience.")+list(data.models))+
+      fold("How ratings work",body("Completion alone earns no rating. Only outcomes confirmed by the Captain count. Repeated attempts count once per assignment. Blocked work is tracked separately. Proficient requires 3 independent outcomes and 75% success. Advanced requires 5, including 2 complex, and 80%. Expert requires 8, including 4 complex, 90%, a reusable contribution and no recorded regressions. Confidence increases at 4 and 10 distinct assessed assignments."));
+  }
+  function architecture(m){
+    const sources=m.sources.map(k=>({id:k,name:agent(k)+" · working"}));
+    if(m.commit)sources.push({id:"github",name:"GitHub · "+m.branch});
+    const sections=m.components.map(x=>{
+      const details=[["Depends on",x.depends],["Used by",x.affected],["Differences from GitHub",x.changes],["Source files",x.files]].map(([label,values])=>values.length?fold(label,body(values.join("\n"))):"").join("");
+      const know=x.familiarity.map(r=>row(agent(r.agent)+" · "+r.currency,metrics(r))).join("");
+      return fold(x.name+" · "+x.count+" files"+(x.changed?" · "+x.changed+" differences":""),row("Responsible",agent(x.owner),action("assign","Ownership",x.name))+action("notes","Component knowledge",x.name)+(x.secondary?body("Secondary · "+agent(x.secondary)):"")+(x.notes?body(x.notes):"")+x.collection.map(r=>link("library/"+r.id,r.name+" v"+r.version)).join("")+know+details);
+    }).join("");
+    return panel("Architecture",
+      (sources.length?'<div class="pad">'+select("origin","View",sources,m.origin)+body([fmt(m.at),m.commit?"GitHub "+m.branch+" · "+m.commit.slice(0,10):"No GitHub baseline",m.origin==="github"?"Committed paths only. Dependencies come from a working checkout.":"Detected references only. Dynamic dependencies may be missing.",m.partial?"Partial scan. Differences may include unscanned files.":""].join(" "))+'</div>':"")+
+      (sections||empty(project.repo?"Waiting for a supported checkout. You can also read the GitHub branch.":"Link a repository under Edit project to compare source revisions. You can assign components in the Library now."))+
+      '<div class="actions">'+link("library","Library")+(project.repo?action("baseline","Read GitHub branch"):"")+'</div>',action("reload","Refresh"))+
+      (m.history.length?fold("Recent changes",m.history.map(x=>row(fmt(x.at)+" · "+x.total+" paths",x.paths.join(", "))).join("")):"");
+  }
+  function history(data){
+    const feedback=data.evidence.map((x,i)=>fold(x.skill+" · "+x.outcome,body([x.component,x.complexity,x.evidence,x.contribution].filter(Boolean).join("\n"))+action("edit","Edit",i)+action("withdraw","Remove",i))).join("");
+    const checks=data.checks.map((x,i)=>fold(x.status+" · "+fmt(x.at),body(x.model+" · "+(x.source||"Supplied evidence"))+body(x.answer||"")+(x.status==="Ready"?action("lesson","Draft project lesson",i):""))).join("");
+    return link("library/experience/"+job.agent,"‹ "+agent(job.agent)+" · Experience")+title("Review & feedback",project.name+" · Attempt "+job.attempt)+
+      panel("Assignment",body(job.task)+fold("Reported result",body(job.result)))+
+      panel("Code &amp; Fidelity Reviewer",checks||body("Compare implementation evidence with the assignment and agreed design."),data.local?action("check","Review"):"Local review unavailable")+
+      (data.suggestion?fold("Agent suggestion",body(data.suggestion)+action("lesson","Draft personal lesson","personal")):"")+
+      panel("Skill evidence",feedback||body("Record an observed outcome when useful. No automatic promotion."),action("edit","Add"));
+  }
+  async function load(){
+    const n=++ticket,key=routeKey;
+    const [head,sub,id]=key.slice(1).split("/");
+    try{
+      let data,html;
+      if(sub==="architecture"){
+        project=P[head];data=await api("map",{project:head,origin});
+        if(n!==ticket)return;
+        html=architecture(data);
+      }else if(sub==="experience"){
+        who=A[id]?.id||state.leadership.primary||vals(A)[0]?.id;
+        data=await api("profiles");if(n!==ticket)return;
+        html=who?profile(data):empty("Add an agent first.");
+      }else{
+        job=state.jobs[id];project=P[job.project];
+        const [work,profiles,map]=await Promise.all([api("work",{job:id,attempt:job.attempt}),api("profiles"),api("map",{project:project.id,origin:job.agent})]);
+        if(n!==ticket)return;
+        data={...work,map,evidence:profiles.evidence.filter(x=>x.job===id&&x.attempt===job.attempt)};
+        html=history(data);
+      }
+      current=data;cache=html;
+    }catch(e){if(n!==ticket)return;cache=body(e.message)+action("reload","Retry");}
+    const target=document.querySelector("#exp-view");
+    if(target&&location.hash===key)target.innerHTML=cache;
+  }
+  function screen(){
+    if(routeKey!==location.hash){routeKey=location.hash;origin="";current=null;cache=empty("Loading…");load();}
+    return '<div id="exp-view">'+cache+'</div>';
+  }
+  window.addEventListener("hashchange",()=>{if(routeKey!==location.hash){routeKey="";ticket++;}});
+  document.addEventListener("change",e=>{
+    if(e.target.id==="exp-agent")location.hash="library/experience/"+e.target.value;
+    if(e.target.matches("#exp-view [name=origin]")){origin=e.target.value;load();}
+  });
+  document.addEventListener("click",async e=>{
+    const b=e.target.closest("[data-exp]");if(!b)return;
+    const op=b.dataset.exp,k=b.dataset.key,projectId=project?.id,ref=job&&{job:job.id,attempt:job.attempt};
+    const save=async(op,d)=>{await api(op,d);modal.close();load();};
+    if(op==="reload")return load();
+    if(op==="baseline")return show("GitHub baseline",field("branch","Branch · blank for repository default",current.branch,false,true)+body("Read committed paths and file identities from the linked repository."),"Compare",d=>save("baseline",{project:projectId,...d}));
+    if(op==="notes"){
+      const c=current.components.find(x=>x.name===k);
+      return show("Component knowledge",body(k)+field("notes","Purpose, interfaces and decisions",c.notes,true,true)+
+        select("secondary","Secondary owner",[{id:"-",name:"Unassigned"},...project.team.filter(id=>id!==c.owner).map(id=>A[id])],c.secondary||"-")+
+        "<small>Published project references</small>"+(current.library.map(x=>check("links",x.name,x.id,c.collection.some(r=>r.id===x.id))).join("")||body("Publish a project document in Library to link it here.")),
+        "Save",(d,form)=>save("annotate",{project:projectId,origin:current.origin,component:k,notes:d.notes,secondary:d.secondary==="-"?"":d.secondary,links:form.getAll("links")}));
+    }
+    if(op==="assign"){
+      const c=current.components.find(x=>x.name===k);
+      return show("Component owner",body(k)+select("agent","Responsible agent",project.team.map(id=>A[id]).filter(a=>a.enabled),c.owner||project.lead)+field("paths","Source paths · one per line",c.paths??(k==="Root"?"":k),true,true),"Save",d=>save("owner",{project:projectId,component:k,...d}));
+    }
+    if(op==="check")return show("Code & fidelity review",
+      select("item","Project artifact",[{id:"none",name:"Use pasted evidence"},...current.files.map(x=>({id:x.id,name:x.name+" v"+x.version}))],"none")+
+      field("source","Relevant code, diff or design criteria","",true,true)+
+      body("Local "+current.model+" compares assignment and result excerpts with up to 3,600 characters of evidence. Omit secrets. Text only."),"Review",d=>save("checkwork",{...ref,...d,item:d.item==="none"?"":d.item}));
+    if(op==="lesson"){
+      const personal=k==="personal";
+      const r=personal?{id:"suggestion",answer:current.suggestion}:current.checks[Number(k)];
+      return show(personal?"Personal lesson":"Project lesson",field("text","Verify and edit before saving",r.answer,true)+body("This creates a pending Library draft."),"Save draft",async d=>{const x=await api("lessonwork",{...ref,...d,id:r.id});modal.close();location.hash="library/"+x.id;});
+    }
+    const old=k!==""?current.evidence[Number(k)]:null;
+    if(op==="withdraw")return show("Remove assessment",body("Remove this outcome from current ratings? The assignment history remains."),"Remove",()=>save("assess",{...ref,skill:old.skill,remove:true}));
+    if(op==="edit"){
+      const map=current.map;
+      show("Skill evidence",(old?body(old.skill):field("skill","Skill"))+
+        select("component","Component",[{id:"-",name:"Project overall"},...map.components.map(x=>x.name)],old?.component||"-")+
+        select("outcome","Observed outcome",["Choose outcome","Independent","Guided","Rework","Regression","Blocked"],old?.outcome||"Choose outcome")+
+        select("complexity","Complexity",["Unknown","Routine","Complex"],old?.complexity||"Unknown")+
+        field("evidence","What happened and how do you know?",old?.evidence,true)+
+        field("contribution","Reusable contribution, if demonstrated",old?.contribution,false,true)+
+        (map.revision&&!map.partial?check("verified","Confirmed on this component revision · "+map.revision.slice(0,9),"yes",false):""),
+        "Save",d=>save("assess",{...ref,...d,component:d.component==="-"?"":d.component,skill:old?.skill||d.skill,verified:d.verified==="yes",revision:map.revision}));
+    }
+  });
+  setInterval(()=>{if(!document.hidden&&!modal.open&&routeKey===location.hash&&current?.checks?.some(x=>["Running","Queued"].includes(x.status)))load();},4000);
+  return {screen,jobLink,link};
 })();

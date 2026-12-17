@@ -5,7 +5,7 @@ import secrets
 import time
 
 import model
-from . import leadership, context as memory
+from . import leadership, context as memory, stewards, enrichment
 from model import check, event, field, require_entry, uid
 
 CHANNELS = (
@@ -555,6 +555,7 @@ def public_context(s, p, query=""):
 # Standing duties apply across conversations. Project authority depends on the
 # actual lead of the selected project, which can change independently of role.
 RESPONSIBILITIES = {
+    "Code & Fidelity Reviewer": stewards.REVIEW_DUTY,
     "Librarian": "Catalog authorized references, check sources, find duplicate lessons and flag conflicts. Never change identity or permissions or disclose private records.",
     "Director of Engineering Excellence": "Evaluate real engineering, UX, visual design and test evidence. Recommend improvements with source references and verify outcomes. Never impose policy.",
     "Leader": (
@@ -855,6 +856,11 @@ class Workspace(model.Store):
             return leadership.captain(s, op, d)
         before = len(s["events"])
         proposals = []
+        lesson = (
+            d.get("lesson", "")
+            if actor and op == "finish" and d.get("ok") is True
+            else ""
+        )
         if actor and op == "finish":
             # A retry of a completed lease must never duplicate its proposal.
             j = s["jobs"].get(d.get("id"))
@@ -904,6 +910,11 @@ class Workspace(model.Store):
                     actor,
                     "alert",
                 )
+        if op == "identity":
+            for project in out["projects"]:
+                project["mapped"] = bool(
+                    s["projects"][project["id"]].get("repo", "").strip()
+                )
         if op == "state":
             out.pop("_talk", None)
             out["talk"] = summary(s)
@@ -920,8 +931,14 @@ class Workspace(model.Store):
                     )
                     if refs:
                         ctx["library"] = refs
+                    if pid and ctx["room"] == "dm":
+                        ctx["architecture"] = enrichment.briefing(
+                            self.library, s, actor, pid, ctx["message"]
+                        )
+                        memory.fit(ctx)
         if actor and op == "poll" and out:
             p = out["project"]
+            out["job"].pop("training_context", None)
             out["briefing"] = public_context(s, p, out["job"]["task"])
             out["context_policy"] = memory.POLICY
             if (
@@ -930,6 +947,23 @@ class Workspace(model.Store):
             ):
                 out["library"] = self.library.references(
                     s, actor, p["id"], out["job"]["task"], False
+                )
+                out["architecture"] = enrichment.briefing(
+                    self.library, s, actor, p["id"], out["job"]["task"]
+                )
+                out["responsibilities"] = RESPONSIBILITIES[s["agents"][actor]["role"]]
+                out["job"]["training_context"] = dict(
+                    skills=s["agents"][actor].get("skills", ""),
+                    role=s["agents"][actor]["role"],
+                    references=[
+                        (x["id"], x["version"])
+                        for x in out["library"].get("references", [])
+                    ],
+                    source=out["architecture"].get("commit", ""),
+                    working_revision=out["architecture"].get("revision", ""),
+                    tools=sorted(
+                        s["agents"][actor].get("control", {}).get("tools", {})
+                    ),
                 )
             out["assignment_scope"] = dict(
                 project=p["id"], job=out["job"]["id"], agent=actor
@@ -968,6 +1002,7 @@ class Workspace(model.Store):
             )
         if actor and op == "finish" and len(s["events"]) > before:
             j = s["jobs"][d["id"]]
+            enrichment.capture(s, j, lesson)
             for e in s["events"][before:]:
                 if e["kind"] in ("result", "alert"):
                     e["job"] = j["id"]

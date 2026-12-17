@@ -6,7 +6,10 @@ import threading
 LIBRARIAN = "Librarian"
 DIRECTOR = "Director of Engineering Excellence"
 MODEL = "qwen3.5:4b"
+REVIEWER = "Code & Fidelity Reviewer"
+REVIEW_DUTY = "Independently compare the stated requirements, implementation evidence and results. Report code defects and fidelity gaps separately. Cite the file, line or specific excerpt for each finding. Prioritize correctness, regressions, accessibility, interaction and fidelity to the approved design. Distinguish observed facts from claims. Name missing evidence, including visual evidence you cannot see. Never certify unobserved behavior. Suggest only valuable checks using real data. Do not modify, approve or publish work."
 DUTIES = {
+    REVIEWER: REVIEW_DUTY,
     LIBRARIAN: "Catalog the supplied evidence. Give a concise abstract, useful search terms, source quality and any limitations. Flag duplication or conflicts only when supported. Do not invent details or publish anything.",
     DIRECTOR: "Review the supplied evidence as a senior engineering and design mentor. Identify one concrete finding and the exact evidence. Recommend a practical improvement and one high-value way to verify the result. Consider UX, accessible visual design and maintainability when relevant. Never recommend invented test data. Distinguish observation from inference. Do not claim changes or tests.",
 }

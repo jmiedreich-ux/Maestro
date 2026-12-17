@@ -213,6 +213,7 @@ window.talk = (() => {
       ["assignments", "Assignments"],
       ["decisions", "Decisions"],
       ["team", "Team"],
+      ["architecture","Architecture"],
       ["files", "Files"],
       ["activity", "Activity"],
     ];
@@ -292,6 +293,8 @@ window.talk = (() => {
       case "decisions":
         body = decisions(p);
         break;
+      case "architecture":
+        body=window.experience.screen();break;
       case "files":
         body = files(p);
         break;

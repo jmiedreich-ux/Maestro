@@ -82,3 +82,7 @@ The Linux test suite covers HTTPS enrollment, expired and reused codes, offline 
 ## Maestro Runtime Client 0.3.0
 
 The Windows service shares the Fabric file protocol with Network clients using relay.py. The existing pinned HTTPS worker endpoint must forward the fabric operation through authenticated agent dispatch. No new listener or CLI access is required. Follow Upgrade.cmd once on a legacy service. Keep the original service identity and pairing. The client downloads the Library guide, verifies the SHA-256 digest and reports successful synchronization to the Workforce Server. Files and explicit submission folders are under data/library. See [Library](../network/LIBRARY.md).
+
+## Maestro Runtime Client 0.4.0
+
+Adds periodic source observations over Fabric for team projects with a repository reference and a local checkout. Use a separate workspace rooted at each repository. Host inventory agents stay inventory-only. See network/LIBRARY.md for coverage and limits. Updating the server makes the package available without replacing existing Windows services.

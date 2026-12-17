@@ -63,6 +63,7 @@ class NewAgent(Strict):
         "System administrator",
         "Librarian",
         "Director of Engineering Excellence",
+        "Code & Fidelity Reviewer",
     ]
     runtime: Engine
     skills: str = Field("", max_length=600)
