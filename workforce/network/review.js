@@ -34,7 +34,7 @@ window.leaderDesk = (() => {
   function screen(){
     const tab=location.hash.split("/")[1]||"pending", q=queue();
     const tabs=[["pending","Pending ("+pending()+")"],["history","History"],["lessons","Guidance"]];
-    const head=title("Approvals","Review Leader proposals before changes take effect.",cmd("new","New proposal","","primary"))+
+    const head=title("Approvals","Review Leader proposals before changes take effect.","")+
       '<div class="tc-tabs lp-tabs">'+tabs.map(([k,t])=>'<a class="'+(tab===k?"selected":"")+'" href="#approvals/'+k+'">'+t+'</a>').join("")+'</div>';
     if(tab==="lessons"){
       return head+panel("Approved guidance",q.lessons.slice().reverse().map(x=>
@@ -74,6 +74,7 @@ window.leaderDesk = (() => {
       (sprint?'<div id="gh-files">Checking source…</div>':"")+
       (open?'<div class="lp-buttons">'+cmd("reject","Reject","","danger")+(sprint?'':cmd("edit","Modify"))+cmd("approve",sprint?"Approve & push":"Approve & apply","","primary")+'</div>':
        '<p>'+esc(r.status==="Sending"||r.status==="Check GitHub"?"Verify on GitHub before retrying. Approved":r.status)+' by '+esc(r.reviewed_by)+' · '+esc(stamp(r.updated))+'</p><div class="actions">'+[...new Set(links)].join("")+'</div>'));
+    modal.querySelector(".lp-body").dataset.review=r.id;
     if(sprint)inspectSprint(r);
   }
   async function inspectSprint(r){
@@ -240,5 +241,31 @@ window.leaderDesk = (() => {
     const r=await request("POST","leader/reviews",{leader,proposal:{summary:summary.slice(0,180),actions:[step]}});
     await refresh(true);details(r);
   }
-  return {screen,nav,inline,chatButton,pending,draft};
+  function reading(){
+    const id=modal.open&&modal.querySelector(".lp-body")?.dataset.review;
+    if(id)return {id,y:modal.scrollTop,version:current.version,expanded:[...modal.querySelectorAll("details[open]")].map(x=>x.querySelector("summary")?.textContent)};
+  }
+  async function resume(saved){
+    const hash=location.hash;
+    const n=++nonce;
+    try{
+      const r=await request("GET","leader/reviews/"+encodeURIComponent(saved.id));
+      if(n!==nonce||hash!==location.hash||modal.open)return;
+      details(r);
+      if(r.version!==saved.version)return;
+      const restore=()=>{
+        if(modal.querySelector(".lp-body")?.dataset.review!==r.id)return;
+        for(const el of modal.querySelectorAll("details"))
+          if(saved.expanded.includes(el.querySelector("summary")?.textContent))el.open=true;
+        modal.scrollTop=saved.y;
+      };
+      restore();
+      const files=modal.querySelector("#gh-files");
+      if(files){
+        const observer=new MutationObserver(()=>{observer.disconnect();restore()});
+        observer.observe(files,{childList:true});
+      }
+    }catch(e){toast(e.message);}
+  }
+  return {screen,nav,inline,chatButton,pending,draft,reading,resume};
 })();

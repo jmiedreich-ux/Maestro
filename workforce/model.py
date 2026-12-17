@@ -10,7 +10,7 @@ from contextlib import closing
 from pathlib import Path
 
 LEASE = 75
-ROLES = ("Leader", "Developer", "System administrator")
+ROLES = ("Leader", "Developer", "System administrator", "Librarian", "Director of Engineering Excellence")
 RUNTIMES = ("Codex CLI", "Claude Code CLI", "Qwen CLI", "Custom CLI", "Host inventory")
 
 

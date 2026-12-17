@@ -9,7 +9,6 @@ window.talk = (() => {
     generation = 0,
     watch,
     focus,
-    scroll,
     loaded = false;
   const drafts = new Map(),
     busy = new Set();
@@ -455,16 +454,158 @@ window.talk = (() => {
       action("upload", "Add document", "", "primary"),
     );
   }
+  let shelf, cache, path="", jump, reply="", paused=false, notify=false;
+  const positions=new Map(), threads=new Map();
+  function boot(){
+    if(cache)return;
+    cache="maestro.resume."+JSON.stringify([state.console,state.owner]);
+    shelf={pages:{}};
+    try{
+      const saved=JSON.parse(localStorage.getItem(cache));
+      if(saved?.at>Date.now()-7*86400000){
+        shelf=saved;paused=true;
+        for(const [map,items] of [[drafts,saved.drafts],[threads,saved.threads],[positions,saved.positions],[filters,saved.filters]])
+          for(const [k,v] of items||[])map.set(k,v);
+      }
+    }catch{}
+    if(!location.hash){
+      const start=shelf.hash||(matchMedia("(max-width:800px)").matches?"#messages":"");
+      if(start)window.history.replaceState(null,"",start);
+    }
+  }
+  function persist(){
+    if(!cache||!path)return;
+    try{
+      localStorage.setItem(cache,JSON.stringify({...shelf,hash:path,at:Date.now(),
+        drafts:[...drafts],positions:[...positions],threads:[...threads],filters:[...filters]}));
+    }catch{}
+  }
+  function capture(){
+    if(!cache||!path||!view.firstChild)return;
+    shelf.pages[path]={y:window.scrollY,filter,review:window.leaderDesk?.reading(),open:Array.from(view.querySelectorAll("details"),(el,i)=>el.open?i:-1).filter(i=>i>=0)};
+    const log=$("#tc-log"),area=$("#tc-form textarea");
+    if(!room||!log)return;
+    threads.set(room,thread);
+    if(area){
+      if(area.value||reply)drafts.set(key(),{text:area.value,intent:area.form.elements.intent.value,reply});
+      else drafts.delete(key());
+    }
+    if(!loaded||paused||log.hasAttribute("aria-busy"))return;
+    const top=log.getBoundingClientRect().top;
+    const rows=[...log.querySelectorAll("[data-msg]")];
+    const first=rows.find(x=>x.getBoundingClientRect().bottom>top);
+    if(first)positions.set(key(),{id:first.dataset.msg,y:first.getBoundingClientRect().top-top,
+      bottom:log.scrollHeight-log.scrollTop-log.clientHeight<35,last:rows.at(-1).dataset.msg,notify});
+  }
+  function snapshot(){capture();persist();}
+  let saveTimer;
+  document.addEventListener("scroll",e=>{
+    if(e.target!==document&&e.target.id!=="tc-log")return;
+    clearTimeout(saveTimer);
+    saveTimer=setTimeout(()=>{if(!paused)snapshot()},250);
+  },true);
+  function hide(){if(!paused)snapshot();paused=true;}
+  window.addEventListener("pagehide",hide);
+  document.addEventListener("visibilitychange",()=>{if(document.hidden)hide();});
+
+  function restore(){
+    const initial=!path;
+    const changed=path!==location.hash;
+    path=location.hash;
+    const saved=shelf.pages[path];
+    if(changed&&saved) view.querySelectorAll("details").forEach((el,i)=>el.open=saved.open.includes(i));
+    if(changed)window.scrollTo(0,saved?.y||0);
+    if(initial&&saved?.review)window.leaderDesk?.resume(saved.review);
+    persist();
+  }
+  function position(log){
+    if(!loaded)return;
+    const pos=positions.get(key());
+    const rows=Array.from(log.querySelectorAll("[data-msg]"));
+    const target=jump?.room===room?jump:null;
+    const row=rows.find(x=>x.dataset.msg===(target?.id||pos?.id));
+    const fresh=pos?.last&&pos.last!==rows.at(-1)?.dataset.msg;
+    notify=!!(pos?.notify||fresh&&(paused||!pos?.bottom));
+    if(row&&(target||!pos.bottom||notify)){
+      log.scrollTop+=row.getBoundingClientRect().top-log.getBoundingClientRect().top-(target?20:pos.y);
+      if(target)row.classList.add("tc-highlight");
+    }else log.scrollTop=log.scrollHeight;
+    if(target)jump=null;
+    if(!document.hidden)paused=false;
+    const latest=$("#tc-latest");
+    function checkBottom(){
+      if(log.scrollHeight-log.clientHeight-log.scrollTop<20)notify=false;
+      latest.hidden=!notify;
+    }
+    checkBottom();
+    log.onscroll=checkBottom;
+  }
+  function replyBar(){
+    const bar=$("#tc-reply");
+    if(!bar)return;
+    const ref=history.find(x=>x.id===reply);
+    bar.innerHTML=reply?action("cancelReply","↩ "+(ref?esc(agentName(ref.author)+" · "+ref.text.slice(0,45)):"Reply")+" ×"):"";
+  }
+  function suggest(area){
+    const menu=$("#tc-suggest");
+    const [kind,,id]=room.split(".");
+    const ids=kind==="group"?data().groups[id].members:kind==="channel"?P[projectId].team:[id];
+    const people=ids.map(i=>A[i]).filter(Boolean).map(a=>({name:a.name,disabled:!canChat(a)})).concat({name:"Captain"});
+    let start,index,choices;
+    function close(){menu.hidden=true;area.setAttribute("aria-expanded","false");area.removeAttribute("aria-activedescendant");}
+    function pick(i){
+      const entry=choices[i];
+      if(!entry||entry.disabled||area.value.length-area.selectionStart+start+entry.name.length+2>area.maxLength)return;
+      area.setRangeText("@"+entry.name+" ",start,area.selectionStart,"end");
+      area.focus();area.dispatchEvent(new Event("input",{bubbles:true}));close();
+    }
+    function draw(){
+      menu.innerHTML=choices.map((a,i)=>'<button type="button" role="option" aria-selected="'+(index===i)+'" id="tc-opt-'+i+'" data-index="'+i+'" '+(a.disabled?"disabled":"")+'>'+esc("@"+a.name)+(a.disabled?" · Read only":"")+'</button>').join("");
+      menu.hidden=false;area.setAttribute("aria-expanded","true");
+      if(index>=0)area.setAttribute("aria-activedescendant","tc-opt-"+index);
+    }
+    function match(){
+      const m=area.value.slice(0,area.selectionStart).match(/(?:^|\s)@([^@\n]*)$/);
+      if(!m||area.selectionStart!==area.selectionEnd)return close();
+      start=area.selectionStart-m[1].length-1;
+      choices=people.filter(a=>a.name.toLowerCase().startsWith(m[1].toLowerCase()));
+      if(!choices.length)return close();
+      index=choices.findIndex(a=>!a.disabled);draw();
+    }
+    menu.onpointerdown=e=>e.preventDefault();
+    menu.onclick=e=>pick(Number(e.target.dataset.index));
+    area.onblur=close;area.onclick=match;
+    area.oninput=()=>{match();snapshot();};
+    return e=>{
+      if(menu.hidden||e.isComposing)return false;
+      if(["ArrowDown","ArrowUp"].includes(e.key)){
+        do{index=(index+(e.key==="ArrowUp"?-1:1)+choices.length)%choices.length;}while(choices[index].disabled&&choices.some(a=>!a.disabled));
+        draw();menu.children[index]?.scrollIntoView({block:"nearest"});
+      }else if(e.key==="Escape")close();
+      else if(["Tab","Enter"].includes(e.key)&&index>=0)pick(index);
+      else return false;
+      e.preventDefault();return true;
+    };
+  }
+  function alerts(){
+    return (data().alerts||[]).map(x=>{
+      const [kind,pid,id]=x.room.split(".");
+      const label=kind==="channel"?P[pid]?.name:kind==="group"?data().groups[id]?.name:"Direct";
+      return action("jump",esc(agentName(x.author)+" · "+label+" · "+stamp(x.at)),x.id);
+    }).join("");
+  }
   function chat(r, p, left, name, sub, right = "", extra = "") {
     if (room !== r) {
       room = r;
-      thread = "";
+      thread = threads.get(r)||"";
+      focus=null;
       history = [];
       revision = "";
       loaded = false;
       more = false;
-      scroll = null;
+
     }
+    if(jump?.room===r){thread=jump.parent;filters.delete(r);revision="";}
     const [kind, , key] = r.split("."),
       publicRoom = kind === "channel" || kind==="group",
       group=kind==="group"?data().groups[key]:null,
@@ -474,20 +615,8 @@ window.talk = (() => {
       p?.status === "archived" ||
       (group && p && roster.some(id=>!p.team.includes(id))) ||
       (!publicRoom && (!canChat(agent) || (p && !p.team.includes(key))));
-    const targets = publicRoom
-      ? '<select aria-label="Request a reply" name="target"><option value="">No reply requested</option>' +
-        roster
-          .map((id) => A[id])
-          .filter(canChat)
-          .map(
-            (a) =>
-              '<option value="' + a.id + '">Ask ' + esc(a.name) + "</option>",
-          )
-          .join("") +
-        "</select>"
-      : "";
     const hint = publicRoom
-      ? "Use @name or select one participant for a reply. Inventory agents cannot chat."
+      ? "Type @ to mention a participant."
       : !ready(agent)
         ? "The agent is unavailable. Your message will wait up to an hour for a reply."
         : "Replies use your model account. Your assignment allowance stays the same.";
@@ -499,9 +628,9 @@ window.talk = (() => {
             ? "Project membership changed. Start a new group."
             : "A current member with an enabled CLI is required.") +
         "</div>"
-      : `<form id="tc-form"><textarea aria-label="Message" rows="2" maxlength="3000" required placeholder="${thread ? "Reply in thread" : publicRoom ? (group?"Message group":"Message project") : "Write to " + esc(agent.name)}"></textarea><div class="row"><div class="actions"><select name="intent" aria-label="Intent"><option>Discuss</option><option>Suggest</option></select>${targets}</div><button class="primary" type="submit">Send</button></div><small>${hint}</small></form>`;
+      : `<div id="tc-reply"></div><form id="tc-form"><div id="tc-suggest" role="listbox" aria-label="Participants" hidden></div><textarea aria-controls="tc-suggest" aria-autocomplete="list" aria-expanded="false" aria-label="Message" rows="2" maxlength="3000" required placeholder="${thread ? "Reply in thread" : publicRoom ? (group?"Message group":"Message project") : "Write to " + esc(agent.name)}"></textarea><div class="row"><div class="actions"><select name="intent" aria-label="Intent"><option>Discuss</option><option>Suggest</option></select></div><button class="primary" type="submit">Send</button></div><small>${hint}</small></form>`;
     const toolbar=publicRoom?filterButton()+(p?action("catchup","Catch up"):"")+(group?action("participants","Members"):""):"";
-    return `<div class="tc-shell" data-kind="${kind}">${left}<div class="tc-chat"><div class="tc-head"><div class="grow"><h2>${esc(name)}</h2><small>${esc(sub)}</small></div>${extra}${toolbar}${p && p.status === "active" ? action("direct", "Direct work") : ""}</div><div id="tc-thread"></div><div id="tc-log" aria-label="Messages" role="log"></div>${form}</div>${right}</div>`;
+    return `<div class="tc-shell" data-kind="${kind}">${left}<div class="tc-chat"><div class="tc-head"><div class="grow"><h2>${esc(name)}</h2><small>${esc(sub)}</small></div>${extra}${toolbar}</div><div id="tc-thread"></div><div class="tc-new"><button id="tc-latest" type="button" data-talk="latest" hidden>New messages ↓</button></div><div id="tc-log" aria-label="Messages" role="log"></div>${form}</div>${right}</div>`;
   }
   function drawLog() {
     const log = $("#tc-log");
@@ -530,6 +659,7 @@ window.talk = (() => {
             !prev || date !== day(prev.at)
               ? '<div class="tc-day">' + date + "</div>"
               : "";
+          const adjacent=prev?.id===m.reply_to;
           prev = m;
           const captain = m.author === "captain" && !m.system;
           const replies = history.filter((x) => x.parent === m.id);
@@ -544,7 +674,8 @@ window.talk = (() => {
               esc(state.owner.slice(0, 1).toUpperCase()) +
               "</span>"
             : avatar(A[m.author]);
-          const controls =
+          const ref=m.reply_to&&history.find(x=>x.id===m.reply_to);
+          const controls = ($("#tc-form")?action("reply","Reply",m.id):"")+
             (thread
               ? ""
               : action(
@@ -554,25 +685,14 @@ window.talk = (() => {
                         " " +
                         (replies.length === 1 ? "reply" : "replies") +
                         count(replies.filter((x) => !x.seen).length)
-                    : "Reply",
+                    : "Start thread",
                   m.parent || m.id,
                 )) +
-            ((
-              projectId
-                ? P[projectId]?.status === "active"
-                : room.startsWith("dm.") &&
-                  vals(P).some(
-                    (p) =>
-                      p.status === "active" &&
-                      p.team.includes(room.split(".")[2]),
-                  )
-            )
-              ? action("convert", "Assign", m.id)
-              : "") +
+            (vals(P).some(p=>p.status==="active") ? action("convert","Create assignment",m.id) : "") +
             (projectId && !room.startsWith("group.") ? action("draft", "Propose", m.id) : "");
           return (
             head +
-            `<article class="tc-msg ${m.system?"tc-update":""} ${captain ? "from-owner" : "from-agent"} ${grouped ? "grouped" : ""}" data-msg="${m.id}">${grouped ? "<time>" + stamp(m.at) + "</time>" : who}<div class="grow">${m.system ? '<div class="tc-author"><b>Project update</b><time>'+stamp(m.at)+'</time></div>' : grouped ? "" : '<div class="tc-author"><b>' + esc(agentName(m.author)) + "</b><small>" + esc(captain ? "Captain" : A[m.author].role) + "</small><time>" + stamp(m.at) + "</time>" + (m.intent === "Suggest" ? pill("Suggestion") : "") + "</div>"}<p>${mark(m.text)}</p>${window.leaderDesk?.inline(m.review) || ""}${status ? '<div class="tc-status">' + esc(status) + (m.status === "failed" ? action("retry", "Retry", m.id) + action("cancel", "Dismiss", m.id) : m.status === "cancelled" ? "" : action("cancel", "Cancel reply", m.id)) + "</div>" : ""}<div class="tc-tools ${replies.length ? "shown" : ""}">${controls}</div></div></article>`
+            `<article class="tc-msg ${m.system?"tc-update":""} ${captain ? "from-owner" : "from-agent"} ${grouped ? "grouped" : ""}" data-msg="${m.id}">${grouped ? "<time>" + stamp(m.at) + "</time>" : who}<div class="grow">${m.system ? '<div class="tc-author"><b>Project update</b><time>'+stamp(m.at)+'</time></div>' : grouped ? "" : '<div class="tc-author"><b>' + esc(agentName(m.author)) + "</b><small>" + esc(captain ? "Captain" : A[m.author].role) + "</small><time>" + stamp(m.at) + "</time>" + (m.intent === "Suggest" ? pill("Suggestion") : "") + "</div>"}${ref&&(captain||!adjacent)?'<div class="tc-quote">↩ '+esc(agentName(ref.author)+" · "+ref.text.slice(0,65))+"</div>":""}<p>${mark(m.text)}</p>${window.leaderDesk?.inline(m.review) || ""}${status ? '<div class="tc-status">' + esc(status) + (m.status === "failed" ? action("retry", "Retry", m.id) + action("cancel", "Dismiss", m.id) : m.status === "cancelled" ? "" : action("cancel", "Cancel reply", m.id)) + "</div>" : ""}<div class="tc-tools ${replies.length ? "shown" : ""}">${controls}</div></div></article>`
           );
         })
         .join("") || empty(loaded ? (selected.length?"No matching messages in this view.":"No messages yet.") : "Loading messages…"));
@@ -582,9 +702,7 @@ window.talk = (() => {
         "<small>Load earlier messages to see the original post.</small>",
       );
     window.chatView.decorate(loaded);
-    if (scroll === null || scroll === undefined)
-      log.scrollTop = log.scrollHeight;
-    else log.scrollTop = scroll;
+    log.removeAttribute("aria-busy");replyBar();position(log);
     watch?.disconnect();
     const unread = inside.filter((x) => !x.seen);
     if (unread.length) {
@@ -613,29 +731,16 @@ window.talk = (() => {
     }
   }
   function remember() {
-    const form = $("#tc-form");
-    focus = null;
-    if (form) {
-      const area = form.querySelector("textarea");
-      drafts.set(key(), {
-        text: area.value,
-        intent: form.elements.intent.value,
-        target: form.elements.target?.value,
-      });
-      if (area === document.activeElement)
-        focus = [area.selectionStart, area.selectionEnd];
-    }
-    const log = $("#tc-log");
-    scroll =
-      log && log.scrollHeight - log.clientHeight - log.scrollTop > 38
-        ? log.scrollTop
-        : null;
+    snapshot();
+    const area=$("#tc-form textarea");
+    focus=area&&area===document.activeElement?[area.selectionStart,area.selectionEnd]:null;
     watch?.disconnect();
     generation++;
   }
   async function update() {
     const token = ++generation;
     if (!$("#tc-log")) {
+      paused=false;
       window.chatView.setup();
       room = "";
       thread = "";
@@ -649,16 +754,17 @@ window.talk = (() => {
       if (draft) {
         area.value = draft.text;
         form.elements.intent.value = draft.intent;
-        if (draft.target && form.elements.target)
-          form.elements.target.value = draft.target;
       }
+      reply=draft?.reply||"";
+      const choosing=suggest(area);
       if (focus) {
         area.focus({ preventScroll: true });
         area.setSelectionRange(...focus);
       }
       form.onsubmit = send;
-      form.querySelector("button").disabled = busy.has(key());
+      form.querySelector("button[type=submit]").disabled = busy.has(key());
       area.onkeydown = (e) => {
+        if(choosing(e))return;
         if (!window.chatView.isChat() && e.key === "Enter" && !e.shiftKey && !e.isComposing) {
           e.preventDefault();
           form.requestSubmit();
@@ -670,19 +776,32 @@ window.talk = (() => {
         (location.hash =
           "messages/" + room.split(".")[2] + "/" + e.target.value);
     window.chatView.setup(thread);
-    drawLog();
+    if(!loaded||revision===JSON.stringify(info(room)))drawLog();
+    else $("#tc-log").setAttribute("aria-busy","true");
     return syncLog(token);
   }
   async function syncLog(token) {
     const signature = JSON.stringify(info(room));
     if (loaded && revision === signature) return;
-    const page = await request("GET", apiPath(room, "messages"));
+    let page;
+    try{page=await request("GET", apiPath(room, "messages"));}
+    catch(e){
+      if(token===generation&&loaded)drawLog();
+      throw e;
+    }
     if (token !== generation) return;
     const cut = history.findIndex((m) => m.id === page.messages[0]?.id);
     if (cut > 0) history = history.slice(0, cut).concat(page.messages);
     else {
       history = page.messages;
       more = page.more;
+    }
+    const wanted=[jump?.room===room?jump.id:positions.get(key())?.id,thread,reply].filter(Boolean);
+    while(more&&history.length&&wanted.some(id=>!history.some(m=>m.id===id))){
+      const older=await request("GET",apiPath(room,"before/"+history[0].id));
+      if(token!==generation)return;
+      if(!older.messages.length)break;
+      history=older.messages.concat(history);more=older.more;
     }
     loaded = true;
     revision = signature;
@@ -691,18 +810,24 @@ window.talk = (() => {
   // A heartbeat must not replace the textarea while the phone keyboard is open.
   function refreshFocused() {
     const log = $("#tc-log");
-    if (!log || !room || !loaded || !window.chatView.isChat() ||
+    if (!log || !room || !loaded ||
         document.activeElement !== $("#tc-form textarea")) return false;
-    scroll = log.scrollHeight - log.clientHeight - log.scrollTop > 38 ? log.scrollTop : null;
+    capture();
     window.chatView.dock();
     syncLog(++generation).catch((e) => toast(e.message));
     return true;
   }
+  let lastAlert;
   function after() {
+    const newest=data().alerts?.[0];
+    if(lastAlert!==undefined&&newest&&newest.at>lastAlert&&newest.room!==room&&!document.hidden)
+      toast(agentName(newest.author)+" · New reply or mention");
+    lastAlert=Math.max(lastAlert||0,newest?.at||0);
     projectId = Object.hasOwn(P, route) ? route : "";
     if (route === "messages" && room && P[room.split(".")[1]])
       projectId = room.split(".")[1];
     const nav = $('nav a[href="#messages"]');
+    if(data().alerts?.length)nav?.insertAdjacentHTML("afterend",action("alerts","Replies · "+data().alerts.length));
     if (nav) nav.insertAdjacentHTML("beforeend", count(total("dm.")+total("group.")));
     for (const p of vals(P))
       document
@@ -725,23 +850,24 @@ window.talk = (() => {
     const data = {
       ...Object.fromEntries(new FormData(form)),
       text,
-      parent: thread,
+      parent: thread,reply_to:reply,
     };
     busy.add(draftKey);
-    form.querySelector("button").disabled = true;
+    form.querySelector("button[type=submit]").disabled = true;
     try {
       await request("POST", apiPath(r, "messages"), data);
       if (key() === draftKey) {
         const current = $("#tc-form textarea");
         if (current?.value.trim() === text) {
-          const selector=$("#tc-form [name=target]"); if(selector)selector.value="";
+          reply="";replyBar();
           current.value = "";
           current.focus();
           $("#tc-log").scrollTop = $("#tc-log").scrollHeight;
         }
       }
       if (drafts.get(draftKey)?.text.trim() === text) drafts.delete(draftKey);
-      revision = "";
+      positions.delete(draftKey);
+      persist();revision = "";
     } catch (err) {
       toast(err.message);
     } finally {
@@ -761,6 +887,19 @@ window.talk = (() => {
       m = history.find((x) => x.id === id),
       item = p && currentPlan(p).find((x) => x.id === id);
     const path = (s) => docPath(projectId, s);
+    if(op==="latest"){const log=$("#tc-log");log.scrollTop=log.scrollHeight;notify=false;$("#tc-latest").hidden=true;snapshot();return;}
+    if(op==="reply"||op==="cancelReply"){
+      reply=op==="reply"?id:"";replyBar();$("#tc-form textarea")?.focus();snapshot();return;
+    }
+    if(op==="alerts")return show("Replies and mentions",alerts()||"<p>All caught up.</p>","");
+    if(op==="jump"){
+      modal.close();jump=data().alerts.find(x=>x.id===id);
+      if(!jump)return;
+      const [kind,pid,who]=jump.room.split(".");
+      const hash="#"+(kind==="channel"?pid:kind==="group"?"messages/group/"+who:"messages/"+who+"/"+pid);
+      if(location.hash===hash)paint();else location.hash=hash;
+      return;
+    }
     if(op==="group"){
       const projects=vals(P).filter(x=>x.status!=="archived");
       const start=p&&p.status!=="archived"?p.id:"all";
@@ -808,7 +947,7 @@ window.talk = (() => {
     }
     if (op === "thread" || op === "back") {
       remember();
-      thread = op === "thread" ? id : "";
+      thread = op === "thread" ? id : "";threads.set(room,thread);revision="";
       $("#tc-log").scrollTop = $("#tc-log").scrollHeight;
       view.innerHTML = "";
       paint();
@@ -879,35 +1018,29 @@ window.talk = (() => {
         }),
       );
     if (op === "direct" || op === "convert") {
-      const target = room.split(".")[2];
-      const destinations = vals(P).filter(
-        (x) => x.status === "active" && x.team.includes(target),
-      );
-      const options = (p ? p.team : [target])
-        .map((a) => A[a])
-        .filter((a) => a.enabled);
-      if (!options.length) throw Error("Enable a team member first.");
-      return show(
-        "Direct work",
-        (p
-          ? "<small>" + esc(p.name) + "</small>"
-          : select("project", "Project", destinations, destinations[0].id)) +
-          select(
-            "agent",
-            "Assign to",
-            options,
-            options.find((a) => a.id === target)?.id || p.lead,
-          ) +
+      const target=m?.target||m?.author||room.split(".")[2];
+      const destinations=vals(P).filter(x=>x.status==="active"&&x.team.some(i=>A[i].enabled));
+      const first=destinations.find(x=>x.id===p?.id)||destinations.find(x=>x.team.includes(target))||destinations[0];
+      if(!first)throw Error("Choose an active project with an enabled agent first.");
+      const recipient=proj=>{
+        const options=proj.team.map(i=>A[i]).filter(a=>a.enabled);
+        return select("agent","Assign to",options,options.find(a=>a.id===target)?.id||proj.lead);
+      };
+      show("Create assignment",
+          select("project","Project",destinations,first.id)+'<div id="tc-recipient">'+recipient(first)+'</div>'+
           field("text", "Objective", m?.text || item?.text || "", true) +
           "<small>This creates a team assignment. Only the objective above is shared. The rest of the conversation stays private.</small>",
         "Create assignment",
         async (d) => {
-          await request("POST", docPath(p?.id || d.project, "directions"), d);
+          const {project,...task}=d;
+          await request("POST", docPath(project, "directions"), task);
           modal.close();
           await refresh(true);
           toast("Assignment created.");
         },
       );
+      modal.querySelector("[name=project]").onchange=e=>$("#tc-recipient").innerHTML=recipient(P[e.target.value]);
+      return;
     }
     if (op === "upload")
       return show(
@@ -936,7 +1069,9 @@ window.talk = (() => {
     if (b)
       click(b.dataset.talk, b.dataset.value).catch((err) => toast(err.message));
   });
-  return { projectPage, activity, messages, feed, inbox, remember, after, refreshFocused };
+  return { boot, restore, alerts, snapshot,clear(){try{localStorage.removeItem(cache)}catch{}cache=null;},
+    savedFilter:()=>shelf.pages[location.hash]?.filter||"all",
+    projectPage, activity, messages, feed, inbox, remember, after, refreshFocused };
 })();
 
 // Direct messages on small screens use the same conversation, draft and send logic.
@@ -966,7 +1101,7 @@ window.chatView = (() => {
     document.querySelectorAll('[data-mc="theme"]').forEach(b => b.outerHTML = themeButton());
   }
   applyTheme();
-  if (narrow.matches && !location.hash) history.replaceState(null, "", "#messages");
+
   const bar=document.createElement("div");
   bar.id="mc-bar";
   bar.setAttribute("role","navigation");
@@ -981,15 +1116,15 @@ window.chatView = (() => {
     const unread=find('#nav a[href="#messages"] .tc-count')?.outerHTML||"";
     const html=item("messages","Chat","message-square",unread)+item("projects","Projects","folder-kanban")+
       item("approvals","Approvals","list-checks",n?'<span class="tc-count">'+n+'</span>':"")+
-      '<button type="button" data-mc="menu" aria-haspopup="dialog"'+(!["messages","projects","approvals"].includes(active)?' aria-current="page"':'')+'>'+icon("more")+'More</button>';
+      '<button type="button" data-mc="menu" aria-haspopup="dialog"'+(!["messages","projects","approvals"].includes(active)?' aria-current="page"':'')+'>'+icon("more")+'More'+(state.talk.alerts?.length?'<span class="tc-count">'+state.talk.alerts.length+'</span>':"")+'</button>';
     if(bar.innerHTML!==html)bar.innerHTML=html;
   }
   function primaryButton(){
     return workspaceLeaders().length>1?'<button data-mc="leaders">Primary Leader · '+esc(A[state.leadership.primary]?.name)+'</button>':"";
   }
   function more(){
-    const links=["github","work","team","activity","memory","machines","home"].map(key=>find('#nav a[href="#'+key+'"]')?.outerHTML||"").join("");
-    sheet("More",'<div class="mc-links">'+links+'</div>'+primaryButton()+
+    const links=["library","github","work","team","activity","memory","machines","home"].map(key=>find('#nav a[href="#'+key+'"]')?.outerHTML||"").join("");
+    sheet("More",(state.talk.alerts?.length?'<button data-talk="alerts">Replies and mentions · '+state.talk.alerts.length+'</button>':"")+'<div class="mc-links">'+links+'</div>'+primaryButton()+
       '<button data-mc="theme-mode">'+(doc.dataset.theme==="dark"?"Use light mode":"Use dark mode")+'</button><button data-mc="logout">Sign out</button>');
   }
   const panel = document.createElement("dialog");
@@ -1052,8 +1187,7 @@ window.chatView = (() => {
       send.setAttribute("aria-label","Send message");
       area.rows = 1;
       area.enterKeyHint = "enter";
-      if (form.elements.target?.value)area.placeholder="Ask "+A[form.elements.target.value].name;
-      else if (!thread) area.placeholder = shared?(kind==="group"?"Message group":"Message project"):"Message " + title;
+      if (!thread) area.placeholder = shared?(kind==="group"?"Message group":"Message project"):"Message " + title;
       function sizeInput() {
         const log = find("#tc-log");
         const bottom = log.scrollHeight-log.clientHeight-log.scrollTop < 45;
@@ -1096,11 +1230,11 @@ window.chatView = (() => {
   }
   function settings() {
     const scope=find("#tc-scope"), intent=find('#tc-form [name="intent"]');
-    const direct=find('.tc-head [data-talk="direct"]');
+
     sheet("Chat options", '<label>Project<select id="mc-project">' + scope.innerHTML + '</select></label>' +
       '<label>Intent<select id="mc-intent">' + intent.innerHTML + '</select></label>' +
       '<p>' + esc(find("#tc-form small").textContent) + '</p>' +
-      (direct ? '<button data-mc="direct">Direct work</button>' : '') +
+
       '<button type="button" class="primary" data-mc="apply">Done</button>');
     find("#mc-project").value=scope.value;
     find("#mc-intent").value=intent.value;
@@ -1157,17 +1291,18 @@ window.chatView = (() => {
       case "shared":
       case "options":{
         panel.close();
+        if(b.dataset.mc==="options"){
+          const hasProject=!!P[route]||!!P[find("#tc-scope")?.value]||!!P[state.talk.groups?.[location.hash.split("/")[2]]?.project];
+          sheet("Chat options",'<button data-talk="group">Invite to a new group</button>'+
+            (hasProject?'<button data-talk="upload">Add project document</button>':'')+
+            '<button data-mc="shared">Conversation settings</button>');
+          break;
+        }
         if(!doc.classList.contains("mc-shared")){settings();break;}
-        const target=find("#tc-form [name=target]");
         const controls=Array.from(document.querySelectorAll(".tc-head > [data-talk],.tc-side [data-talk=group]"));
-        sheet("Conversation options",(target?'<label>Ask for a reply<select id="mc-target">'+target.innerHTML+'</select></label><small>Or mention one participant using @name.</small>':"")+
+        sheet("Conversation options",
           controls.map(x=>x.outerHTML).join("")+(route!=="messages"?'<div class="mc-links">'+find(".tc-side").innerHTML.replace(/<button.*?<\/button>/g,"")+'</div>':"")+
           '<button data-mc="close">Done</button>');
-        if(target){find("#mc-target").value=target.value;find("#mc-target").onchange=e=>{
-          const target=find("#tc-form [name=target]");if(!target)return;
-          target.value=e.target.value;
-          find("#tc-form textarea").placeholder=target.value?"Ask "+A[target.value].name:"Message conversation";
-        };}
         break;
       }
       case "apply": {
@@ -1191,7 +1326,7 @@ window.chatView = (() => {
         }
         break;
       }
-      case "direct": panel.close();find('.tc-head [data-talk="direct"]')?.click();break;
+
       case "choose": {
         panel.close();
         const row=find('[data-msg="'+CSS.escape(actionMessage)+'"]');

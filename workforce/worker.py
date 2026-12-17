@@ -540,6 +540,27 @@ class LocalAgents:
 def serve(client, cfg, stop=None):
     stop = stop or threading.Event()
     client.stop = stop
+    updater = cfg.get("_updater")
+    client.fabric_guide = bool(cfg.get("certificate") and updater and not updater.probe)
+    if cfg.get("workspace_root") and (
+        client.fabric_guide or getattr(client, "fabric", False)
+        or getattr(getattr(client, "store", None), "library", None)
+    ):
+        library_stop = threading.Event()
+        folder = Path(cfg["workspace_root"]).parent / "library"
+        thread = threading.Thread(
+            target=relay.watch, args=(client, folder, library_stop),
+            daemon=True, name="Maestro Fabric"
+        )
+        thread.start()
+        try:
+            return serve_runtime(client, cfg, stop)
+        finally:
+            library_stop.set()
+    return serve_runtime(client,cfg,stop)
+
+
+def serve_runtime(client,cfg,stop):
     if cfg.get("managed") or cfg.get("certificate"):
         return controlled(client, cfg, stop)
     running = set()

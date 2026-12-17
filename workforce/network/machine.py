@@ -14,6 +14,7 @@ from .identity import private_write
 
 
 class PeerClient:
+    fabric=True
     def __init__(self, node, key):
         self.node, self.key = node, key
         self.loop = asyncio.get_running_loop()

@@ -138,11 +138,11 @@ def team_post(s, job, actor, tag, text):
     question(s, p, actor, text, post)
 
 
-def question(s, p, actor, text, post):
+def question(s, p, actor, text, post, members=None):
     # Only Captain-initiated discussions or explicit work updates start a handoff.
-    targets = mentions(s, p, text)
+    targets = mentions(s, dict(team=members) if members is not None else p, text)
     if (
-        p["status"] != "active"
+        (p and p["status"] != "active")
         or "?" not in text
         or len(targets) != 1
         or targets[0] == actor
@@ -183,6 +183,22 @@ def summary(s):
             failed=sum(m.get("status") == "failed" for m in rows),
         )
     return dict(
+        alerts=sorted(
+            [
+                dict(
+                    room=r,
+                    id=m["id"],
+                    author=m["author"],
+                    parent=m["parent"],
+                    at=m["at"],
+                )
+                for r, rows in data["rooms"].items()
+                for m in rows
+                if not m["seen"] and m["mention"]
+            ],
+            key=lambda x: x["at"],
+            reverse=True,
+        )[:30],
         rooms=rooms,
         groups=data.get("groups", {}),
         plans=data["plans"],
@@ -313,6 +329,14 @@ def owner(s, op, d):
                 m["queued"] = time.time()
             return {}
         text = field(d, "text", 3000)
+        ref = d.get("reply_to") or d.get("parent")
+        quoted = next((x for x in rows if x["id"] == ref), None) if ref else None
+        if ref:
+            check(
+                quoted
+                and (quoted["parent"] == d.get("parent", "") or ref == d.get("parent")),
+                "Reply in the original conversation",
+            )
         target = d.get("target", "") if shared else key
         if shared:
             names = mentions(s, dict(team=members), text)
@@ -320,6 +344,35 @@ def owner(s, op, d):
             check(target or len(names) <= 1, "Choose one participant to answer")
             if not target and names:
                 target = names[0]
+            if not target and not re.search(r"(?<!\w)@\w", text):
+                eligible = [
+                    i
+                    for i in members
+                    if s["agents"][i]["enabled"]
+                    and s["agents"][i]["runtime"] in model.engines.TOOLS
+                ]
+                addressed = [
+                    i
+                    for i in members
+                    if re.match(
+                        re.escape(s["agents"][i]["name"]) + r"(?=[,:!?.\s]|$)",
+                        text,
+                        re.I,
+                    )
+                ]
+                if len(addressed) == 1:
+                    target = addressed[0]
+                elif (
+                    quoted and quoted["author"] in eligible and not quoted.get("system")
+                ):
+                    target = quoted["author"]
+                elif "?" in text or re.match(
+                    r"(?i)^(who|what|where|why|when|how|can you|could you|please)\b",
+                    text,
+                ):
+                    lead = p["lead"] if p else leadership.primary(s)
+                    if lead in eligible:
+                        target = lead
         if target:
             a = require_entry(s["agents"], target)
             check(not p or target in p["team"], "Choose a member of this project")
@@ -340,6 +393,8 @@ def owner(s, op, d):
         m = append(
             s, room, "captain", text, d.get("parent", ""), d.get("intent", "Discuss")
         )
+        if ref:
+            m["reply_to"] = ref
         if target:
             m.update(target=target, status="waiting", queued=time.time())
         return visible(m)
@@ -500,6 +555,8 @@ def public_context(s, p, query=""):
 # Standing duties apply across conversations. Project authority depends on the
 # actual lead of the selected project, which can change independently of role.
 RESPONSIBILITIES = {
+    "Librarian": "Catalog authorized references, check sources, find duplicate lessons and flag conflicts. Never change identity or permissions or disclose private records.",
+    "Director of Engineering Excellence": "Evaluate real engineering, UX, visual design and test evidence. Recommend improvements with source references and verify outcomes. Never impose policy.",
     "Leader": (
         "Plan the work and advise the Captain. On projects you lead, define team "
         "responsibilities and communication rules, coordinate the team, delegate "
@@ -535,6 +592,15 @@ def claim(s, actor, out):
     )
     rows = book(s)["rooms"][room]
     recalled = {} if m.get("catchup") else memory.recall(s, rows, m)
+    if m.get("reply_to"):
+        ref = next((x for x in rows if x["id"] == m["reply_to"]), None)
+        if ref:
+            recalled["reply_to"] = dict(
+                author="Captain"
+                if ref["author"] == "captain"
+                else s["agents"][ref["author"]]["name"],
+                text=memory.clip(ref["text"], 1000),
+            )
     agent = s["agents"][actor]
     project = public_context(s, p, m["text"]) if p else {}
     if p:
@@ -547,6 +613,13 @@ def claim(s, actor, out):
         ]
         project["you_lead"] = p["lead"] == actor
     if kind == "group":
+        group_ids = book(s)["groups"][key]["members"]
+        project["can_reply"] = [
+            s["agents"][i]["name"]
+            for i in group_ids
+            if s["agents"][i]["enabled"]
+            and s["agents"][i]["runtime"] in model.engines.TOOLS
+        ]
         recalled["participants"] = [
             s["agents"][i]["name"] for i in book(s)["groups"][key]["members"]
         ]
@@ -612,7 +685,7 @@ def claim(s, actor, out):
             if m["author"] == "captain"
             else s["agents"][m["author"]]["name"],
             message=m["text"],
-            may_consult=kind == "channel"
+            may_consult=kind in ("channel", "group")
             and m["author"] == "captain"
             and not m.get("system"),
             catchup=m.get("catchup", False),
@@ -666,10 +739,20 @@ def answer(s, actor, d):
         room,
         actor,
         text,
-        m["parent"] or (m["id"] if kind in ("channel", "group") else ""),
+        m["parent"],
     )
-    if kind == "channel" and m["author"] == "captain" and not m.get("system"):
-        question(s, p, actor, text, msg)
+    msg["reply_to"] = m["id"]
+    if m["author"] == "captain" and not m.get("system"):
+        msg["mention"] = True
+        if kind in ("channel", "group"):
+            question(
+                s,
+                p,
+                actor,
+                text,
+                msg,
+                book(s)["groups"][key]["members"] if kind == "group" else p["team"],
+            )
     if rid:
         msg["review"] = rid
     return {}
@@ -736,6 +819,10 @@ def progress(s):
 
 class Workspace(model.Store):
     def transition(self, s, actor, op, d):
+        if op == "fabric":
+            if not actor or not getattr(self, "library", None):
+                raise PermissionError
+            return self.library.call(s, actor, d["action"], d["payload"])
         consolidate(s)
         progress(s)
         result = self.handle(s, actor, op, d)
@@ -824,10 +911,26 @@ class Workspace(model.Store):
             out["leadership"] = leadership.dashboard(s)
         if actor and op == "sync":
             claim(s, actor, out)
+            if "conversation" in out and getattr(self, "library", None):
+                ctx = out["conversation"]["context"]
+                if not ctx.get("catchup"):
+                    pid = ctx["project"].get("id", "")
+                    refs = self.library.references(
+                        s, actor, pid, ctx["message"], ctx["room"] == "dm" and not pid
+                    )
+                    if refs:
+                        ctx["library"] = refs
         if actor and op == "poll" and out:
             p = out["project"]
             out["briefing"] = public_context(s, p, out["job"]["task"])
             out["context_policy"] = memory.POLICY
+            if (
+                getattr(self, "library", None)
+                and out["identity"]["runtime"] != "Host inventory"
+            ):
+                out["library"] = self.library.references(
+                    s, actor, p["id"], out["job"]["task"], False
+                )
             out["assignment_scope"] = dict(
                 project=p["id"], job=out["job"]["id"], agent=actor
             )

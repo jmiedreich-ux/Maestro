@@ -12,6 +12,7 @@ class Group(BaseModel):
 class Post(BaseModel):
     text: str
     parent: str = ""
+    reply_to: str = ""
     target: str = ""
     intent: Literal["Discuss", "Suggest"] = "Discuss"
 

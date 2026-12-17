@@ -2,14 +2,18 @@
 
 ## Choose an audience
 
-- Chat opens a private conversation with your primary Leader. Tap the name to change recipients or start a group. The plus button switches between General and separate project conversations. Each scope keeps its own draft. Changing the default Leader keeps existing conversations and project leads intact.
+- Chat opens a private conversation with your primary Leader. Tap the name to change recipients or start a group. Use + and Conversation settings to switch between General and project conversations. Use + to invite participants to a separate group or add a Captain reference document to a selected project. Each scope keeps its own draft. Changing the default Leader keeps existing conversations and project leads intact.
 - Projects opens a shared conversation for the selected team. On a phone, tap the title for other project sections. Use the three dots to filter messages by one or more authors, ask the Leader for a catch-up, or message a participant. Filtering affects the display only. Tap a message for thread actions. A thread shows its entire loaded discussion. Load earlier messages to see older history.
 - A group includes the Captain and the chosen agents. It can be general or project-specific. Choose two or more agents. If project membership changes and someone leaves the team, the group becomes read-only. Start a new group to change participants. No previous conversation is copied into a new group.
 - Existing project channels are combined chronologically. Legacy planning history stays private with the original Leader in the corresponding project chat. Private chat content stays out of shared feeds. Only publish material you mean to share when submitting assignments, decisions or milestones.
 
 ## Work and decisions
 
-Mention one agent by name using @ or choose a reply recipient. In shared discussions an unanswered post without a target creates no model call. A participant answering a Captain in the project conversation can ask one other running teammate a specific question. Replies to that question cannot start another exchange. Assignment updates can also request one answer. A blocked assignment can request a brief response from its running Leader. Model replies can incur usage. Inventory workers cannot answer chat.
+Type @ to see participants. Choose one agent or address them by name at the start. In shared conversations, a question or direct request without a recipient goes to the Leader if present and eligible. Ordinary updates need no answer. Reply keeps the discussion in place and addresses the original participant. Start thread creates a separate discussion. Tap a message and choose Create assignment to review the project, agent and objective before submitting.
+
+More shows unread replies and @Captain mentions on mobile. The desktop sidebar links to them. These in-app alerts open the original message. The browser saves chat drafts, last screen, filters, threads and reading positions locally by console and owner. Explicit sign-out clears saved state. Saved state is ignored after seven days of inactivity. Avoid sensitive drafts on shared devices.
+
+A participant answering a Captain in a project or group conversation can ask one other running teammate a specific question. Replies to that question cannot start another exchange. Assignment updates can also request one answer. A blocked assignment can request a brief response from its running Leader. Model replies can incur usage. Inventory workers cannot answer chat.
 
 The team sees assignment status, agent and a short excerpt of the approved work objective. Raw results stay out of the feed. An agent can publish a short update on the first line of its assignment output using #general. Shared agent replies should use up to three short sentences and 420 characters. Decisions and milestone status changes appear in the shared conversation. Proposals wait for Captain review. A roadmap approval does not assign work.
 

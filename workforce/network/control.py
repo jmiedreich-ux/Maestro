@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 
 from worker import LocalAgents
 
-from . import talk_api, leadership
+from . import talk_api, leadership, library
 from .conversations import Workspace
 from .identity import Registry
 
@@ -31,7 +31,13 @@ class Invitation(BaseModel):
 
 class Agent(BaseModel):
     name: str
-    role: Literal["Leader", "Developer", "System administrator"]
+    role: Literal[
+        "Leader",
+        "Developer",
+        "System administrator",
+        "Librarian",
+        "Director of Engineering Excellence",
+    ]
     runtime: str
     skills: str = ""
     memory: str = ""
@@ -101,13 +107,17 @@ class Hub:
         self.registry = Registry(home)
         self.broker = broker
         self.store = Workspace(self.home / "office.db")
+        self.library = library.Library(self.home)
+        self.store.library = self.library
         self.agents = LocalAgents(self.store)
         self.online = {}
         self.app = create_api(self)
         self.changed = lambda: None
         self.store.notify = lambda: self.changed()
+        self.library.start(self.store.notify)
 
     def close(self):
+        self.library.close()
         self.agents.close()
 
     async def handle(self, pid, request):
@@ -138,7 +148,17 @@ class Hub:
                 json=request.get("data", {}),
                 headers={"X-Peer": pid, "Authorization": "Bearer " + session},
             )
-        if method != "GET":
+        if method != "GET" and not (
+            path.startswith("/api/v1/library/")
+            and path.rsplit("/", 1)[-1]
+            in {
+                "catalog",
+                "manifest",
+                "get",
+                "put",
+                "detail",
+            }
+        ):
             self.registry.record(pid, method + " " + path, str(response.status_code))
             if response.is_success:
                 self.changed()
@@ -175,6 +195,7 @@ class Hub:
             return dict(**result, machine=identity["name"])
         if op not in {
             "identity",
+            "fabric",
             "sync",
             "checked",
             "answer",
@@ -413,5 +434,6 @@ def create_api(hub):
 
     leadership.mount(api, hub.store, auth)
     talk_api.mount(api, hub.store)
+    library.mount(api, hub)
     app.include_router(api)
     return app

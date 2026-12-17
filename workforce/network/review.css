@@ -135,3 +135,24 @@ html.mc-active[data-theme] .tc-head .mc-title {max-width:calc(100% - 160px)}
   #view>.heading:has([data-action=project])+.filter button{flex:1;padding-inline:1px;border:none;background:transparent;min-height:42px;font-size:13px;color:var(--muted);box-shadow:none}
   #view>.heading:has([data-action=project])+.filter button.selected{color:var(--ink);background:var(--mc-page);border-radius:10px}
 }
+
+#lib-page{overflow-wrap:anywhere;max-width:960px;margin:auto}
+#lib-page .heading h1{font-size:clamp(20px,4vw,28px)}
+#lib-page .panel{margin:14px 0}
+#lib-page .lib-find{display:flex;gap:10px;flex-wrap:wrap}
+#lib-page .lib-find>*{flex:1 1 235px;min-width:0}
+#lib-page .lib-note{padding:16px 18px;border-top:1px solid var(--border)}
+#lib-page .lib-note p{white-space:pre-wrap;line-height:1.6;margin-top:10px}
+#lib-page small{display:block;margin-top:5px}
+#lib-page .line[hidden],#lib-page .panel:has(.line:not([hidden])) #lib-empty{display:none}
+#lib-page .actions{flex-wrap:wrap;gap:8px;justify-content:start}
+#lib-page .lib-foot{font-size:13px;color:var(--muted)}
+#lib-page summary{cursor:pointer}
+@media(max-width:800px){
+  #lib-page .heading{align-items:center;flex-wrap:nowrap}
+  #lib-page .heading .actions{width:auto;flex:none}
+  #lib-page .heading button{background:transparent;border:0;color:var(--purple);box-shadow:none}
+  #lib-page button{min-height:44px}
+  #lib-page .lib-find>*{font-size:16px}
+  #lib-page .lib-note{padding:14px}
+}

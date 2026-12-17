@@ -15,11 +15,20 @@ REF = "refs/heads/" + BRANCH
 URL = "https://github.com/" + REPO + ".git"
 BASE = "fa1c678a7813360f86ddcb805a6f2b0bad30ad9d"
 LOCK = threading.RLock()
-FILES = ("ui/app.js", "ui/style.css") + tuple(
+FILES = (
+    "ui/app.js",
+    "ui/style.css",
+    "model.py",
+    "worker.py",
+    "relay.py",
+    "releases.py",
+    "release.json",
+    "windows/README.md",
+) + tuple(
     "network/" + f
     for f in """
-COMMUNICATIONS.md console.py context.py control.py conversations.py dialogue.py github.js github_link.py
-leadership.py login.css login.html login.js native/peer.cpp review.css review.js
+COMMUNICATIONS.md LIBRARY.md library.py library.js stewards.py fabric_files.py machine.py console.py context.py control.py conversations.py dialogue.py github.js github_link.py
+network.js leadership.py login.css login.html login.js native/peer.cpp review.css review.js
 sign-out.html sign-out.js talk_api.py talk.css talk.js sprints.py SPRINTS.md
 """.split()
 )

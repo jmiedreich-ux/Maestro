@@ -8,7 +8,10 @@ signOut.onclick = async () => {
     const r = await fetch("/api/v1/sessions/current", {
       method: "DELETE", headers: {"X-Maestro": "1"}
     });
-    if (r.ok || r.status === 401) return location.replace("/");
+    if (r.ok || r.status === 401) {
+      try{for(const k of Object.keys(localStorage))if(k.startsWith("maestro.resume."))localStorage.removeItem(k);}catch{}
+      return location.replace("/");
+    }
   } catch {}
   document.getElementById("error").textContent = ("Sign out failed. Check your connection and retry.");
 };

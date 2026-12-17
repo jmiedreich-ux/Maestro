@@ -6,7 +6,7 @@ window.maestroNetwork = (() => {
       body: method === "GET" ? undefined : JSON.stringify(data),
     });
     if (r.status === 401) {
-      location.replace("/");
+      window.talk?.snapshot(); location.reload();
       throw Error("Session ended");
     }
     const body = await r.json();
@@ -138,7 +138,7 @@ window.maestroNetwork = (() => {
   function action(op, id) {
     if (op === "signOut")
       request("DELETE", "sessions/current")
-        .then(() => location.replace("/"))
+        .then(() => {window.talk?.clear();location.replace("/");})
         .catch((e) => toast(e.message));
     else if (op === "inviteMachine")
       show(
@@ -195,12 +195,16 @@ window.maestroNetwork = (() => {
           ?.scrollIntoView({ block: "nearest", inline: "nearest" }),
       ),
     );
-    const live = new WebSocket(
+    let live,retry,delay=1000,sync;
+    function connect(){
+    clearTimeout(retry);
+    if(live&&live.readyState<2)return;
+    live = new WebSocket(
       (location.protocol === "https:" ? "wss://" : "ws://") +
         location.host +
         "/api/v1/live",
     );
-    let sync;
+    live.onopen=()=>{delay=1000;};
     live.onmessage = () => {
       clearTimeout(sync);
       sync = setTimeout(() => {
@@ -208,9 +212,19 @@ window.maestroNetwork = (() => {
       }, 250);
     };
     live.onclose = () => {
-      document.body.textContent = "Reconnecting to Maestro…";
-      setTimeout(() => location.replace("/"), 1500);
+      retry=setTimeout(connect,delay);
+      delay=Math.min(delay*2,30000);
     };
+    }
+    function resume(){
+      if(document.hidden)return;
+      connect();
+      if(!modal.open)refresh(true);
+    }
+    connect();
+    window.addEventListener("online",resume);
+    document.addEventListener("visibilitychange",resume);
+    window.addEventListener("pageshow",e=>{if(e.persisted)resume();});
     modal.addEventListener("close", () => {
       if ($("#inviteCode")) modal.replaceChildren();
     });

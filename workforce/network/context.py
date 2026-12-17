@@ -154,6 +154,8 @@ def fit(ctx):
         while len(values) > minimum and size() > cap:
             values.pop(0 if k == "history" else -1)
     if size() > cap:
+        ctx.pop("library", None)
+    if size() > cap:
         api.pop("github", None)
     if size() > cap:
         ctx.pop("maestro", None)

@@ -36,6 +36,7 @@ let state,
   timer,
   epoch = 0;
 if (window.maestroNetwork) pages.machines = ["Machines", "plug"];
+if(window.libraryDesk)pages.library=["Library","layers"];
 if (window.githubDesk) pages.github = ["GitHub","folder"];
 if (window.leaderDesk) pages.approvals = ["Approvals", "list-checks"];
 if (!window.maestroNetwork && /^#[A-Za-z0-9_-]{43}$/.test(location.hash)) {
@@ -393,13 +394,14 @@ function person(a) {
   );
 }
 function paint() {
+  window.talk?.boot();
   window.talk?.remember();
   window.maestroNetwork?.account();
   const here =
     (window.talk
       ? location.hash.slice(1).split("/")[0]
       : location.hash.slice(1)) || "home";
-  if (here !== route) filter = "all";
+  if (here !== route) filter = window.talk?.savedFilter()||"all";
   route = here;
   const current = Object.hasOwn(P, route)
     ? "projects"
@@ -432,6 +434,7 @@ function paint() {
   const open = [...view.querySelectorAll("details[open]")].map((x) => x.id);
   const screens = {
     machines: () => window.maestroNetwork.machines(),
+    library: () => window.libraryDesk.screen(),
     github: () => window.githubDesk.screen(),
     approvals: () => window.leaderDesk.screen(),
     home,
@@ -497,6 +500,7 @@ function paint() {
       ? person(A[route])
       : screens[current]();
   window.talk?.after();
+  window.talk?.restore();
   open.forEach((id) => {
     if (document.getElementById(id)) document.getElementById(id).open = true;
   });
@@ -850,12 +854,12 @@ function action(op, id) {
     show(
       a ? "Edit agent" : "Add agent",
       (a
-        ? select("role", "Role", ["Developer", "Leader", admin], a.role)
+        ? select("role", "Role", ["Developer", "Leader", admin, "Librarian", "Director of Engineering Excellence"], a.role)
         : field("name", "Agent name") +
           select(
             "role",
             "Role",
-            ["Developer", "Leader", admin],
+            ["Developer", "Leader", admin, "Librarian", "Director of Engineering Excellence"],
             op === "leader" ? "Leader" : "Developer",
           )) +
         select(
@@ -1048,7 +1052,7 @@ async function refresh(force = false) {
 }
 window.onhashchange = () => {
   if (state) paint();
-  window.scrollTo(0, 0);
+  if(!window.talk) window.scrollTo(0, 0);
 };
 refresh();
 setInterval(() => {

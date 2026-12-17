@@ -4,7 +4,7 @@ import hashlib, json, re
 from pathlib import Path
 
 FILES = ("worker.py", "engines.py", "relay.py")
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 ROOT = Path(__file__).resolve().parent
 
 

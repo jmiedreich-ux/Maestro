@@ -181,7 +181,7 @@ def application(node, port, mobile=None):
                 )
                 .replace(
                     '<script src="/app.js">',
-                    '<script src="/network.js"></script><script src="/talk.js"></script><script src="/github.js"></script><script src="/review.js"></script><script src="/app.js">',
+                    '<script src="/network.js"></script><script src="/talk.js"></script><script src="/library.js"></script><script src="/github.js"></script><script src="/review.js"></script><script src="/app.js">',
                 )
             )
             return web.Response(text=index, content_type="text/html")
@@ -191,6 +191,7 @@ def application(node, port, mobile=None):
             "login.css",
             "network.js",
             "talk.js",
+            "library.js",
             "github.js",
             "review.js",
             "review.css",
@@ -201,7 +202,15 @@ def application(node, port, mobile=None):
         }:
             raise web.HTTPNotFound()
         if (
-            name in ("app.js", "network.js", "talk.js", "github.js", "review.js")
+            name
+            in (
+                "app.js",
+                "network.js",
+                "talk.js",
+                "library.js",
+                "github.js",
+                "review.js",
+            )
             and (await call(req, "/api/v1/session"))["status"] != 200
         ):
             raise web.HTTPUnauthorized()
@@ -214,6 +223,7 @@ def application(node, port, mobile=None):
                 "login.css",
                 "talk.js",
                 "talk.css",
+                "library.js",
                 "github.js",
                 "review.js",
                 "review.css",

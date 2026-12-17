@@ -57,7 +57,13 @@ class Status(Strict):
 class NewAgent(Strict):
     op: Literal["create_agent"]
     name: Name
-    role: Literal["Leader", "Developer", "System administrator"]
+    role: Literal[
+        "Leader",
+        "Developer",
+        "System administrator",
+        "Librarian",
+        "Director of Engineering Excellence",
+    ]
     runtime: Engine
     skills: str = Field("", max_length=600)
 

@@ -78,3 +78,7 @@ Run **Remove.cmd** from the installed Program Files directory. Confirm the servi
 To build the ZIP from source run `python windows/build.py` from the workforce directory. The build verifies the [official CPython 3.13.12 embedded x64 archive](https://www.python.org/downloads/release/python-31312/) against its pinned SHA-256. The archive can also be passed with --runtime. The service host uses the native Windows service dispatcher.
 
 The Linux test suite covers HTTPS enrollment, expired and reused codes, offline delivery, duplicate sends, listener restart and project scope. Windows acceptance still requires a real install, service-account access check, reboot without sign-in, inventory assignment, cross-host message and service removal on a Windows x64 test machine.
+
+## Maestro Runtime Client 0.3.0
+
+The Windows service shares the Fabric file protocol with Network clients using relay.py. The existing pinned HTTPS worker endpoint must forward the fabric operation through authenticated agent dispatch. No new listener or CLI access is required. Follow Upgrade.cmd once on a legacy service. Keep the original service identity and pairing. The client downloads the Library guide, verifies the SHA-256 digest and reports successful synchronization to the Workforce Server. Files and explicit submission folders are under data/library. See [Library](../network/LIBRARY.md).

@@ -4,7 +4,7 @@ try {
 } catch {}
 const form = document.querySelector("form");
 sessionStorage.removeItem("key");
-if (location.hash.length === 44) history.replaceState(null, "", "/");
+if (/^#[A-Za-z0-9_-]{43}$/.test(location.hash)) history.replaceState(null, "", "/");
 form.onsubmit = async (event) => {
   event.preventDefault();
   const message = document.querySelector("#error");
