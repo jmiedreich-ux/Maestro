@@ -528,6 +528,7 @@ def execute(s, actor, scope, actions):
             else:
                 j = require_entry(J, d["job"])
                 check(j["project"] == pid, "Job belongs to another project.")
+                conversations.governance.guard_job(s,op,dict(id=j["id"],agent=d.get("agent")))
                 before = dict(
                     job=j["id"],
                     agent=A[j["agent"]]["name"],

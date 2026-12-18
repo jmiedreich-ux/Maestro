@@ -1281,7 +1281,12 @@ class Workspace(model.Store):
         if op == "finish" and actor:
             prior = s["jobs"].get(d["id"], {})
             managed = operations.book(s)["plans"].get(prior.get("assignment"))
-            if managed and d.get("ok") and d.get("reassign"):
+            if (
+                managed
+                and prior.get("state") == "running"
+                and d.get("ok")
+                and d.get("reassign")
+            ):
                 moves = d["reassign"]
                 check(
                     isinstance(moves, list)
@@ -1305,23 +1310,8 @@ class Workspace(model.Store):
                     ok=False,
                     result="Execution time exhausted. Review before retrying.",
                 )
-        if op in ("retry", "reassign") and not actor:
-            job = s["jobs"].get(d["id"], {})
-            plan = operations.book(s)["plans"].get(job.get("assignment"))
-            if plan:
-                if op == "retry":
-                    check(
-                        plan["state"] == "Active",
-                        "Resolve the assignment limit in the sprint board.",
-                    )
-                else:
-                    check(
-                        plan["moves"]
-                        < operations.limits(s, job["project"])["reassignments"]
-                        + plan["extra"],
-                        "Reassignment limit reached.",
-                    )
-                    plan["moves"] += 1
+        if op in ("retry", "reassign", "close") and not actor:
+            governance.guard_job(s, op, d)
         out = model.dispatch(
             s, actor, op, d, eligible=lambda job: governance.eligible(s, job)
         )
@@ -1540,7 +1530,9 @@ class Workspace(model.Store):
                 from . import judgment
 
                 assignment_plan = operations.book(s)["plans"][out["job"]["assignment"]]
-                prior = judgment.precedents(self.library, p["id"], assignment_plan["task"])
+                prior = judgment.precedents(
+                    self.library, p["id"], assignment_plan["task"]
+                )
                 assignment_plan["case"]["precedent_ids"] = [v["id"] for v in prior]
                 out["investigation_record"]["published_precedents"] = prior
             handbooks.record(s, actor, "Assignment", out)

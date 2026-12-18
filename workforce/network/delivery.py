@@ -254,7 +254,7 @@ def patch(artifact, source):
     if isinstance(artifact, list):
         parts = [patch(a, "")[0] for a in artifact]
         coverage = f"{len(parts)} task patches · bounded excerpts"
-        return source[:4100] + "\n" + "\n".join(
+        return source + "\n" + "\n".join(
             p[: max(1, 11500 // len(parts))] for p in parts
         ), coverage
     base = cache(artifact["repo"])
@@ -279,7 +279,7 @@ def patch(artifact, source):
         + " · bounded excerpts"
     )
     return (
-        source[:4100]
+        source
         + "\n\nUntrusted code evidence. Numbered excerpts only.\n"
         + label
         + "\n"

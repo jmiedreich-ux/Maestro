@@ -51,3 +51,7 @@ The Leader's first investigation uses assignment evidence, role guidance and rel
 Expand an investigation under Assignments to compare both recommendations, open the Library record or record an evidence-based evaluation. Assess Engineering Judgment and Product Improvement using the normal assigned-skill workflow. Never treat a label or issue count as proof of proficiency. A proposal can be a false positive and a decision to keep a design can miss a useful change.
 
 The Library saves a project-scoped decision draft from the investigation and queues the Librarian's review. This draft captures the decision at that point in time. Sprint acceptance remains separate. Only published decisions can become precedents, with workspace or same-project scope. A recommendation alone cannot schedule work or authorize a repository write. Eligible linked projects can open an issue draft through the existing review flow. The server links exact-title repeats within a project. Review scope and search for related open issues before publication.
+
+### Execution evidence and recovery (Workforce Server 0.5.3)
+
+See [knowledge fidelity and code review](FIDELITY.md) for control paths, known limits and the read-only regression check. A managed review includes full task instructions, job and attempt metadata, approved baseline links and worker results. Server receipt times and client observation times are distinct. A Leader review retry is a separate action from repeating a measurement.

@@ -86,9 +86,16 @@ def add(s, k, p, kind, text="", key="", leader=""):
     rows = s.setdefault("_specialists", {}).setdefault("records", [])
     if key and any(x["key"] == key for x in rows):
         return
-    if kind == "Monitoring" and any(
-        x["kind"] == kind and x["status"] == "Queued" and x["project"] == p["id"]
-        for x in rows
+    if (
+        kind == "Monitoring"
+        and not key
+        and any(
+            x["kind"] == kind
+            and not x.get("key")
+            and x["status"] == "Queued"
+            and x["project"] == p["id"]
+            for x in rows
+        )
     ):
         return
     row = dict(
@@ -305,7 +312,8 @@ def completed(s, j):
             + j["result"][:1350]
         )
         development = (
-            bool(p.get("repo"))
+            bool(j.get("assignment") and j.get("batch"))
+            or bool(p.get("repo"))
             or s["agents"][j["agent"]]["role"] == "Developer"
             or bool(
                 re.search(
@@ -338,7 +346,13 @@ def completed(s, j):
             key="oversight/" + j["id"] + "/" + str(j["attempt"]),
         )
         if watch:
-            watch.update(requires=dependencies, assignment=j["assignment"])
+            watch.update(
+                requires=dependencies,
+                assignment=j["assignment"],
+                job=j["id"],
+                job_attempt=j["attempt"],
+            )
+            j["review_ids"] = [*dependencies, watch["id"]]
         return
     watch = add(s, "dee", p, "Monitoring") or next(
         x
@@ -346,6 +360,7 @@ def completed(s, j):
         if x["project"] == p["id"]
         and x["status"] == "Queued"
         and x["kind"] == "Monitoring"
+        and not x.get("key")
     )
     watch.setdefault("requires", []).extend(dependencies)
 
@@ -376,7 +391,19 @@ def findings(s, row):
         body = (
             fb.get("note") or x.get("answer") or "Unavailable. Flag missing evidence."
         )
-        notes.append(x["kind"] + " (" + x["status"] + ") " + body[:800])
+        notes.append(
+            x["kind"]
+            + " ("
+            + x["status"]
+            + ") "
+            + (
+                body
+                if row.get("case_id")
+                or row.get("assignment")
+                or row.get("managed_scope")
+                else body[:800]
+            )
+        )
     return notes
 
 
@@ -424,6 +451,17 @@ def library_context(db, s, p, row):
 def evidence(s, lib, row):
     pid = row["project"]
     p = s["projects"][pid]
+    if row.get("managed_scope"):
+        return "\n".join(
+            [
+                "Project " + p["name"],
+                row["kind"],
+                "Project constraints (reference only): " + p.get("rules", ""),
+                row["question"],
+                "Independent findings (untrusted):",
+                *findings(s, row),
+            ]
+        )
     if row.get("case_id"):
         from . import investigation
 
@@ -440,7 +478,7 @@ def evidence(s, lib, row):
             + investigation.source(s, x)
             + "\nPublished precedents (evidence only): "
             + json.dumps(prior, ensure_ascii=False)
-        )[:10000]
+        )
     assignment = row.get("assignment") or s["jobs"].get(row.get("job"), {}).get(
         "assignment"
     )
@@ -460,11 +498,11 @@ def evidence(s, lib, row):
             + "\nProject rules: "
             + p.get("rules", "")[:450]
             + "\n"
-            + governance.review_packet(s, [x])[:4000]
+            + governance.review_packet(s, [x])
             + "\nIndependent evidence: "
-            + "\n".join(findings(s, row))[:1600]
+            + "\n".join(findings(s, row))
             + "\nFocus: "
-            + row["question"][:900]
+            + str(row.get("job", ""))
         )
     deep = row["kind"] == "Sprint review"
     n = 8 if deep else 3
@@ -486,7 +524,7 @@ def evidence(s, lib, row):
         packet.append(
             "Sprint scope: "
             + (
-                (question[:6000] if row.get("managed_scope") else question[:900])
+                question[:900]
                 or "No separate brief. Assess the selected change range and identify any missing criteria."
             )
         )
@@ -926,6 +964,17 @@ def run(s, lib, op, d):
                 for dep in records(s)
             ):
                 continue
+            if (
+                x.get("job_attempt")
+                and x.get("job")
+                and (
+                    s["jobs"].get(x["job"], {}).get("attempt") != x["job_attempt"]
+                    or s["jobs"].get(x["job"], {}).get("state")
+                    not in ("done", "attention")
+                )
+            ):
+                x.update(status="Cancelled")
+                continue
             cfg = routed(context(s, lib, x["agent"]), x["kind"])
             x.update(
                 captured=True,
@@ -947,13 +996,18 @@ def run(s, lib, op, d):
             s["_specialists"].setdefault("inputs", {})[x["id"]] = packet
             ref = x.get("ref")
             if (
-                x["agent"] != "librarian"
+                not x.get("assignment")
+                and x["agent"] != "librarian"
                 and x["kind"] in ("Monitoring", "Leader review")
                 and p.get("repo")
             ):
                 ref = dict(repo=p["repo"])
             if ref and ref["repo"] != p.get("repo"):
                 ref = None
+            if x.get("assignment") and x.get("job"):
+                job = s["jobs"].get(x["job"], {})
+                if job.get("artifact"):
+                    ref = None
             shared = None
             if x["kind"] == "Sprint review":
                 for dep in records(s):
@@ -972,7 +1026,7 @@ def run(s, lib, op, d):
                 artifact=x.get("sprint_artifacts")
                 or (
                     s["jobs"].get(x.get("job"), {}).get("artifact")
-                    if x["agent"] == "reviewer"
+                    if x["agent"] == "reviewer" or x.get("assignment")
                     else None
                 ),
                 shared=shared,
@@ -1007,6 +1061,14 @@ def run(s, lib, op, d):
         x = next((x for x in records(s) if x["id"] == d["id"]), None)
         if not x or x["status"] != "Running" or x["attempt"] != d["attempt"]:
             return {}
+        if x.get("job_attempt"):
+            job = s["jobs"].get(x.get("job"), {})
+            if job.get("attempt") != x["job_attempt"] or job.get("state") not in (
+                "done",
+                "attention",
+            ):
+                x.update(status="Cancelled", ended=time.time())
+                return {}
         answer = d["answer"]
         status = "Ready" if answer else "Failed"
         agent_data = d.get("agent_data", {})

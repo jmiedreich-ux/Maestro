@@ -101,7 +101,7 @@ window.workforceOps=(()=>{
       (!x.jobs.length?'<div class="actions">'+["Now","Next sprint","Backlog"].filter(w=>w!==x.state).map(w=>button("move",w==="Now"?"Start now":w,x.id)).join("")+'</div>':"")+
       lines(x.jobs.map(i=>state.jobs[i]).filter(Boolean).map(j=>esc(name(j.agent)+" · "+j.state+" · "+j.task.slice(0,90))+note([j.engine?.model,j.engine?.level,j.artifact?.commit?.slice(0,10)].filter(Boolean).join(" · "))+
         (["queued","attention"].includes(j.state)?button("delegate","Task settings",j.id):"")))+
-      (x.state==="Attention"&&x.case?.phase!=="Reported"?button("extend","Allow more attempts",x.id):"")+'</details>').join("");
+      (x.state==="Attention"&&(x.case?.phase!=="Reported"||x.jobs.some(i=>state.jobs[i]?.review_of&&state.jobs[i].state==="attention"))?button("extend",x.case?.phase==="Reported"?"Review again":"Allow more attempts",x.id):"")+'</details>').join("");
     const sections=[["Current work",list.filter(x=>x.jobs.length&&x.state!=="Completed")],["Next sprint",list.filter(x=>x.state==="Next sprint")],["Backlog",list.filter(x=>x.state==="Backlog")]];
     const owners=Object.entries(o.owners?.[p.id]||{});
     return panel(ss.current?"Sprint "+ss.number+" · "+ss.state:"Sprint board",'<div class="pad op-box">'+
@@ -163,6 +163,7 @@ window.workforceOps=(()=>{
       if(act==="start")return show("Start next sprint",select("count","After this sprint",[{id:"1",name:"Stop and report"},{id:"2",name:"Continue for one more sprint"},{id:"-1",name:"Continue until scheduled work runs out"}],"1")+check("publish","Publish verified source to a new GitHub sprint branch on completion","yes",false)+note("Only scheduled work is included. Backlog remains untouched."),"Start",d=>call({action:act,project:id,count:Number(d.count),publish:!!d.publish}));
       if(act==="plan"||act==="delegate")return planForm(p,state.jobs[id]);
       if(act==="scope")return show("Approve write paths",text(o.plans[id].task)+field("paths","Project files or directories, one per line","",true,true)+note("Active work resumes under the same assignment. Scheduled work stays queued. Project rules still apply."),"Approve",d=>call({action:act,project:p.id,id,paths:d.paths.split("\n").map(v=>v.trim()).filter(Boolean)}));
+      if(act==="extend"&&o.plans[id]?.case?.phase==="Reported")return show("Retry Leader review",note("Reopens the Leader review only, with one additional allowance and a fresh assignment clock. Existing measurements stay unchanged. Cloud use may be billed."),"Retry review",()=>call({action:act,project:p.id,id,extra:1}));
       if(act==="extend")return show("Extend this assignment",number("extra","Additional attempts",1,5,1)+note("Restarts the assignment clock and adds this allowance to corrections, cycles, delegated tasks, cloud calls, model changes and reassignments. History is retained."),"Continue",d=>call({action:act,project:p.id,id,extra:Number(d.extra)}));
       if(act==="owner"){
         const [component,v]=Object.entries(o.owners[p.id])[Number(id)],agents=choices(p);

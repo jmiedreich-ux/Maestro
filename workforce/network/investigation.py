@@ -16,8 +16,8 @@ def contract(s, j):
         installed = installed.get("version")
     facts = {
         "runtime": runtime,
-        "host": a.get("machine"),
-        "reported_version": installed or "unverified",
+        "currently_paired_host": a.get("machine"),
+        "currently_reported_version": installed or "unverified",
         "job": j["id"],
     }
     if runtime == "Host inventory":
@@ -120,9 +120,9 @@ def source(s, x):
         seen.add(j["agent"])
         refs.append(contract(s, j))
     return (
-        review_packet(s, [dict(x, jobs=[j["id"] for j in jobs])])[:3600]
+        review_packet(s, [dict(x, jobs=[j["id"] for j in jobs])])
         + "\nRuntime references (untrusted evidence):\n"
-        + json.dumps(refs, ensure_ascii=False)[:2800]
+        + json.dumps(refs, ensure_ascii=False)
     )
 
 
@@ -192,7 +192,7 @@ def packet(s, x):
         evidence=source(s, x),
         diagnosis=case.get("diagnosis", ""),
         reviews=[
-            dict(kind=by_id[k]["kind"], text=by_id[k].get("answer", "")[:1400])
+            dict(kind=by_id[k]["kind"], text=by_id[k].get("answer", ""))
             for k in ids[-6:]
             if k in by_id
         ],
@@ -216,7 +216,7 @@ def advance(s, x, lib):
     if case["phase"] == "Investigate":
         case.update(
             phase="Independent review",
-            diagnosis=j["result"][:3400],
+            diagnosis=j["result"],
             first=judgment.parse(j["result"]),
             first_job=j["id"],
             consults=[],
@@ -272,9 +272,16 @@ def advance(s, x, lib):
         room=x.get("room") or None,
     )
     affected = [s["jobs"][i] for i in case["original"]]
+    required = {rid for v in affected for rid in v.get("review_ids", [])}
+    ready = {
+        r["id"] for r in sp.records(s) if r["status"] == "Ready" and r.get("answer")
+    }
+    if not required.issubset(ready):
+        g.hold(s, x, "Assignment review remains incomplete after investigation.")
+        return
     if (
         verdict != "RESOLVED"
-        or any(v["state"] != "done" for v in affected)
+        or any(v["state"] != "done" or not g.receipts.accepted(v) for v in affected)
         or (x.get("needs_source") and not x["paths"])
         or any(v.get("paths") and not v.get("artifact") for v in affected)
     ):

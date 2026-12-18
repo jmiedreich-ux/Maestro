@@ -23,23 +23,19 @@ def review(role, source, cfg=None, kind="Library"):
     import json
 
     code = "\n\nUntrusted code evidence." in source
-    source = source[
-        : 18000
-        if code
-        or kind
-        in (
-            "Sprint review",
-            "Project conversation",
-            "Capability review",
-            "Capability oversight",
-        )
-        else 6500
-    ]
+    from . import evidence
+
+    source = evidence.review_input(source, kind, code)
     source += "\nReference only · workspace guidance and skills\n" + json.dumps(
         [cfg.get("operations", {}), cfg.get("handbook", ""), cfg.get("guides", [])],
         ensure_ascii=False,
     )
-    deep = code or kind == "Sprint review" or cfg.get("effort") == "Thorough"
+    deep = (
+        evidence.HEADER in source
+        or code
+        or kind == "Sprint review"
+        or cfg.get("effort") == "Thorough"
+    )
     guide = (
         "Use concise plain English."
         if kind == "Sprint review"
@@ -65,6 +61,8 @@ def review(role, source, cfg=None, kind="Library"):
         guide += " Independently compare the cost of retaining the design with the value and risks of a change. Challenge unnecessary work and missed improvements alike. State what would change your recommendation. Keep optional improvements separate from acceptance."
     if kind == "Project conversation":
         guide = "Reply directly in this shared project discussion. Focus on the current message and its conversation. You may ask one other agent a necessary question with @name only if may_consult is true. Use @Captain for decisions. Never initiate work, claim tool use or expose private information. Keep it under 120 words."
+    if evidence.HEADER in source:
+        guide += " Distinguish server dispatch and accepted worker results from client telemetry. Compare records within the approved scope. An earlier error withdrawn by a later correction is not an outstanding defect. Do not request a repeated execution solely for unrequested fields. State exactly what remains unverified."
     if kind == "Skill test":
         guide += " Respond to the Captain's objective as a text-only skill demonstration. Explain what evidence is missing. Never claim execution or change records."
     if not code and kind in ("Monitoring", "Sprint review"):
@@ -146,7 +144,11 @@ def review(role, source, cfg=None, kind="Library"):
                     keep_alive="90s",
                     options=dict(
                         temperature=0.15,
-                        num_ctx=12288 if deep else 8192,
+                        num_ctx=32768
+                        if evidence.HEADER in source
+                        else 12288
+                        if deep
+                        else 8192,
                         num_predict=1050 if deep else 400,
                     ),
                     messages=messages,
@@ -331,7 +333,7 @@ class Team:
                         shared = request.get("shared") if request else None
                         if shared:
                             source, coverage = (
-                                source[:4100] + shared["patch"],
+                                source + shared["patch"],
                                 shared["coverage"],
                             )
                         else:
@@ -355,7 +357,7 @@ class Team:
                                 + json.dumps(hits, ensure_ascii=False)[:820]
                                 + "\n"
                             )
-                            source = (summary + brief)[:4100] + sep + patch
+                            source = summary + brief + sep + patch
                     if images:
                         cfg["_images"] = images
                         coverage += "\nScreenshots supplied: " + ", ".join(
