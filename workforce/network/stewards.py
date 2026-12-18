@@ -27,7 +27,8 @@ def review(role, source, cfg=None, kind="Library"):
         : 18000 if code or kind in ("Sprint review", "Project conversation") else 6500
     ]
     source += "\nReference only · workspace guidance and skills\n" + json.dumps(
-        [cfg.get("handbook", ""), cfg.get("guides", [])], ensure_ascii=False
+        [cfg.get("operations", {}), cfg.get("handbook", ""), cfg.get("guides", [])],
+        ensure_ascii=False,
     )
     deep = code or kind == "Sprint review" or cfg.get("effort") == "Thorough"
     guide = (
@@ -154,14 +155,45 @@ class Team:
         self.thread = threading.Thread(
             target=self.loop, daemon=True, name="Maestro Library"
         )
-        self.thread.start()
+        self.local_slot = threading.Semaphore(1)
+        self.cloud_slots = threading.Semaphore(3)
+        self.workers = [self.thread] + [
+            threading.Thread(
+                target=self.loop, args=(lane,), daemon=True, name="Maestro " + lane
+            )
+            for lane in ("interactive", "review", "review")
+        ]
+        self.counts = {}
+        self.guard = threading.Lock()
+        for worker in self.workers:
+            worker.start()
+
+    def metrics(self):
+        with self.guard:
+            return dict(
+                self.counts, workers=sum(int(t.is_alive()) for t in self.workers)
+            )
 
     def close(self):
         self.stop.set()
         self.wake.set()
-        self.thread.join(1)
+        for thread in self.workers:
+            thread.join(1)
 
-    def loop(self):
+    def discover(self, specialists, providers, store):
+        self.models = specialists.installed()
+        enabled = store.run("special_policy", {}) if store else None
+        if enabled is not None:
+            self.models = [m for m in self.models if m in enabled]
+            if any(providers.cloud(m) for m in enabled):
+                aliases = providers.metadata().get("aliases", {})
+                enabled = enabled + [aliases[m] for m in enabled if m in aliases]
+                self.models.extend(
+                    m for m in providers.metadata()["levels"] if m in enabled
+                )
+        self.available = bool(self.models)
+
+    def loop(self, lane="library"):
         import logging
         from . import specialists, sprints
 
@@ -170,21 +202,14 @@ class Team:
             try:
                 from . import providers
 
-                self.models = specialists.installed()
-                enabled = store.run("special_policy", {}) if store else None
-                if enabled is not None:
-                    self.models = [m for m in self.models if m in enabled]
-                    if any(providers.cloud(m) for m in enabled):
-                        aliases = providers.metadata().get("aliases", {})
-                        enabled = enabled + [
-                            aliases[m] for m in enabled if m in aliases
-                        ]
-                        self.models.extend(
-                            m for m in providers.metadata()["levels"] if m in enabled
-                        )
-                self.available = bool(self.models)
+                if lane == "library":
+                    self.discover(specialists, providers, store)
                 request = None
-                task = self.library.claim()
+                task = self.library.claim() if lane == "library" else None
+                if lane == "library" and not task:
+                    self.wake.wait(20)
+                    self.wake.clear()
+                    continue
                 if task:
                     rid, role, source = task
                     key = next(k for k, v in specialists.ROLES.items() if v == role)
@@ -208,27 +233,34 @@ class Team:
                             (cfg.get("model", MODEL), ident),
                         )
                 elif store:
-                    with self.library.tx() as db:
-                        changes = dict(
-                            db.execute(
-                                "SELECT project,max(at) FROM map_changes GROUP BY project"
+                    changes, head = {}, ""
+                    if lane == "review":
+                        with self.library.tx() as db:
+                            changes = dict(
+                                db.execute(
+                                    "SELECT project,max(at) FROM map_changes GROUP BY project"
+                                )
                             )
-                        )
-                    head = ""
-                    if sprints.CACHE.is_dir():
-                        try:
-                            head = sprints.git("rev-parse", sprints.REF)
-                        except ValueError:
-                            pass
+                        if sprints.CACHE.is_dir():
+                            try:
+                                head = sprints.git("rev-parse", sprints.REF)
+                            except ValueError:
+                                pass
                     request = store.run(
-                        "special_claim", dict(changes=changes, head=head)
+                        "special_claim",
+                        dict(
+                            changes=changes,
+                            head=head,
+                            interactive=lane == "interactive",
+                            background=lane == "review",
+                        ),
                     )
                     if request:
                         role, source, cfg, kind = [
                             request[k] for k in ("role", "source", "cfg", "kind")
                         ]
                 if not task and not request:
-                    self.wake.wait(45)
+                    self.wake.wait(2 if lane == "interactive" else 12)
                     self.wake.clear()
                     continue
                 self.notify()
@@ -275,7 +307,12 @@ class Team:
                             + "\n"
                             + source
                         )
-                    if ref:
+                    artifact = request.get("artifact") if request else None
+                    if artifact:
+                        from . import delivery
+
+                        source, coverage = delivery.patch(artifact, source)
+                    elif ref:
                         shared = request.get("shared") if request else None
                         if shared:
                             source, coverage = (
@@ -284,23 +321,26 @@ class Team:
                             )
                         else:
                             source, coverage = source_review.attach(source, ref)
-                        if role == DIRECTOR and request and request.get("project"):
-                            brief, sep, patch = source.partition(
-                                "\n\nUntrusted code evidence."
-                            )
-                            if sep:
-                                with self.library.tx() as db:
-                                    hits = components.matches(
-                                        db, patch, request["project"]
-                                    )
-                                import json
+                    if (
+                        (ref or artifact)
+                        and role == DIRECTOR
+                        and request
+                        and request.get("project")
+                    ):
+                        brief, sep, patch = source.partition(
+                            "\n\nUntrusted code evidence."
+                        )
+                        if sep:
+                            with self.library.tx() as db:
+                                hits = components.matches(db, patch, request["project"])
+                            import json
 
-                                summary = (
-                                    "MCL search of changed code (advisory) "
-                                    + json.dumps(hits, ensure_ascii=False)[:820]
-                                    + "\n"
-                                )
-                                source = (summary + brief)[:4100] + sep + patch
+                            summary = (
+                                "MCL search of changed code (advisory) "
+                                + json.dumps(hits, ensure_ascii=False)[:820]
+                                + "\n"
+                            )
+                            source = (summary + brief)[:4100] + sep + patch
                     if images:
                         cfg["_images"] = images
                         coverage += "\nScreenshots supplied: " + ", ".join(
@@ -308,6 +348,7 @@ class Team:
                         )
                     if (
                         ref
+                        or artifact
                         or images
                         or (request and role == REVIEWER and request.get("visual"))
                     ):
@@ -349,7 +390,17 @@ class Team:
                             "Local model or effort unavailable on this machine."
                         )
                     contacted = providers.cloud(selected)
-                    answer = review(role, source, cfg, kind)
+                    pool = "cloud" if contacted else "local"
+                    with self.cloud_slots if contacted else self.local_slot:
+                        with self.guard:
+                            for key in (lane, pool):
+                                self.counts[key] = self.counts.get(key, 0) + 1
+                        try:
+                            answer = review(role, source, cfg, kind)
+                        finally:
+                            with self.guard:
+                                for key in (lane, pool):
+                                    self.counts[key] -= 1
                     if "\nUntrusted code evidence." in source:
                         answer, agent_data = source_review.report(
                             answer, source, coverage or "Saved review input"
@@ -387,6 +438,7 @@ class Team:
                         )
                     self.library.complete(rid, answer)
                 self.notify()
+                self.wake.set()
             except Exception:
                 logging.exception("Local specialist queue interrupted")
-                self.stop.wait(15)
+                self.stop.wait(10)

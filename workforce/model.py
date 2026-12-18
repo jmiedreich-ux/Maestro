@@ -10,7 +10,7 @@ from contextlib import closing
 from pathlib import Path
 
 LEASE = 75
-ROLES = ("Leader", "Developer", "System administrator", "Librarian", "Director of Engineering Excellence", "Code & Fidelity Reviewer")
+ROLES = ("Leader", "Developer", "System administrator", "Librarian", "Director of Engineering Excellence", "Code & Fidelity Reviewer", "MCL Engineer")
 RUNTIMES = ("Codex CLI", "Claude Code CLI", "Qwen CLI", "Custom CLI", "Host inventory")
 
 
@@ -111,7 +111,7 @@ def pending(s, p):
 def notify_leader(s, j):
     p = s["projects"][j["project"]]
     if (
-        not j["batch"]
+        j.get("assignment") or not j["batch"]
         or j["agent"] == p["lead"]
         or j.get("notified")
         or p["budget"] < 1
@@ -461,7 +461,7 @@ def runtime_command(s, a, op, d):
     return {}
 
 
-def dispatch(s, actor, op, d):
+def dispatch(s, actor, op, d, eligible=None):
     sessions = s.setdefault("sessions", {})
     A, P, J = s["agents"], s["projects"], s["jobs"]
     if actor:
@@ -524,7 +524,7 @@ def dispatch(s, actor, op, d):
                 for j in J.values()
                 if j["agent"] == actor and j["state"] == "running"
             }
-            limit = a.get("parallel", 3) if a["role"] == "Leader" else 1
+            limit = a.get("parallel", 3) if eligible or a["role"] == "Leader" else 1
             if len(running) >= limit:
                 return {}
             for j in sorted(
@@ -543,6 +543,7 @@ def dispatch(s, actor, op, d):
                     or p["id"] not in paths
                 ):
                     continue
+                if eligible and not eligible(j):continue
                 session = sessions.setdefault(
                     actor + ":" + p["id"] + (":"+j["room"] if j.get("room") else ""),
                     dict(
@@ -612,6 +613,8 @@ def dispatch(s, actor, op, d):
         check(j["state"] == "running", "Assignment is no longer active")
         a["seen"] = time.time()
         if op == "beat":
+            if j.get("deadline") and time.time()>j["deadline"]:
+                raise ValueError("Execution limit reached")
             j["expires"] = time.time() + LEASE
             return {"active": True}
         p = P[j["project"]]

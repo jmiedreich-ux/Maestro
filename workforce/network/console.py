@@ -181,7 +181,7 @@ def application(node, port, mobile=None):
                 )
                 .replace(
                     '<script src="/app.js">',
-                    '<script src="/network.js"></script><script src="/talk.js"></script><script src="/library.js"></script><script src="/github.js"></script><script src="/review.js"></script><script src="/app.js">',
+                    '<script src="/network.js"></script><script src="/operations.js"></script><script src="/talk.js"></script><script src="/library.js"></script><script src="/github.js"></script><script src="/review.js"></script><script src="/app.js">',
                 )
             )
             return web.Response(text=index, content_type="text/html")
@@ -190,6 +190,7 @@ def application(node, port, mobile=None):
             "login.js",
             "login.css",
             "network.js",
+            "operations.js",
             "talk.js",
             "library.js",
             "github.js",
@@ -206,6 +207,7 @@ def application(node, port, mobile=None):
             in (
                 "app.js",
                 "network.js",
+                "operations.js",
                 "talk.js",
                 "library.js",
                 "github.js",
@@ -219,6 +221,7 @@ def application(node, port, mobile=None):
             if name
             in (
                 "network.js",
+                "operations.js",
                 "login.js",
                 "login.css",
                 "talk.js",

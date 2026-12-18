@@ -430,3 +430,19 @@ html #mc-panel.quick-menu button[data-talk]:is(:hover,:focus-visible) {backgroun
  #mc-panel .topic-list{max-height:64dvh;overflow:auto}
 }
 
+
+.op-box{display:grid;gap:12px;min-width:0;overflow-wrap:anywhere}
+.op-row,.op-line{display:flex;align-items:center;flex-wrap:wrap;gap:8px;justify-content:space-between;min-width:0}
+.op-line{justify-content:flex-start;padding:10px 0;border-bottom:1px solid var(--border)}
+.op-box h3{margin:10px 0 0;font-size:14px}
+.op-fold{margin:0;overflow-wrap:anywhere;border-top:1px solid var(--border);padding:10px 0}
+.op-fold summary{cursor:pointer;font-weight:550;line-height:1.55}
+.op-fold summary small,.op-line small{display:block;width:100%;color:var(--muted);font-weight:400}
+.op-text{line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;margin:9px 0}
+.op-inputs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:end}
+.op-inputs label{min-width:0}
+.op-box .actions,.op-box button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.op-box .actions{display:flex;gap:6px;flex-wrap:wrap}
+.op-box select{max-width:100%}
+@media(max-width:600px){.op-inputs{grid-template-columns:1fr}.op-box button,.op-fold summary{min-height:40px}.op-box{gap:7px}}
+

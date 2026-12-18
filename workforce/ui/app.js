@@ -919,7 +919,7 @@ function action(op, id) {
     show(
       a ? "Edit agent" : "Add agent",
       (a
-        ? select("role", "Role", ["Developer", "Leader", admin, "Librarian", "Director of Engineering Excellence", "Code & Fidelity Reviewer"], a.role)
+        ? select("role", "Role", ["Developer", "Leader", admin, "Librarian", "Director of Engineering Excellence", "Code & Fidelity Reviewer","MCL Engineer"], a.role)
         : field("name", "Agent name") +
           select(
             "role",

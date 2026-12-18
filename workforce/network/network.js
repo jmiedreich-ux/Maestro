@@ -11,7 +11,7 @@ window.maestroNetwork = (() => {
         providerInfo=data;chosenModels.clear();data.enabled.forEach(m=>chosenModels.add(m));
       }).catch(e=>modelError=e.message).finally(()=>{loadingCatalog=false;if(route==="settings")paint();});
     }
-    const head=title("Settings","Cloud usage and models",'<button type="button" data-catalog="refresh">Refresh</button>');
+    const head=title("Settings","Cloud usage and models",'<button type="button" data-catalog="refresh">Refresh</button>')+window.workforceOps.operations();
     if(!providerInfo)return head+(modelError?empty(esc(modelError)):window.githubDesk.loading());
     const d=providerInfo;
     const groups=["llama.cpp","Ollama","Codex","Claude"].map(name=>{
@@ -104,7 +104,7 @@ window.maestroNetwork = (() => {
 
   const phone=()=>matchMedia("(max-width:800px)").matches;
   document.addEventListener("change",e=>{if(e.target.id==="wf-section")location.hash=e.target.value;});
-  const tabs=["Overview","Chat","Skills","Knowledge","Activity","Settings"];
+  const tabs=["Overview","Chat","Context","Skills","Knowledge","Activity","Settings"];
   const special=(a,op,label)=>'<button type="button" data-special="'+op+'" data-role="'+esc(a.id)+'">'+esc(label)+'</button>';
   const read=(r,label)=>'<button type="button" data-read-report="'+esc(r.id)+'">'+esc(label)+'</button>';
   const agentName=a=>a.id==="reviewer"?"Reviewer":a.name;
@@ -138,7 +138,7 @@ window.maestroNetwork = (() => {
     const cards=agents=>agents.sort((a,b)=>Number(b.id===state.leadership?.primary)-Number(a.id===state.leadership?.primary))
       .map(a=>'<a class="panel wf-card" href="'+href(a)+'">'+identity(a)+'</a>').join("");
     return title("Workforce",agents.length+(agents.length===1?" agent":" agents"),phone()?"":btn("agent","Add agent","user-plus","primary"))+
-      [["Workspace",state.specialists||[]],["Team",vals(A)]].map(([label,list])=>list.length?'<section class="wf-group"><h2>'+label+'</h2><div class="wf-grid">'+cards(list)+'</div></section>':"").join("");
+      [["Workspace",[...(state.specialists||[]),...vals(A).filter(a=>a.mcl)]],["Team",vals(A).filter(a=>!a.mcl)]].map(([label,list])=>list.length?'<section class="wf-group"><h2>'+label+'</h2><div class="wf-grid">'+cards(list)+'</div></section>':"").join("");
   }
   const testsFor=a=>(state.skillTests||[]).filter(t=>t.agent===a.id);
   function testButton(a,label,extra=""){
@@ -162,7 +162,7 @@ window.maestroNetwork = (() => {
     const guides=(state.skillBook?.assigned[a.id]||[]).filter(x=>x.active).map(x=>state.skillBook.guides[x.id]).filter(x=>x.scope==="workspace");
     const prior=a.history?.find(x=>x.id===source);
     const objective=test?"Reuse the exact saved test input.":source?(prior?.captured?"Replay the saved review input.":"This older review uses reconstructed evidence. All selected models receive the same input."):"";
-    const inputs=objective?"<p>"+esc(objective)+"</p>":field("objective","Objective and evidence","",true)+(guides.length?select("guide","Skill",[{id:"default",name:"Role and assigned guidance"},...guides.map(g=>({id:g.id,name:g.title}))],"default"):"");
+    const inputs=objective?"<p>"+esc(objective)+"</p>":field("objective","Objective and evidence",b.dataset.understand?"Explain your role and authority, which evidence you require, when you must stop and how you handle a conflict with project scope. Give one example using your configured responsibilities.":"",true)+(guides.length?select("guide","Skill",[{id:"default",name:"Role and assigned guidance"},...guides.map(g=>({id:g.id,name:g.title}))],"default"):"");
     const groups=["Local","Codex","Claude"].map(name=>{
       const rows=models.map((m,i)=>{
         if((isCloud(m)?provider(m):"Local")!==name)return "";
@@ -262,6 +262,7 @@ window.maestroNetwork = (() => {
         body=(local||a.enabled&&a.runtime!=="Host inventory"?testPanel(a):"")+window.agentSkills.profile(local?{...a,enabled:true}:a);
         if(!local)body+=box("Skills and experience",text(a.skills||"No skills recorded.")+experience);
         break;
+      case "Context":body=window.workforceOps.context(a,projects);break;
       case "Knowledge":
         body=box(local?"Standing guidance":"Individual memory",text(a.memory||"No saved guidance yet.")+
           (!local&&a.suggestion?text(a.suggestion)+btn("profile","Review suggestion","","link",a.id):""))+

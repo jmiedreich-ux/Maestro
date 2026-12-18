@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 
 from worker import LocalAgents
 
-from . import leadership, library, talk_api
+from . import leadership, library, talk_api, operations
 from .conversations import Workspace
 from .identity import Registry
 
@@ -39,6 +39,7 @@ class Agent(BaseModel):
         "Librarian",
         "Director of Engineering Excellence",
         "Code & Fidelity Reviewer",
+        "MCL Engineer",
     ]
     runtime: str
     skills: str = ""
@@ -128,9 +129,12 @@ class Hub:
             name="Architecture monitor",
         )
         self.monitor.start()
+        self.library.monitor = self.monitor
+        self.library.scheduler = operations.Scheduler(self)
 
     def close(self):
         self.monitor_stop.set()
+        self.library.scheduler.close()
         self.library.close()
         self.agents.close()
 
@@ -162,20 +166,24 @@ class Hub:
                 json=request.get("data", {}),
                 headers={"X-Peer": pid, "Authorization": "Bearer " + session},
             )
-        if method != "GET" and not (
-            path.startswith("/api/v1/library/")
-            and path.rsplit("/", 1)[-1]
-            in {
-                "catalog",
-                "mcl",
-                "map",
-                "profiles",
-                "work",
-                "manifest",
-                "get",
-                "put",
-                "detail",
-            }
+        if (
+            method != "GET"
+            and path != "/api/v1/operations/context"
+            and not (
+                path.startswith("/api/v1/library/")
+                and path.rsplit("/", 1)[-1]
+                in {
+                    "catalog",
+                    "mcl",
+                    "map",
+                    "profiles",
+                    "work",
+                    "manifest",
+                    "get",
+                    "put",
+                    "detail",
+                }
+            )
         ):
             self.registry.record(pid, method + " " + path, str(response.status_code))
             if response.is_success:
@@ -527,6 +535,7 @@ def create_api(hub):
 
     leadership.mount(api, hub.store, auth)
     talk_api.mount(api, hub.store)
+    operations.mount(api, hub)
     library.mount(api, hub)
     app.include_router(api)
     return app

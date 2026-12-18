@@ -322,8 +322,8 @@ window.talk = (() => {
         break;
       case "issues":body=issueRepo?window.githubDesk.screen(p,issueRepo[1]):empty("Link a repository in project settings.");break;
       case "assignments":
-        body = panel(
-          "Assignments",
+        body = window.workforceOps.board(p)+panel(
+          "Task history",
           jobRows(jobs),
           btn("task", "Assign work", "plus", "primary", p.id),
         );

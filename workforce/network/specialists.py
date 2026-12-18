@@ -64,7 +64,14 @@ def context(s, lib, k):
                 (k,),
             )
         ]
-    return dict(cfg, handbook=s.get("handbook", "")[:1100], guides=guides)
+    from . import handbooks
+
+    return dict(
+        cfg,
+        handbook=s.get("handbook", "")[:2400],
+        guides=guides,
+        operations=handbooks.core(s, k),
+    )
 
 
 def engine(s, role):
@@ -840,7 +847,9 @@ def run(s, lib, op, d):
     if op == "special_claim":
         from . import topics
 
-        reply = topics.claim_specialist(s, lib)
+        reply = topics.claim_specialist(s, lib) if not d.get("background") else {}
+        if d.get("interactive"):
+            return reply
         if reply:
             return reply
         knowledge_sweep(s, lib)
@@ -905,6 +914,12 @@ def run(s, lib, op, d):
                         if sep and ref and dep.get("ref") == ref:
                             shared = dict(patch=sep + patch, coverage=dep["coverage"])
             return dict(
+                artifact=x.get("sprint_artifacts")
+                or (
+                    s["jobs"].get(x.get("job"), {}).get("artifact")
+                    if x["agent"] == "reviewer"
+                    else None
+                ),
                 shared=shared,
                 project=p["id"],
                 ref=ref,
@@ -1093,6 +1108,11 @@ def run(s, lib, op, d):
                 )
                 if dest in topics.index(s):
                     followup["room"] = dest
+                if job and job.get("assignment"):
+                    from . import governance
+
+                    parent = governance.book(s)["plans"][job["assignment"]]
+                    governance.register(s, parent, followup, 0, [], {})
         return {}
     raise ValueError("Unknown specialist operation")
 

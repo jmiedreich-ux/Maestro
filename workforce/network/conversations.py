@@ -8,6 +8,9 @@ import model
 from . import (
     specialists,
     topics,
+    operations,
+    governance,
+    handbooks,
     deferred,
     leadership,
     context as memory,
@@ -489,6 +492,13 @@ def owner(s, op, d):
             or topics.names(s, p, text)
             or (quoted and quoted["author"] in specialists.ROLES)
         ):
+            if not quoted and not d.get("parent"):
+                response = governance.command(s, p, room, text)
+                if response:
+                    msg = append(s, room, "captain", text)
+                    note = append(s, room, "captain", response)
+                    note.update(system=True, seen=False)
+                    return visible(msg)
             return topics.post(s, p, room, d, quoted)
         target = d.get("target", "") if shared else key
         if shared:
@@ -733,6 +743,7 @@ RESPONSIBILITIES = {
         "approved work to project members, review results and report blockers. "
         + components.RULES
     ),
+    "MCL Engineer": handbooks.ROLES["MCL Engineer"],
     "Developer": (
         "Implement and test assigned changes, coordinate with the project lead, "
         "and report evidence, risks and blockers. " + components.RULES
@@ -1031,6 +1042,13 @@ def progress(s):
 
 class Workspace(model.Store):
     def transition(self, s, actor, op, d):
+        if op.startswith("ops_"):
+            if actor:
+                raise PermissionError
+            result = operations.transition(s, getattr(self, "library", None), op, d)
+            if op in ("ops_tick", "ops_final", "ops_action"):
+                progress(s)
+            return result
         if op == "fabric":
             if not actor or not getattr(self, "library", None):
                 raise PermissionError
@@ -1040,14 +1058,36 @@ class Workspace(model.Store):
                 raise PermissionError
             if op == "special_config":
                 return specialists.context(s, self.library, d["agent"])
-            return specialists.run(s, self.library, op, d)
+            result = specialists.run(s, self.library, op, d)
+            if op == "special_claim" and result:
+                aid = next(
+                    (k for k, v in specialists.ROLES.items() if v == result["role"]),
+                    None,
+                )
+                if aid:
+                    handbooks.record(
+                        s,
+                        aid,
+                        result["kind"],
+                        dict(result["cfg"], source=result["source"]),
+                    )
+            if op == "special_result":
+                for x in operations.book(s)["plans"].values():
+                    if x["state"] in ("Active", "Reviewing"):
+                        operations.enqueue(s, "Reconcile", x["id"])
+            return result
         if not actor and op in ("control", "leader_review"):
             for member in s["agents"].values():
                 if member.get("control"):
                     member["control"].setdefault("catalog", {})
         consolidate(s)
         progress(s)
+        old_keys = set(s["jobs"])
         result = self.handle(s, actor, op, d)
+        for key in s["jobs"].keys() - old_keys:
+            item = s["jobs"][key]
+            if item["state"] == "queued" and not item.get("assignment"):
+                governance.adopt(s, item)
         progress(s)
         if specialists.active(getattr(self, "library", None)):
             if op in ("decision", "milestone", "edit") and not actor:
@@ -1208,7 +1248,53 @@ class Workspace(model.Store):
                     )
                     d.pop("lesson")
         previous_jobs = set(s["jobs"]) if op in ("task", "finish") else None
-        out = model.dispatch(s, actor, op, d)
+        if op == "finish" and actor:
+            prior = s["jobs"].get(d["id"], {})
+            managed = operations.book(s)["plans"].get(prior.get("assignment"))
+            if managed and d.get("ok") and d.get("reassign"):
+                moves = d["reassign"]
+                check(
+                    isinstance(moves, list)
+                    and all(
+                        isinstance(v, dict) and v.get("id") in managed["jobs"]
+                        for v in moves
+                    ),
+                    "Reassignment outside the current scope.",
+                )
+                check(
+                    managed["moves"] + len(moves)
+                    <= operations.limits(s, managed["project"])["reassignments"]
+                    + managed["extra"],
+                    "Reassignment limit reached.",
+                )
+                managed["moves"] += len(moves)
+            if prior.get("deadline") and time.time() > prior["deadline"]:
+                d = dict(
+                    id=d["id"],
+                    lease=d["lease"],
+                    ok=False,
+                    result="Execution time exhausted. Review before retrying.",
+                )
+        if op in ("retry", "reassign") and not actor:
+            job = s["jobs"].get(d["id"], {})
+            plan = operations.book(s)["plans"].get(job.get("assignment"))
+            if plan:
+                if op == "retry":
+                    check(
+                        plan["state"] == "Active",
+                        "Resolve the assignment limit in the sprint board.",
+                    )
+                else:
+                    check(
+                        plan["moves"]
+                        < operations.limits(s, job["project"])["reassignments"]
+                        + plan["extra"],
+                        "Reassignment limit reached.",
+                    )
+                    plan["moves"] += 1
+        out = model.dispatch(
+            s, actor, op, d, eligible=lambda job: governance.eligible(s, job)
+        )
         if op == "task" and d.get("room"):
             r = d["room"]
             _, project, _ = scope(s, r, True)
@@ -1229,6 +1315,22 @@ class Workspace(model.Store):
                     child = s["jobs"][jid]
                     if child["project"] == s["jobs"][d["id"]]["project"]:
                         child["room"] = origin
+        if op == "task" and not actor:
+            governance.adopt(s, s["jobs"][out["id"]])
+        if actor and op == "finish" and len(s["events"]) > before:
+            job = s["jobs"][d["id"]]
+            if d.get("artifact") and job["state"] == "done":
+                check(
+                    job.get("paths") and s["agents"][actor].get("local"),
+                    "Untrusted artifact.",
+                )
+                job["artifact"] = d["artifact"]
+            governance.attach(
+                s,
+                job,
+                [child for key, child in s["jobs"].items() if key not in previous_jobs],
+                d,
+            )
         if proposals:
             try:
                 leadership.submit(
@@ -1255,6 +1357,8 @@ class Workspace(model.Store):
                     s["projects"][project["id"]].get("repo", "").strip()
                 )
         if op == "state":
+            out.pop("_operations", None)
+            out["operations"] = operations.overview(s, getattr(self, "library", None))
             out.pop("_specialists", None)
             out["skillTests"] = specialists.test_summary(s)
             out["specialists"] = specialists.dashboard(
@@ -1281,6 +1385,7 @@ class Workspace(model.Store):
             claim(s, actor, out)
             if "conversation" in out and getattr(self, "library", None):
                 ctx = out["conversation"]["context"]
+                ctx["operations"] = handbooks.core(s, actor)
                 if not ctx.get("catchup"):
                     pid = ctx["project"].get("id", "")
                     refs = self.library.references(
@@ -1293,6 +1398,7 @@ class Workspace(model.Store):
                             self.library, s, actor, pid, ctx["message"]
                         )
                         memory.fit(ctx)
+                handbooks.record(s, actor, "Conversation", ctx)
         if actor and op == "poll" and out:
             p = out["project"]
             out["job"].pop("training_context", None)
@@ -1326,6 +1432,7 @@ class Workspace(model.Store):
                         s["agents"][actor].get("control", {}).get("tools", {})
                     ),
                 )
+            out["operating_context"] = handbooks.core(s, actor)
             out["assignment_scope"] = dict(
                 project=p["id"], job=out["job"]["id"], agent=actor
             )
@@ -1398,6 +1505,8 @@ class Workspace(model.Store):
             out["project_discussion"] = memory.ranked(
                 sorted(rows, key=lambda x: x["at"]), out["job"]["task"], 6
             )
+            governance.claim(s, out)
+            handbooks.record(s, actor, "Assignment", out)
         if actor and op == "finish" and len(s["events"]) > before:
             j = s["jobs"][d["id"]]
             enrichment.capture(s, j, lesson)
@@ -1437,6 +1546,11 @@ class Workspace(model.Store):
         if op == "answer" or (local and op == "finish"):
             self.notify()
         return out
+
+    def perform_scope(self, cfg, root, bundle, beat):
+        from . import delivery
+
+        return delivery.run(cfg, root, bundle, beat)
 
     def notify(self):
         pass

@@ -1,0 +1,370 @@
+"""Durable workspace control events. Only short state transitions run inside Store."""
+
+from collections import Counter
+import logging, threading, time, sqlite3, contextlib, os
+from pathlib import Path
+from model import check, uid
+from . import specialists as sp
+
+VERSION = "0.5.0"
+DEFAULTS = dict(
+    corrections=3,
+    failures=2,
+    cycles=3,
+    reassignments=2,
+    depth=3,
+    tasks=20,
+    idle=15,
+    minutes=120,
+    changes=2,
+    projects=2,
+    parallel=3,
+    assignments=4,
+    cloud=30,
+    effort="high",
+    routing=True,
+    escalate=True,
+    prefer_local=True,
+    allowed=[],
+)
+CAPS = dict(
+    corrections=12,
+    failures=10,
+    cycles=12,
+    reassignments=12,
+    depth=6,
+    tasks=80,
+    idle=720,
+    minutes=1440,
+    changes=12,
+    projects=8,
+    parallel=8,
+    assignments=32,
+    cloud=500,
+)
+EFFORT = ["", "minimal", "low", "medium", "high", "xhigh", "max"]
+
+
+def book(s):
+    return s.setdefault(
+        "_operations",
+        dict(
+            version=1,
+            policies={},
+            events=[],
+            history=[],
+            sprints={},
+            owners={},
+            plans={},
+            audit={},
+            holds={},
+            timers={},
+            paused=False,
+        ),
+    )
+
+
+def limits(s, pid=""):
+    cfg = s.get("_operations", {}).get("policies", {})
+    return {**DEFAULTS, **cfg.get("", {}), **(cfg.get(pid, {}) if pid else {})}
+
+
+def enqueue(s, kind, ref="", priority=5, delay=0):
+    b = book(s)
+    if not any(x["kind"] == kind and x["ref"] == ref for x in b["events"]):
+        b["events"].append(
+            dict(
+                id=uid(),
+                kind=kind,
+                ref=ref,
+                priority=priority,
+                due=time.time() + delay,
+                attempts=0,
+            )
+        )
+
+
+def log(s, kind, detail, pid=""):
+    hist = book(s)["history"]
+    hist.append(dict(at=time.time(), kind=kind, detail=detail[:350], project=pid))
+    del hist[:-250]
+
+
+def tick(s, lib):
+    from . import governance as g, delivery
+
+    b = book(s)
+    now = time.time()
+    schedule = {
+        "Watchdog": 15,
+        "Ownership": 300,
+        "Context verification": 86400,
+        "Backup": 86400,
+    }
+    if b.get("review_hours"):
+        schedule["Engineering review"] = 3600 * b["review_hours"]
+    for name, seconds in schedule.items():
+        if now >= b["timers"].setdefault(
+            name,
+            now
+            + (
+                3
+                if name in ("Ownership", "Watchdog", "Context verification")
+                else seconds
+            ),
+        ):
+            enqueue(s, name, priority=3 if name == "Watchdog" else 8)
+            b["timers"][name] = now + seconds
+    event = next(
+        iter(
+            sorted(
+                (
+                    e
+                    for e in b["events"]
+                    if e["due"] <= now
+                    and not (b["paused"] and e["kind"] in ("Integrate", "Publish"))
+                ),
+                key=lambda e: (e["priority"], e["due"]),
+            )
+        ),
+        None,
+    )
+    if not event:
+        return {}
+    name, ref = event["kind"], event["ref"]
+    if name in ("Backup", "Integrate", "Publish"):
+        event.update(due=now + 600, attempts=event["attempts"] + 1)
+        return dict(external=event, payload=delivery.payload(s, name, ref))
+    if name == "Watchdog":
+        g.watchdog(s)
+    elif name == "Ownership":
+        g.ownership(s, lib)
+    elif name == "Context verification":
+        from . import handbooks
+
+        b["audit"] = handbooks.audit(s, lib)
+    elif name == "Engineering review":
+        for p in s["projects"].values():
+            if p["status"] == "active" and p.get("repo"):
+                sp.add(s, "dee", p, "Monitoring", "Scheduled engineering review")
+    else:
+        g.consume(s, lib, name, ref)
+    b["events"].remove(event)
+    if name != "Watchdog":
+        log(s, name, ref or "Completed")
+    return dict(changed=name != "Watchdog", pending=True, launch=name == "Ownership")
+
+
+def finalize(s, d):
+    from . import delivery
+
+    b = book(s)
+    e = next((e for e in b["events"] if e["id"] == d["id"]), None)
+    if not e:
+        return {}
+    b["events"].remove(e)
+    log(s, e["kind"], d["result"].get("message", "Finished"))
+    if e["kind"] != "Backup":
+        delivery.record(s, e, d["result"])
+    return {}
+
+
+class Scheduler:
+    def __init__(self, hub):
+        self.hub = hub
+        self.stop = threading.Event()
+        self.wake = threading.Event()
+        self.thread = threading.Thread(
+            target=self.loop, name="Maestro orchestration", daemon=True
+        )
+        self.last = 0
+        self.error = ""
+        self.thread.start()
+
+    def close(self):
+        self.stop.set()
+        self.wake.set()
+        self.thread.join(3)
+
+    def backup(self):
+        home = self.hub.home
+        dest = (
+            home.parent.parent / "operations-backups" / time.strftime("%Y%m%d-%H%M%S")
+        )
+        dest.mkdir(mode=0o700, parents=True, exist_ok=False)
+        for file in ("office.db", "library/catalog.db"):
+            target = dest / Path(file).name
+            with (
+                contextlib.closing(
+                    sqlite3.connect((home / file).as_uri() + "?mode=ro", uri=True)
+                ) as src,
+                contextlib.closing(sqlite3.connect(target)) as out,
+            ):
+                os.chmod(target, 0o600)
+                src.backup(out, pages=256)
+                check(
+                    out.execute("PRAGMA quick_check").fetchone()[0] == "ok",
+                    "Backup integrity check failed.",
+                )
+        return dict(message="Workspace and Library SQLite snapshots verified")
+
+    def loop(self):
+        from . import delivery
+
+        while not self.stop.is_set():
+            self.wake.clear()
+            try:
+                result = self.hub.store.run("ops_tick", {})
+                self.last = time.time()
+                self.error = ""
+                if result.get("external"):
+                    e = result["external"]
+                    try:
+                        receipt = (
+                            self.backup()
+                            if e["kind"] == "Backup"
+                            else delivery.execute(e, result["payload"])
+                        )
+                    except Exception as exc:
+                        receipt = dict(
+                            error=True,
+                            message="Stopped for inspection · " + type(exc).__name__,
+                        )
+                    self.hub.store.run("ops_final", dict(id=e["id"], result=receipt))
+                    self.hub.store.notify()
+                    continue
+                if result.get("launch"):
+                    self.hub.agents.launch()
+                if result.get("changed"):
+                    self.hub.store.notify()
+                    if self.hub.library.team:
+                        self.hub.library.team.wake.set()
+                if result.get("pending"):
+                    continue
+            except Exception as exc:
+                self.error = type(exc).__name__
+                logging.exception("Orchestration tick failed")
+            self.wake.wait(3)
+
+
+def overview(s, lib):
+    from . import governance as g
+
+    b = book(s)
+    team = getattr(lib, "team", None)
+    monitor = getattr(lib, "scheduler", None)
+    return dict(
+        version=VERSION,
+        revision=b["version"],
+        timers=b["timers"],
+        last=getattr(monitor, "last", 0),
+        error=getattr(monitor, "error", ""),
+        paused=b["paused"],
+        review_hours=b.get("review_hours", 0),
+        health=dict(
+            scheduler=bool(monitor and monitor.thread.is_alive()),
+            specialists=bool(team and team.thread.is_alive()),
+            architecture=bool(getattr(lib, "monitor", None) and lib.monitor.is_alive()),
+        ),
+        pools=team.metrics() if team and hasattr(team, "metrics") else {},
+        queue=dict(Counter(x["kind"] for x in b["events"])),
+        events=b["history"][-20:][::-1],
+        policies=b["policies"],
+        defaults=DEFAULTS,
+        caps=CAPS,
+        audit=b["audit"],
+        owners=b["owners"],
+        sprints=b["sprints"],
+        plans=g.visible(s),
+        holds=b["holds"],
+    )
+
+
+def transition(s, lib, op, d):
+    from . import governance as g, handbooks
+
+    if op == "ops_tick":
+        return tick(s, lib)
+    if op == "ops_final":
+        return finalize(s, d)
+    if op == "ops_context":
+        return handbooks.inspect(s, lib, d)
+    if op == "ops_snapshot":
+        return overview(s, lib)
+    if op == "ops_action":
+        b = book(s)
+        act = d.get("action")
+        pid = d.get("project", "")
+        check(not pid or pid in s["projects"], "Unknown project.")
+        if act == "verify":
+            b["audit"] = handbooks.audit(s, lib)
+            return b["audit"]
+        if act == "backup":
+            enqueue(s, "Backup", priority=2)
+        elif act == "policy":
+            check(d.get("version") == b["version"], "Refresh settings.")
+            cfg = d["settings"]
+            check(
+                isinstance(cfg, dict) and set(cfg) <= set(DEFAULTS), "Unknown setting."
+            )
+            for k, v in cfg.items():
+                if k in CAPS:
+                    check(
+                        type(v) == int
+                        and (
+                            0
+                            if k in ("changes", "cloud", "corrections", "reassignments")
+                            else 1
+                        )
+                        <= v
+                        <= CAPS[k],
+                        "Check " + k,
+                    )
+                elif k == "effort":
+                    check(v in EFFORT, "Choose maximum effort.")
+                elif k == "allowed":
+                    check(
+                        isinstance(v, list)
+                        and all(isinstance(i, str) and len(i) < 130 for i in v),
+                        "Choose available models.",
+                    )
+                else:
+                    check(type(v) == bool, "Invalid policy value.")
+            b["policies"][pid] = cfg
+            b["version"] += 1
+        elif act == "schedule":
+            hours = d["hours"]
+            check(type(hours) == int and 0 <= hours <= 720, "Choose 0–720 hours.")
+            b["review_hours"] = hours
+            b["timers"].pop("Engineering review", None)
+        elif act == "pause":
+            b["paused"] = bool(d["paused"])
+        elif act == "engineer":
+            return g.engineer(s)
+        else:
+            return g.action(s, lib, d)
+        log(s, act, "Captain updated server operations", pid)
+        return {}
+    raise ValueError("Unknown operation")
+
+
+def mount(api, hub):
+    @api.get("/operations")
+    def status():
+        return hub.store.run("ops_snapshot", {})
+
+    @api.post("/operations/context")
+    def context(d: dict):
+        return hub.store.run("ops_context", d)
+
+    @api.post("/operations")
+    def action(d: dict):
+        try:
+            result = hub.store.run("ops_action", d)
+        except (TypeError, KeyError, IndexError):
+            raise ValueError("Check the operation fields.")
+        if d.get("action") == "engineer":
+            hub.agents.launch()
+        hub.library.scheduler.wake.set()
+        hub.changed()
+        return result

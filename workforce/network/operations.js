@@ -1,0 +1,160 @@
+window.workforceOps=(()=>{
+  const ops=()=>state.operations||{};
+  const api=(d,path="operations")=>window.maestroNetwork.request("POST",path,d);
+  const call=async d=>{const result=await api(d);if(modal.open)modal.close();await refresh(true);return result;};
+  const button=(op,title,id="",cls="")=>'<button type="button" class="'+cls+'" data-ops="'+op+'" data-id="'+esc(id)+'">'+esc(title)+'</button>';
+  const date=t=>t?new Date(t*1000).toLocaleString():"Pending";
+  const name=i=>A[i]?.name||state.specialists?.find(a=>a.id===i)?.name||"Unassigned";
+  const values=o=>Object.values(o||{});
+  const summary=(label,body)=>'<details class="op-fold"><summary>'+esc(label)+'</summary>'+body+'</details>';
+  const lines=items=>items.map(x=>'<div class="op-line">'+x+'</div>').join("");
+  const note=t=>'<small>'+esc(t)+'</small>';
+  const text=t=>'<p class="op-text">'+esc(t||"")+'</p>';
+  const choices=p=>p.team.map(a=>A[a]).filter(a=>a?.enabled&&a.runtime!=="Host inventory");
+  const timerNames={corrections:"Corrections per finding",failures:"Repeated failures",cycles:"Review cycles",reassignments:"Reassignments",depth:"Delegation depth",tasks:"Delegated tasks",idle:"Minutes without progress",minutes:"Assignment minutes",changes:"Model changes",projects:"Concurrent projects per agent",parallel:"Workers per assignment",assignments:"Concurrent assignments",cloud:"Cloud development calls per assignment"};
+  const number=(k,label,value,max,min=0)=>'<label>'+esc(label)+'<input type="number" required min="'+min+'" max="'+max+'" value="'+value+'" name="'+k+'"></label>';
+  const config=pid=>({...ops().defaults,...ops().policies?.[""],...ops().policies?.[pid]});
+  function policy(pid){
+    const cfg=config(pid),rev=ops().revision;
+    const models=new Set();
+    values(A).filter(a=>a.local&&(!pid||P[pid].team.includes(a.id))).forEach(a=>values(a.control?.catalog).forEach(c=>Object.keys(c.models).forEach(m=>models.add(m))));
+    show(pid?"Project execution limits":"Execution limits",note(pid?P[pid].name+" · Overrides workspace defaults":"Workspace defaults · New runs and tasks")+
+      '<div class="op-inputs">'+Object.entries(timerNames).map(([k,v])=>number(k,v,cfg[k],ops().caps[k],["corrections","reassignments","changes","cloud"].includes(k)?0:1)).join("")+'</div>'+
+      summary("Dynamic model routing",check("routing","Permit task-only overrides","yes",cfg.routing)+check("escalate","Permit provider changes","yes",cfg.escalate)+check("prefer_local","Prefer a local route when suitable","yes",cfg.prefer_local)+
+        select("effort","Maximum override effort",["low","medium","high","xhigh","max"],cfg.effort)+
+        note("Select permitted overrides. Each host must also report the model. The permanent runtime is unchanged. Cloud calls may be billed.")+
+        [...models].map(m=>check("allowed",m,m,cfg.allowed.includes(m))).join(""))+
+      (pid?check("inherit","Return to workspace defaults","yes",false):""),"Save",async(d,f)=>{
+        const settings=Object.fromEntries(Object.keys(timerNames).map(k=>[k,Number(d[k])]));
+        Object.assign(settings,{routing:!!d.routing,prefer_local:!!d.prefer_local,escalate:!!d.escalate,effort:d.effort,allowed:f.getAll("allowed")});
+        await call({action:"policy",project:pid,version:rev,settings:d.inherit?{}:settings});
+      });
+  }
+  function operations(){
+    const o=ops(),ready=Object.values(o.health||{}).every(Boolean)&&o.last&&!o.error;
+    const detail=lines(Object.entries(o.health||{}).map(([k,v])=>esc(k)+" · "+(v?"Running":"Stopped")))+
+      note("Last scheduler check · "+date(o.last))+
+      text(Object.entries(o.pools||{}).map(([k,v])=>k+" "+v).join(" · "))+
+      note("Pending events · "+(Object.entries(o.queue||{}).map(([k,v])=>k+" "+v).join(", ")||"None"));
+    return panel("Server operations",'<div class="pad op-box">'+
+      '<div class="op-row"><b>Workforce Server '+esc(o.version)+'</b>'+pill(o.paused?"Paused":ready?"Running":"Check services",ready&&!o.paused?"good":"warn")+'</div>'+
+      '<div class="actions">'+button("pause",o.paused?"Resume dispatch":"Pause dispatch")+button("policy","Execution limits")+button("schedule","Schedule")+'</div>'+
+      summary("Workers and timers",detail+lines(Object.entries(o.timers||{}).map(([n,v])=>esc(n+" · "+date(v))))+button("backup","Back up now"))+
+      summary("Recent operations",lines((o.events||[]).map(x=>'<b>'+esc(x.kind)+'</b> · '+esc(x.detail)+note(date(x.at))))||note("No events yet"))+'</div>');
+  }
+  function context(a,projects){
+    const audit=ops().audit?.[a.id];
+    const choices=[{id:"all",name:"Workspace"},...projects];
+    const saved=window.workforceScope?.[a.id]||{};
+    const html='<div class="pad op-box">'+select("opProject","Context scope",choices,choices.some(v=>v.id===saved.project)?saved.project:"all")+'<div id="op-scope"></div><div id="op-preview" aria-live="polite">Reading context…</div>'+
+      '<div class="actions">'+button("verify","Verify context",a.id)+
+      (a.runtime==="Host inventory"?"":'<button type="button" data-trial="'+esc(a.id)+'" data-understand="yes">Verify understanding</button>')+
+      '</div>'+note("Verification checks the configured sources. Verify understanding opens a private model test.")+'</div>';
+    setTimeout(()=>{
+      const el=document.querySelector("[name=opProject]"),target=$("#op-preview");
+      if(!el||!target||location.hash.split("/")[1]!==a.id)return;
+      let turn=0;
+      async function render(){
+        const n=++turn;
+        window.workforceScope??={};
+        window.workforceScope[a.id]={project:el.value,room:$("#op-scope select")?.value};
+        try{
+          const d=await api({agent:a.id,project:el.value==="all"?"":el.value,room:$("#op-scope select")?.value==="none"?"":$("#op-scope select")?.value||""},"operations/context");
+          if(!target.isConnected||n!==turn)return;
+          const l=d.layers;
+          target.innerHTML='<div class="op-row"><b>'+esc(l.role)+'</b>'+note("Handbook "+l.version)+'</div>'+
+          (audit?note("Checked "+date(audit.at)+" · "+(audit.warnings.join(" · ")||"All required sources present")):note("Verification pending"))+
+          (a.mcl?text("Reports to the Director of Engineering Excellence"):"")+
+          summary("Role handbook",text(l.duties))+summary("Workspace and Captain guidance",text(l.workspace)+text(l.handbook))+
+          summary("Runtime and skills",text(l.identity.runtime)+text(l.identity.skills)+lines(l.guides.map(g=>esc(g.name+" · v"+g.version))))+
+          (l.project?summary("Project and ownership",text(l.project.goal)+text(l.project.rules)+note("Leader · "+l.project.lead)+lines(l.ownership.map(x=>esc(x.paths.join(", ")))) )+summary("Execution limits",lines(Object.keys(timerNames).map(k=>esc(timerNames[k]+" · "+l.limits[k])))):"")+
+          (l.conversation?summary("Conversation",text(l.conversation.objective)+lines([...l.conversation.decisions,...l.conversation.open].map(v=>esc(v.speaker+" · "+v.text)))+lines(l.conversation.work.map(v=>esc(v.objective+" · "+v.state)))):"")+
+          (d.last?summary("Last dispatch · "+d.last.kind,note(date(d.last.at)+" · "+d.last.digest)+text(d.last.sections.join(" · "))):note("No recorded model dispatch since this update."));
+        }catch(e){target.textContent=e.message;}
+      }
+      el.onchange=()=>{
+        const rooms=Object.entries(state.talk.topics||{}).filter(([,v])=>v.project===el.value).map(([id,v])=>({id,name:v.title}));
+        $("#op-scope").innerHTML=rooms.length?select("opRoom","Conversation",[{id:"none",name:"Project only"},...rooms],rooms.some(v=>v.id===saved.room)?saved.room:"none"):"";
+        if($("#op-scope select"))$("#op-scope select").onchange=render;
+        render();
+      };
+      el.onchange();
+    },0);
+    return panel("Context",html);
+  }
+  function board(p){
+    const o=ops(),list=values(o.plans).filter(x=>x.project===p.id),ss=o.sprints?.[p.id]||{};
+    const rows=items=>items.map(x=>'<details class="op-fold"><summary>'+esc(x.task.slice(0,110))+' '+note(x.state+" · "+name(x.agent))+'</summary>'+
+      text(x.task)+text(x.reason||x.receipt)+note(x.jobs.length+" tasks · "+x.cycles+" corrections · "+x.calls+" cloud task calls")+
+      (x.paths.length?text("Write scope · "+x.paths.join(", ")):p.repo&&["Active","Next sprint","Backlog","Attention","Reviewing"].includes(x.state)?button("scope","Approve write paths",x.id):note("Read-only"))+
+      (x.room?'<p><a href="#'+p.id+'/conversation/'+esc(x.room.split(".")[2])+'">Open conversation</a></p>':"")+
+      (!x.jobs.length?'<div class="actions">'+["Now","Next sprint","Backlog"].filter(w=>w!==x.state).map(w=>button("move",w==="Now"?"Start now":w,x.id)).join("")+'</div>':"")+
+      lines(x.jobs.map(i=>state.jobs[i]).filter(Boolean).map(j=>esc(name(j.agent)+" · "+j.state+" · "+j.task.slice(0,90))+note([j.engine?.model,j.engine?.level,j.artifact?.commit?.slice(0,10)].filter(Boolean).join(" · "))+
+        (["queued","attention"].includes(j.state)?button("delegate","Task settings",j.id):"")))+
+      (x.state==="Attention"?button("extend","Allow more attempts",x.id):"")+'</details>').join("");
+    const sections=[["Current work",list.filter(x=>x.jobs.length&&x.state!=="Completed")],["Next sprint",list.filter(x=>x.state==="Next sprint")],["Backlog",list.filter(x=>x.state==="Backlog")]];
+    const owners=Object.entries(o.owners?.[p.id]||{});
+    return panel(ss.current?"Sprint "+ss.number+" · "+ss.state:"Sprint board",'<div class="pad op-box">'+
+      '<div class="actions">'+(ss.current?button("stopAfter","Stop after sprint",p.id):sections[1][1].length?button("start","Start next sprint",p.id,"primary"):"")+button("plan","Plan work",p.id)+button("policy","Limits",p.id)+'</div>'+
+      sections.map(([label,v])=>'<h3>'+label+' · '+v.length+'</h3>'+(rows(v)||note("No assignments"))).join("")+
+      summary("Completed",rows(list.filter(x=>x.state==="Completed"))||note("Nothing completed yet"))+
+      summary("Component ownership · "+owners.length,lines(owners.map(([k,v],i)=>button("owner",k,String(i))+note(name(v.primary)+(v.secondary?" · secondary "+name(v.secondary):"")+(v.manual?" · Captain override":""))))||note("Waiting for a mapped component"))+'</div>');
+  }
+
+  function planForm(p,job){
+    const cfg=config(p.id),agents=choices(p);
+    if(!agents.length)return toast("No available agents.");
+    const setup=job?"":field("task","Deliverable","",true)+select("when","Schedule",["Now","Next sprint","Backlog"],"Now")+
+      field("paths","Approved write paths, one per line (optional)","",true,true)+note("Leave paths blank for discussion or planning. Only allow specific project files or directories. Editing uses an isolated AI Box checkout.");
+    show(job?"Task settings":"Plan work",setup+(job?select("agent","Temporary contributor",agents,job.agent):note("Leader · "+name(p.lead)))+
+      '<div id="op-routes"></div>'+note("A temporary model applies to this task only. Cloud use may be billed."),job?"Apply":"Save",async d=>{
+        const data={action:job?"delegate":"plan",id:job?.assignment,job:job?.id,project:p.id,agent:d.agent||p.lead,task:d.task,paths:(d.paths||"").split("\n").map(x=>x.trim()).filter(Boolean),when:d.when};
+        if(d.choice&&d.choice!=="default"){
+          const [runtime,model]=JSON.parse(d.choice);data.route={runtime,model,level:d.level==="default"?"":d.level};
+        }else if(job?.temporary?.model)data.route={};
+        await call(data);
+      });
+    const agent=modal.querySelector("[name=agent]");
+    function options(){
+      const a=A[agent?.value||p.lead];
+      const routes=[{id:"default",name:"Permanent configuration"}];
+      if(cfg.routing&&a.local)for(const [runtime,c] of Object.entries(a.control?.catalog||{})){
+        for(const m of Object.keys(c.models))if(cfg.allowed.includes(m)&&(cfg.escalate||runtime===a.runtime))routes.push({id:JSON.stringify([runtime,m]),name:m});
+      }
+      $("#op-routes").innerHTML=select("choice","Task model",routes,job?.temporary?.model?JSON.stringify([job.temporary.runtime,job.temporary.model]):"default")+'<div id="op-effort"></div>';
+      const pick=modal.querySelector("[name=choice]");
+      pick.onchange=()=>{
+        const levels=["minimal","low","medium","high","xhigh","max"];
+        if(pick.value==="default"){$("#op-effort").innerHTML="";return;}
+        const [runtime,m]=JSON.parse(pick.value);
+        const available=a.control.catalog[runtime].models[m].filter(x=>levels.indexOf(x)<=levels.indexOf(cfg.effort));
+        $("#op-effort").innerHTML=select("level","Reasoning effort",[{id:"default",name:"Automatic (up to medium)"},...available],job?.temporary?.level||"default");
+      };
+      pick.onchange();
+    }
+    if(agent)agent.onchange=options;options();
+  }
+  document.addEventListener("click",async e=>{
+    const el=e.target.closest("[data-ops]");if(!el)return;
+    const {ops:act,id}=el.dataset,o=ops(),p=P[route];
+    try{
+      if(act==="policy")return policy(id);
+      if(act==="schedule")return show("Recurring checks",number("hours","Engineering review interval in hours",o.review_hours,720)+note("Zero turns off recurring engineering review. Event-driven checks continue. Scheduled reviews use the configured model and may be billed."),"Save",d=>call({action:act,hours:Number(d.hours)}));
+      if(act==="start")return show("Start next sprint",select("count","After this sprint",[{id:"1",name:"Stop and report"},{id:"2",name:"Continue for one more sprint"},{id:"-1",name:"Continue until scheduled work runs out"}],"1")+check("publish","Publish verified source to a new GitHub sprint branch on completion","yes",false)+note("Only scheduled work is included. Backlog remains untouched."),"Start",d=>call({action:act,project:id,count:Number(d.count),publish:!!d.publish}));
+      if(act==="plan"||act==="delegate")return planForm(p,state.jobs[id]);
+      if(act==="scope")return show("Approve write paths",text(o.plans[id].task)+field("paths","Project files or directories, one per line","",true,true)+note("Active work resumes under the same assignment. Scheduled work stays queued. Project rules still apply."),"Approve",d=>call({action:act,project:p.id,id,paths:d.paths.split("\n").map(v=>v.trim()).filter(Boolean)}));
+      if(act==="extend")return show("Extend this assignment",number("extra","Additional attempts",1,5,1)+note("Restarts the assignment clock and adds this allowance to corrections, cycles, delegated tasks, cloud calls, model changes and reassignments. History is retained."),"Continue",d=>call({action:act,project:p.id,id,extra:Number(d.extra)}));
+      if(act==="owner"){
+        const [component,v]=Object.entries(o.owners[p.id])[Number(id)],agents=choices(p);
+        return show("Component ownership",text(component)+select("primary","Primary owner",agents,v.primary)+select("secondary","Secondary owner",[{id:"none",name:"No secondary"},...agents],v.secondary||"none"),"Save",d=>call({action:act,project:p.id,component,primary:d.primary,secondary:d.secondary==="none"?"":d.secondary}));
+      }
+      if(act==="pause")return call({action:act,paused:!o.paused});
+      if(act==="move")return call({action:act,id,project:p.id,when:el.textContent==="Start now"?"Now":el.textContent});
+      await call({action:act,project:p?.id||""});
+      if(act==="verify")toast("Context sources checked.");
+      if(act==="backup")toast("Backup queued.");
+    }catch(err){toast(err.message);}
+  });
+  return {operations,context,board};
+})();
+

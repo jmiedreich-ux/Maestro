@@ -158,6 +158,7 @@ def run_cli(config, root, context, beat):
                         "rules",
                         "checkpoint",
                         "reassign",
+                        "edits",
                     )
                 }
             finally:
@@ -272,7 +273,10 @@ def execute(client, cfg, pool=None):
     )
     if not bundle:
         return False
-    selected = next(item for route, item in routes if route == bundle["job"]["engine"])
+    selected = next((item for route, item in routes if route == bundle["job"]["engine"]),None)
+    if selected is None:
+        if not bundle.get("execution") or not isinstance(client,HostClient):raise ValueError("Unsupported runtime override")
+        selected=cfg
     config = {**cfg, **selected, "transport": selected.get("transport", "cli")}
     args = (client, config, projects, bundle)
     if pool is not None:
@@ -301,7 +305,9 @@ def perform(client, cfg, projects, bundle):
             )
         if item.get("shared"):
             bundle["shared"] = str(Path(item["shared"]).resolve())
-        if cfg["runtime"] == "Host inventory":
+        if bundle.get("execution") and isinstance(client,HostClient) and hasattr(client.store,"perform_scope"):
+            answer=client.store.perform_scope(cfg,root,bundle,beat)
+        elif cfg["runtime"] == "Host inventory":
             answer = {"result": inventory(root)}
         elif cfg.get("transport") == "files":
             answer = mailbox(cfg, bundle, beat)

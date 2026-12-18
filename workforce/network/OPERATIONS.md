@@ -1,0 +1,35 @@
+# Workforce Server 0.5.0 operations
+
+## 0. Service and orchestration
+
+The private Network user service starts the Hub, local Runtime Clients, Library and architecture monitor. It does not need cron or an open SSH connection. Office SQLite serializes state transitions. Runtime tasks, review dependencies, timers, work limits and due events persist. A scheduler checks due events approximately every three seconds, checks progress every 15 seconds, refreshes ownership every five minutes and queues daily context checks and SQLite backups. External Git and backup work runs outside the database transaction on the scheduler thread. Long operations can delay its next tick. Inspect failed receipts before retrying. The two database snapshots are individually verified. Take a stopped-service copy for a coordinated restore. Monitor available disk for backups and Git caches.
+
+Settings → Server operations shows scheduler, specialist and map health, timers, limits, queue and recent events. Pause holds new assignment dispatch and pending integrations. It does not kill in-flight work, chat or independent reviews. The specialist team has separate Library, conversation and review workers with one local inference slot and three cloud slots. Development capacity is governed separately. Scheduled DEE monitoring is off by default and uses the existing evidence collection when enabled.
+
+## 1–2. Starting context
+
+The versioned role instructions live in handbooks.py. The Captain's workspace handbook, published skill assignments and existing memories retain their own authority and provenance. Scope narrows from identity and role to project, component, active conversation and task. Do not treat old plans or messages as new instructions. Inspect Workforce → agent → Context. Verify context checks required sources. Verify understanding opens a separate private skill test where supported. The dispatch fingerprint records metadata, not a transcript or proof of comprehension. Oliver remains inventory-only unless expressly configured otherwise.
+
+## 3–4. Scope and scheduling
+
+Use Assignments → Plan work. Now creates a Leader task immediately. Next sprint waits for Captain start. Backlog stays unscheduled. A standalone “let’s implement that” in a project topic uses its objective, “add that to the next sprint” queues it and “put that in the backlog” defers it. A command is not general natural-language classification. Approve write paths for source work. Read-only requests cannot edit. Project restrictions still apply.
+
+Start next sprint selects the scheduled set. Stop and report is the default. You can opt into one additional sprint or continue until the scheduled queue empties, and revoke continuation. Explicit immediate work can join an active sprint. Scope ends after assignment checks, independent sprint inputs, DEE review and any necessary integration. The sprint review goes to project chat.
+
+## 5–6. Boundaries
+
+Workspace limits can be overridden in a project. Defaults include three corrections per finding, two identical failures for repeated-failure escalation, three correction cycles, two reassignments, depth three, twenty delegated tasks, 15 idle minutes and 120 assignment minutes. A failed task can pause earlier. The Captain can extend a held assignment. Review the additional allowances listed in that dialog. Only verified in-scope head findings are eligible for an automatic correction. Missing evidence and scope questions need attention.
+
+Temporary model and effort requests must fit the configured allowlist, enabled workspace models and fresh local host capabilities. Explicit routes apply to one task. Default routing retains the agent configuration. Local preference is advisory. Controlled source work uses host Codex or Claude CLI. The cloud counter counts task starts, not billed tokens or specialist calls.
+
+## 7–9. Ownership and execution
+
+The server ranks eligible project members using ownership, continuity, component experience and role. A Captain override pins primary and optional secondary. Use Task settings to delegate a queued task temporarily. One agent may run one assignment task per project at a time within configured cross-project limits. Different agents can work on disjoint portions of one assignment. Overlapping write paths on a repository wait. Worktrees isolate changes and a moving baseline or integration conflict stops delivery.
+
+The MCL Engineer reports to the Director of Engineering Excellence, maintains Maestro.Components in its own project and protects existing consumer versions. The Director advises and reviews independently. Existing component pins take precedence.
+
+## 10. Review and delivery
+
+The local service applies bounded, unique text replacements or additions within approved relative paths using a detached checkout. It does not execute repository build scripts. Verification includes applicable syntax checks and Git whitespace checks. Arrange relevant project-specific validation separately. The Reviewer and DEE receive bounded numbered evidence. The Librarian reviews knowledge and provenance. Incomplete review or flagged blockers stop automatic sprint completion. Consult project chat and the assignment record.
+
+Integration records local refs under refs/maestro/integrated in the private delivery cache. An explicit sprint publication choice creates codex/sprint-<scope> and verifies its remote revision. This does not merge a branch or deploy an application. Standalone source integration remains local. Existing Network release publication is independent of this switch.

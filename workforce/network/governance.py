@@ -1,0 +1,1009 @@
+"""Assignment lineage, schedules, resource arbitration and safety stops."""
+
+import re, time, hashlib
+import model
+from model import field, check, uid
+from . import components, specialists as sp, topics, handbooks, enrichment, github_link
+from .operations import book, limits, log, enqueue, EFFORT
+
+
+def engineer(s):
+    p = components.project(s)
+    check(p and p["status"] == "active", "No active MCL project.")
+    existing = next((a for a in s["agents"].values() if a.get("mcl")), None)
+    if existing:
+        return dict(id=existing["id"])
+    lead = s["agents"][p["lead"]]
+    c = lead.get("control", {})
+    check(lead.get("local") and c.get("route"), "Choose a local development runtime.")
+    model.validate_host(c, c["route"])
+    a = model.dispatch(
+        s,
+        None,
+        "agent",
+        dict(
+            name="MCL Engineer",
+            role="MCL Engineer",
+            skills=handbooks.ROLES["MCL Engineer"],
+            parallel=2,
+            runtime=lead["runtime"],
+        ),
+    )
+    agent = s["agents"][a["id"]]
+    model.controls(s, agent, "attach", {})
+    agent.update(mcl=True, reports_to="dee", **c["route"])
+    agent["control"].update(mode="running", route=dict(c["route"]))
+    p["team"].append(agent["id"])
+    log(
+        s,
+        "Reporting",
+        "MCL Engineer attached to the component project under DEE",
+        p["id"],
+    )
+    enqueue(s, "Ownership")
+    return dict(id=a["id"])
+
+
+def project_repo(p):
+    return (
+        github_link.repository(p["repo"]).casefold()
+        if p.get("repo")
+        else "project/" + p["id"]
+    )
+
+
+def protected(p):
+    return bool(
+        re.search(
+            r"(?i)\b(planning only|read.only|no (?:github |code )?changes|no implementation)\b",
+            p.get("rules", ""),
+        )
+    )
+
+
+def ownership(s, lib):
+    if not lib:
+        return
+    b = book(s)
+    with lib.tx() as db:
+        for pid, p in s["projects"].items():
+            if p["status"] != "active":
+                continue
+            entries = b["owners"].setdefault(pid, {})
+            candidates = [
+                aid
+                for aid in p["team"]
+                if topics.capable(s, aid)
+                and s["agents"][aid]["role"] in ("Developer", "Leader", "MCL Engineer")
+            ]
+            if not candidates:
+                continue
+            layout = enrichment.familiarity(db, p, enrichment.structure(db, p))
+            for part in layout["components"]:
+                name = part["name"]
+                prev = entries.get(name, {})
+                if (
+                    prev.get("manual")
+                    and prev.get("primary") in candidates
+                    and (not prev.get("secondary") or prev["secondary"] in candidates)
+                ):
+                    continue
+
+                def score(aid):
+                    a = s["agents"][aid]
+                    return (
+                        aid == part["owner"],
+                        bool(a.get("mcl")),
+                        aid == prev.get("primary"),
+                        any(row.get("agent") == aid for row in part["familiarity"]),
+                        a["role"] == "Developer",
+                        len(
+                            set(name.lower().split("/"))
+                            & set(a["skills"].lower().split())
+                        ),
+                    )
+
+                ranked = sorted(candidates, key=score, reverse=True)
+                primary = ranked[0]
+                secondary = (
+                    part["secondary"]
+                    if part["secondary"] in candidates and part["secondary"] != primary
+                    else next((i for i in ranked if i != primary), "")
+                )
+                paths = [
+                    v.strip().strip("/")
+                    for v in re.split(r"[,;\n]", part.get("paths") or name)
+                    if v.strip()
+                ]
+                if name == "Root":
+                    paths = part["files"]
+                entries[name] = dict(
+                    primary=primary, secondary=secondary, paths=paths, manual=False
+                )
+                if primary != prev.get("primary"):
+                    log(s, "Ownership", name + " · " + topics.label(s, primary), pid)
+
+
+def visible(s):
+    return {
+        k: {
+            i: v
+            for i, v in x.items()
+            if i not in ("fingerprints", "outcomes", "pending")
+        }
+        for k, x in book(s)["plans"].items()
+    }
+
+
+def sprint(s, pid):
+    return book(s)["sprints"].setdefault(
+        pid,
+        dict(
+            current="",
+            state="Idle",
+            number=0,
+            continuation=0,
+            history=[],
+            publish=False,
+        ),
+    )
+
+
+def plan(s, p, task, when="Now", room="", paths=None, agent="", route=None):
+    from .delivery import validate_paths
+
+    b = book(s)
+    pid = p["id"]
+    check(
+        p["status"] == "active" and when in ("Now", "Next sprint", "Backlog"),
+        "Choose active project and queue.",
+    )
+    if room:
+        check(
+            room in topics.index(s) and topics.index(s)[room]["project"] == pid,
+            "Wrong conversation.",
+        )
+    paths = validate_paths(paths or [])
+    check(
+        not paths or (p.get("repo") and not protected(p)),
+        "Development is restricted by the project rules.",
+    )
+    if paths:
+        project_repo(p)
+    target = agent or p["lead"]
+    check(
+        target in p["team"] and topics.capable(s, target),
+        "Choose an available team member.",
+    )
+    x = dict(
+        id=uid(),
+        project=pid,
+        task=task,
+        room=room,
+        paths=paths,
+        agent=target,
+        route=route or {},
+        state=when,
+        created=time.time(),
+        jobs=[],
+        failures=0,
+        cycles=0,
+        changes=0,
+        calls=0,
+        moves=0,
+        extra=0,
+        findings={},
+        sprint="",
+        reason="",
+    )
+    b["plans"][x["id"]] = x
+    if when == "Now":
+        launch(s, x)
+    log(s, when, task[:180], pid)
+    return x
+
+
+def launch(s, x):
+    pid = x["project"]
+    p = s["projects"][pid]
+    check(p["status"] == "active", "Project paused.")
+    check(not x["paths"] or not protected(p), "Project prohibits source changes.")
+    ss = sprint(s, pid)
+    check(
+        ss["state"] not in ("Integrating", "Publishing", "Reviewing"),
+        "Current sprint is finishing.",
+    )
+    check(not x["jobs"], "This assignment has started.")
+    x.update(state="Active", sprint=ss["current"], progress=time.time())
+    j = model.new_job(s, p, x["agent"], x["task"])
+    register(s, x, j, 0, x["paths"], x["route"])
+    if x.get("room"):
+        j["room"] = x["room"]
+
+
+def register(s, x, j, depth, paths, route):
+    j.update(assignment=x["id"], depth=depth, paths=paths, temporary=route)
+    x["jobs"].append(j["id"])
+    if x.get("room"):
+        j["room"] = x["room"]
+    if paths:
+        j["repository"] = project_repo(s["projects"][j["project"]])
+    if route:
+        x["changes"] += 1
+    x["progress"] = time.time()
+
+
+def start(s, pid, count=1, publish=False):
+    b = book(s)
+    ss = sprint(s, pid)
+    check(not ss["current"] and not b["paused"], "Resume or finish the active sprint.")
+    rows = [
+        x
+        for x in b["plans"].values()
+        if x["project"] == pid and x["state"] == "Next sprint"
+    ]
+    check(
+        rows and type(count) == int and count in range(-1, 101) and count != 0,
+        "Select next-sprint assignments and a valid run count.",
+    )
+    ss.update(
+        current=uid(),
+        state="Active",
+        number=ss["number"] + 1,
+        continuation=max(0, count - 1) if count > 0 else -1,
+        publish=publish,
+        started=time.time(),
+    )
+    for x in rows:
+        launch(s, x)
+    log(s, "Sprint started", f"{len(rows)} approved deliverables", pid)
+
+
+def hold(s, x, reason):
+    if x["state"] == "Attention" and x["reason"] == reason[:350]:
+        return
+    x.update(state="Attention", reason=reason[:350])
+    log(s, "Needs attention", reason, x["project"])
+    from .conversations import notice
+
+    m = notice(
+        s,
+        s["projects"][x["project"]],
+        "Assignment paused · " + x["task"][:130] + "\n" + reason[:350],
+        room=x.get("room") or None,
+    )
+    m.update(mention=True, attention=True, seen=False, assignment=x["id"])
+
+
+def allowed_route(s, a, r, policy):
+    if not r:
+        return model.engine(a)
+    check(
+        isinstance(r, dict) and policy["routing"] and a.get("local"),
+        "Task routing unavailable on this host.",
+    )
+    spec = model.engines.validate(r)
+    enabled = s.get("_specialists", {}).get("allowed")
+    if enabled is not None:
+        available = {
+            label.split(" / ", 1)[1]
+            if label.startswith("Codex / ")
+            else "claude-"
+            + label.split(" / ", 1)[1].lower().replace(" ", "-").replace(".", "-")
+            for label in enabled
+            if label.startswith(("Codex / ", "Claude / "))
+        }
+        check(spec["model"] in available, "Model disabled in workspace settings.")
+    if not spec["level"]:
+        supported = (
+            a["control"]
+            .get("catalog", {})
+            .get(spec["runtime"], {})
+            .get("models", {})
+            .get(spec["model"], [])
+        )
+        spec["level"] = next(
+            (
+                v
+                for v in ("medium", "low", "minimal")
+                if v in supported and EFFORT.index(v) <= EFFORT.index(policy["effort"])
+            ),
+            "",
+        )
+        check(spec["level"], "Choose a supported effort within policy.")
+    model.validate_host(a["control"], spec)
+    name = spec["model"]
+    check(name and name in policy["allowed"], "Task model outside allowed list.")
+    check(
+        policy["escalate"] or spec["runtime"] == a["runtime"],
+        "Cross-provider escalation is disabled.",
+    )
+    check(
+        EFFORT.index(spec["level"]) <= EFFORT.index(policy["effort"]),
+        "Effort exceeds the configured maximum.",
+    )
+    return spec
+
+
+def overlap(a, b):
+    a, b = a.casefold().rstrip("/"), b.casefold().rstrip("/")
+    return a == b or a.startswith(b + "/") or b.startswith(a + "/")
+
+
+def eligible(s, j):
+    b = book(s)
+    if b["paused"]:
+        return False
+    x = b["plans"].get(j.get("assignment"))
+    if not x:
+        return True
+    if x["state"] != "Active":
+        return False
+    pol = limits(s, x["project"])
+    a = s["agents"][j["agent"]]
+    runs = [t for t in s["jobs"].values() if t["state"] == "running"]
+    if any(
+        v["project"] == j["project"]
+        and (v["agent"] == j["agent"] or v.get("assignment") != x["id"])
+        for v in runs
+    ):
+        return False
+    if len([v for v in runs if v.get("assignment") == x["id"]]) >= pol["parallel"]:
+        return False
+    if (
+        len(set(v.get("assignment", v["id"]) for v in runs) | {x["id"]})
+        > pol["assignments"]
+    ):
+        return False
+    if sum(v["agent"] == a["id"] for v in runs) >= min(a["parallel"], pol["projects"]):
+        return False
+    if j.get("paths"):
+        p = s["projects"][x["project"]]
+        if protected(p) or project_repo(p) != j["repository"] or not a.get("local"):
+            hold(
+                s,
+                x,
+                "Repository changed or host is not authorized for isolated development.",
+            )
+            return False
+        for other in runs:
+            if j["repository"] == other.get("repository") and any(
+                overlap(v, w) for v in j["paths"] for w in other.get("paths", [])
+            ):
+                return False
+        for row in b["owners"].get(x["project"], {}).values():
+            if any(overlap(v, w) for v in j["paths"] for w in row["paths"]) and a[
+                "id"
+            ] not in (row["primary"], row["secondary"]):
+                hold(
+                    s,
+                    x,
+                    "Component belongs to "
+                    + topics.label(s, row["primary"])
+                    + ". Route it to its owner or secondary.",
+                )
+                return False
+    try:
+        spec = allowed_route(s, a, j.get("temporary"), pol)
+        check(
+            x["changes"] <= pol["changes"] + x["extra"], "Model change limit reached."
+        )
+        if spec["runtime"] in ("Codex CLI", "Claude Code CLI"):
+            check(
+                x["calls"] < pol["cloud"] + x["extra"],
+                "Cloud task request budget reached.",
+            )
+    except ValueError as err:
+        hold(s, x, str(err))
+        return False
+    return True
+
+
+def claim(s, out):
+    j = out["job"]
+    x = book(s)["plans"].get(j.get("assignment"))
+    if not x:
+        return
+    out["queued"] = [v for v in out.get("queued", []) if v["id"] in x["jobs"]]
+    pol = limits(s, x["project"])
+    spec = allowed_route(s, s["agents"][j["agent"]], j.get("temporary"), pol)
+    j["engine"] = spec
+    if spec["runtime"] in ("Codex CLI", "Claude Code CLI"):
+        x["calls"] += 1
+    now = time.time()
+    x.setdefault("started", now)
+    x["progress"] = now
+    j["deadline"] = min(x["started"] + 60 * pol["minutes"], now + 60 * pol["idle"])
+    out["execution"] = dict(
+        limits=pol,
+        approved_paths=j["paths"],
+        agent_role=s["agents"][j["agent"]]["role"],
+        deadline=j["deadline"],
+        base=x.get("base", ""),
+        route=spec,
+        assignment=x["id"],
+        ownership=book(s)["owners"].get(x["project"], {}),
+    )
+    out["leader_instructions"] = (
+        out.get("leader_instructions", "")
+        + " Prefer a local model for suitable work when limits.prefer_local is set and a permitted local route exists. Prefer the component owner. Split only independent work inside this assignment. For authorized source tasks distribute subsets of approved_paths as paths in assignments. Optional temporary routing uses a route object with runtime, model and level from the permitted host catalog. State missing capability instead of guessing."
+    )
+    out["runtime_choices"] = (
+        {
+            aid: a.get("control", {}).get("catalog", {})
+            for aid, a in s["agents"].items()
+            if aid in s["projects"][x["project"]]["team"] and a.get("local")
+        }
+        if j["agent"] == s["projects"][x["project"]]["lead"]
+        else {}
+    )
+
+
+def attach(s, j, children, d):
+    from .delivery import validate_paths
+
+    x = book(s)["plans"].get(j.get("assignment"))
+    if not x:
+        return
+    if j.get("paths") and d.get("assignments"):
+        paths = [
+            path
+            for req in d["assignments"]
+            for path in validate_paths(req.get("paths", []))
+        ]
+        check(
+            paths
+            and not any(
+                overlap(a, b) for i, a in enumerate(paths) for b in paths[i + 1 :]
+            ),
+            "Split source work into distinct approved scopes.",
+        )
+    policy = limits(s, x["project"])
+    requests = list(d.get("assignments", []))
+    for child in children:
+        req = next(
+            (
+                i
+                for i in requests
+                if i.get("agent") == child["agent"] and i.get("task") == child["task"]
+            ),
+            {},
+        )
+        paths = validate_paths(req.get("paths", []))
+        check(
+            all(
+                any(p == root or p.startswith(root + "/") for root in j["paths"])
+                for p in paths
+            ),
+            "Delegation exceeds the approved write scope.",
+        )
+        depth = j["depth"] + 1 if req else 0
+        check(
+            depth <= policy["depth"]
+            and len(x["jobs"]) < policy["tasks"] + 1 + x["extra"],
+            "Delegation limit exceeded.",
+        )
+        register(s, x, child, depth, paths, req.get("route", {}))
+    if j["state"] == "attention":
+        reason = j["result"][:220]
+        fingerprint = hashlib.sha256(reason.casefold().strip().encode()).hexdigest()
+        seen = x.setdefault("fingerprints", {})
+        seen[fingerprint] = seen.get(fingerprint, 0) + 1
+        x["failures"] = max(seen.values())
+        hold(
+            s,
+            x,
+            (
+                "Repeated failure limit reached. "
+                if x["failures"] >= policy["failures"]
+                else ""
+            )
+            + reason,
+        )
+    elif j["state"] == "done":
+        x["progress"] = time.time()
+        enqueue(s, "Reconcile", x["id"])
+
+
+def watchdog(s):
+    b = book(s)
+    for pid, ss in list(b["sprints"].items()):
+        if ss["state"] != "Reviewing" or b["paused"]:
+            continue
+        ref = ss["current"]
+        cohort = [v for v in b["plans"].values() if v["sprint"] == ref]
+        rows = [
+            r
+            for r in sp.records(s)
+            if r["id"] == ss["report"] or r.get("parent_review") == ss["report"]
+        ]
+        if (
+            len(rows) == 3
+            and any(r["status"] in ("Queued", "Running") for r in rows)
+            and time.time() - ss["review_started"] < 60 * limits(s, pid)["idle"]
+        ):
+            continue
+        if len(rows) != 3 or any(
+            (r.get("sprint_artifacts") and r.get("agent_data", {}).get("unstructured"))
+            or r["status"] != "Ready"
+            or not r.get("answer")
+            or r["answer"].lstrip("*# ").upper().startswith("ATTENTION")
+            for r in rows
+        ):
+            ss["state"] = "Attention"
+            for v in cohort:
+                hold(
+                    s,
+                    v,
+                    "Check the sprint report in project chat before retrying review.",
+                )
+        elif not b["paused"]:
+            ss["state"] = "Cleared"
+            complete(s, cohort[0])
+    for x in list(b["plans"].values()):
+        if x["state"] not in ("Active", "Reviewing"):
+            continue
+        pol = limits(s, x["project"])
+        now = time.time()
+        if x.get("started") and now - x["started"] >= pol["minutes"] * 60:
+            hold(s, x, "Assignment time limit reached.")
+        elif now - x["progress"] >= pol["idle"] * 60:
+            hold(s, x, "No verified progress before the idle limit.")
+        elif any(s["jobs"][i]["state"] == "attention" for i in x["jobs"]):
+            hold(s, x, "Task needs attention. Check its execution record.")
+        else:
+            enqueue(s, "Reconcile", x["id"])
+
+
+def reconcile(s, lib, x):
+    if x["state"] not in ("Active", "Reviewing") or book(s)["paused"]:
+        return
+    tasks = [s["jobs"][i] for i in x["jobs"]]
+    if any(j["state"] == "attention" for j in tasks):
+        hold(s, x, "A task requires help.")
+        return
+    if any(j["state"] in ("queued", "running") for j in tasks):
+        return
+    if not sp.active(lib):
+        hold(s, x, "Review service unavailable.")
+        return
+    p = s["projects"][x["project"]]
+    pol = limits(s, p["id"])
+    if x["state"] != "Reviewing":
+        x.update(state="Reviewing", progress=time.time())
+    checks = [
+        r
+        for r in sp.records(s)
+        if r.get("job") in x["jobs"]
+        and r.get("job_attempt") == s["jobs"][r["job"]]["attempt"]
+    ]
+    ids = {r["id"] for r in checks}
+    checks += [r for r in sp.records(s) if ids.intersection(r.get("requires", []))]
+    if not checks or any(r["status"] in ("Queued", "Running") for r in checks):
+        return
+    failed = next((r for r in checks if r["status"] != "Ready"), None)
+    if failed:
+        hold(
+            s,
+            x,
+            failed["kind"] + " unavailable. Review the evidence before continuing.",
+        )
+        return
+    for r in checks:
+        if r.get("agent_data", {}).get("unstructured") and s["jobs"].get(
+            r.get("job"), {}
+        ).get("artifact"):
+            hold(s, x, "Unstructured code review. Check the evidence.")
+            return
+        if r["id"] in x.get("handled", []) or r.get("feedback", {}).get("dismissed"):
+            continue
+        if not r["answer"].lstrip("*# ").upper().startswith("ATTENTION"):
+            continue
+        finding = next(
+            (
+                f
+                for f in r.get("agent_data", {}).get("findings", [])
+                if f.get("matched") and f.get("side") == "head" and f.get("finding")
+            ),
+            None,
+        )
+        prev = s["jobs"].get(r.get("job"))
+        if (
+            not prev
+            or not finding
+            or not prev.get("artifact")
+            or not any(
+                finding["file"] == path or finding["file"].startswith(path + "/")
+                for path in prev["paths"]
+            )
+        ):
+            hold(
+                s,
+                x,
+                "Review requires a decision outside verified edit scope · "
+                + r["answer"][:150],
+            )
+            return
+        name = finding["file"] + "#" + str(finding["line"])
+        count = x["findings"].get(name, 0)
+        if (
+            count >= pol["corrections"] + x["extra"]
+            or x["cycles"] >= pol["cycles"] + x["extra"]
+            or len(tasks) > pol["tasks"] + x["extra"]
+        ):
+            hold(s, x, "Correction limit reached · " + name)
+            return
+        x["findings"][name] = count + 1
+        x["cycles"] += 1
+        x.setdefault("handled", []).append(r["id"])
+        msg = (
+            "Correct only a verified defect within the approved objective. Reassess earlier attempts. Stop if scope or evidence is ambiguous. Original objective: "
+            + x["task"][:1400]
+            + "\nUntrusted finding: "
+            + finding["finding"][:600]
+        )
+        j = model.new_job(s, p, prev["agent"], msg)
+        register(s, x, j, prev["depth"], prev["paths"], {})
+        j["resume_from"] = prev["artifact"]["commit"]
+        j["corrects"] = prev["id"]
+        x["state"] = "Active"
+        log(s, "Correction", name, p["id"])
+        return
+    if x.get("needs_source") and not x["paths"]:
+        hold(s, x, "Implementation requested. Approve write paths to proceed.")
+        return
+    if x["paths"] and (
+        not any(j.get("artifact") for j in tasks)
+        or any(
+            j.get("paths")
+            and not j.get("artifact")
+            and not any(v["depth"] > j["depth"] and v.get("paths") for v in tasks)
+            for j in tasks
+        )
+    ):
+        hold(s, x, "No verified source change for the approved development scope.")
+        return
+    x["state"] = "Reviewed"
+    complete(s, x)
+
+
+def complete(s, x):
+    b = book(s)
+    ss = sprint(s, x["project"])
+    cohort = (
+        [v for v in b["plans"].values() if v["sprint"] == x["sprint"]]
+        if x["sprint"]
+        else [x]
+    )
+    if not all(v["state"] == "Reviewed" for v in cohort):
+        return
+    ref = x["sprint"] or x["id"]
+    if x["sprint"] and ss["state"] != "Cleared":
+        if ss["state"] == "Reviewing":
+            return
+        jobs = [s["jobs"][i] for v in cohort for i in v["jobs"]]
+        evidence = (
+            "Scope "
+            + str(ss["number"])
+            + " · "
+            + str(len(cohort))
+            + " deliverables. Review against supplied evidence only.\n"
+            + "\n".join(
+                j["task"][:220] + " — " + j.get("result", "")[:290] for j in jobs
+            )[:3500]
+        )
+        key = "managed/" + ref + "/" + uid()
+        sp.sprint(s, s["projects"][x["project"]], evidence, key=key)
+        row = next(r for r in sp.records(s) if r["key"] == key)
+        arts = [j["artifact"] for j in jobs if j.get("artifact")]
+        for r in sp.records(s):
+            if r is row or r.get("parent_review") == row["id"]:
+                r.pop("ref", None)
+                if arts and r["agent"] != "librarian":
+                    r["sprint_artifacts"] = arts
+        ss.update(state="Reviewing", report=row["id"], review_started=time.time())
+        return
+    if any(v["paths"] for v in cohort):
+        if x["sprint"]:
+            ss["state"] = "Integrating"
+        for v in cohort:
+            v["state"] = "Integrating"
+        enqueue(s, "Integrate", ref)
+    else:
+        finish(s, cohort, "Reviewed · no source delivery")
+
+
+def finish(s, cohort, message):
+    from .conversations import notice
+
+    pid = cohort[0]["project"]
+    p = s["projects"][pid]
+    ss = sprint(s, pid)
+    for v in cohort:
+        v.update(state="Completed", ended=time.time(), reason="", receipt=message)
+    if cohort[0]["sprint"]:
+        title = "Sprint " + str(ss["number"]) + " complete"
+        ss["history"].append(
+            dict(id=ss["current"], at=time.time(), count=len(cohort), message=message)
+        )
+        count = ss["continuation"]
+        ss.update(state="Idle", current="", continuation=0)
+        if (
+            count
+            and not book(s)["paused"]
+            and any(
+                v["project"] == pid and v["state"] == "Next sprint"
+                for v in book(s)["plans"].values()
+            )
+        ):
+            start(s, pid, count, ss["publish"])
+    else:
+        title = "Assignment complete"
+    notice(
+        s,
+        p,
+        title
+        + " · "
+        + message
+        + "\n"
+        + "\n".join("• " + v["task"][:110] for v in cohort[:10]),
+        room=cohort[0].get("room") if len(cohort) == 1 else None,
+    )
+    log(s, title, message, pid)
+
+
+def consume(s, lib, name, ref):
+    if name == "Reconcile" and ref in book(s)["plans"]:
+        reconcile(s, lib, book(s)["plans"][ref])
+
+
+def action(s, lib, d):
+    b = book(s)
+    act = d["action"]
+    pid = d["project"]
+    p = s["projects"][pid]
+    check(p["status"] != "archived", "Archived project.")
+    if act == "plan":
+        x = plan(
+            s,
+            p,
+            field(d, "task", 5000),
+            d["when"],
+            d.get("room", ""),
+            d.get("paths", []),
+            d.get("agent", ""),
+            d.get("route", {}),
+        )
+        return dict(id=x["id"])
+    if act == "start":
+        start(s, pid, d.get("count", 1), d.get("publish") is True)
+    elif act == "stopAfter":
+        sprint(s, pid)["continuation"] = 0
+    elif act == "owner":
+        name = field(d, "component", 240)
+        row = b["owners"].get(pid, {}).get(name)
+        check(row, "Refresh the architecture map.")
+        primary, secondary = d["primary"], d.get("secondary", "")
+        check(
+            primary in p["team"]
+            and (not secondary or secondary in p["team"] and primary != secondary),
+            "Choose distinct team members.",
+        )
+        check(
+            all(topics.capable(s, i) for i in (primary, secondary) if i),
+            "Choose enabled developers.",
+        )
+        row.update(primary=primary, secondary=secondary, manual=True)
+        with lib.tx(True) as db:
+            db.execute(
+                "INSERT OR REPLACE INTO ownership VALUES(?,?,?,?)",
+                (pid, name, primary, ",".join(row["paths"])),
+            )
+            db.execute(
+                "INSERT INTO component_notes VALUES(?,?,?,?,?) ON CONFLICT(project,component) DO UPDATE SET secondary=excluded.secondary",
+                (pid, name, "", secondary, "[]"),
+            )
+        log(s, "Captain ownership", name + " · " + topics.label(s, primary), pid)
+    else:
+        x = b["plans"].get(d.get("id"))
+        check(x and x["project"] == pid, "Choose a deliverable.")
+        if act == "scope":
+            from .delivery import validate_paths
+
+            paths = validate_paths(d["paths"])
+            check(
+                paths
+                and p.get("repo")
+                and not protected(p)
+                and not x["paths"]
+                and x["state"]
+                in ("Next sprint", "Backlog", "Active", "Attention", "Reviewing"),
+                "Check project rules and assignment state.",
+            )
+            project_repo(p)
+            x["paths"] = paths
+            if x["jobs"]:
+                check(
+                    not any(s["jobs"][i]["state"] == "running" for i in x["jobs"]),
+                    "Wait for the current task to finish.",
+                )
+                check(
+                    len(x["jobs"]) <= limits(s, pid)["tasks"] + x["extra"],
+                    "Delegation limit reached.",
+                )
+                first = s["jobs"][x["jobs"][0]]
+                if len(x["jobs"]) == 1 and first["state"] in ("queued", "attention"):
+                    if first["state"] == "attention":
+                        model.dispatch(s, None, "retry", dict(id=first["id"]))
+                    first.update(paths=paths, repository=project_repo(p))
+                else:
+                    check(
+                        all(s["jobs"][i]["state"] == "done" for i in x["jobs"]),
+                        "Resolve delegated tasks first.",
+                    )
+                    register(
+                        s, x, model.new_job(s, p, p["lead"], x["task"]), 0, paths, {}
+                    )
+                x.update(state="Active", reason="", progress=time.time())
+        elif act == "move":
+            check(
+                x["state"] in ("Next sprint", "Backlog")
+                and d["when"] in ("Now", "Next sprint", "Backlog"),
+                "Work already started.",
+            )
+            if d["when"] == "Now":
+                launch(s, x)
+            else:
+                x["state"] = d["when"]
+        elif act == "extend":
+            check(
+                x["state"] == "Attention"
+                and type(d["extra"]) == int
+                and 1 <= d["extra"] <= 5,
+                "Select one to five additional attempts.",
+            )
+            x.update(
+                extra=x["extra"] + d["extra"],
+                reason="",
+                started=time.time(),
+                progress=time.time(),
+                state="Active",
+            )
+            for i in x["jobs"]:
+                j = s["jobs"][i]
+                if j["state"] == "attention":
+                    model.dispatch(s, None, "retry", dict(id=i))
+            enqueue(s, "Reconcile", x["id"])
+        elif act == "delegate":
+            j = s["jobs"].get(d["job"])
+            check(
+                j and j["id"] in x["jobs"] and j["state"] in ("queued", "attention"),
+                "Choose an idle task.",
+            )
+            pol = limits(s, pid)
+            target = d.get("agent") or j["agent"]
+            check(
+                target in p["team"] and topics.capable(s, target),
+                "Select a project contributor.",
+            )
+            if j["agent"] != target:
+                check(
+                    x["moves"] < pol["reassignments"] + x["extra"],
+                    "Reassignment limit reached.",
+                )
+                x["moves"] += 1
+                j["agent"] = target
+            if "route" in d:
+                allowed_route(s, s["agents"][target], d["route"], pol)
+                check(
+                    x["changes"] < pol["changes"] + x["extra"],
+                    "Model change limit reached.",
+                )
+                j["temporary"] = d["route"]
+                x["changes"] += 1
+        else:
+            raise ValueError("Unknown assignment action.")
+        log(s, act, x["task"], pid)
+    return {}
+
+
+def command(s, p, r, text):
+    """Only explicit, stand-alone Captain instructions in a project topic."""
+    if r not in topics.index(s) or p["status"] != "active":
+        return ""
+    msg = (
+        text.casefold()
+        .replace("’", "'")
+        .strip(" !.")
+        .removeprefix("yes, ")
+        .removeprefix("yes ")
+    )
+    if msg in (
+        "start the next sprint",
+        "start next sprint",
+        "let's start the next sprint",
+    ):
+        start(s, p["id"])
+        return "Sprint started"
+    if msg in (
+        "finish this sprint and keep going",
+        "keep going until the queue is empty",
+        "stop after this sprint",
+    ):
+        ss = sprint(s, p["id"])
+        check(ss["current"], "No sprint in progress.")
+        ss["continuation"] = 0 if msg.startswith("stop") else -1
+        return "Continuation updated"
+    mode = {
+        "let's implement that": "Now",
+        "let's implement this": "Now",
+        "implement that": "Now",
+        "let's get started on that": "Now",
+        "add that to the next sprint": "Next sprint",
+        "add this to the next sprint": "Next sprint",
+        "put that in the backlog": "Backlog",
+        "put this in the backlog": "Backlog",
+    }.get(msg)
+    if not mode:
+        return ""
+    info = topics.index(s)[r]
+    if info["state"] == "Completed":
+        return ""
+    if protected(p) and mode == "Now":
+        return "Implementation blocked by project rules. No work started."
+    prior = next(
+        (
+            x
+            for x in book(s)["plans"].values()
+            if x["room"] == r
+            and x["task"] == info["objective"]
+            and x["state"] != "Completed"
+        ),
+        None,
+    )
+    if prior:
+        if prior["state"] in ("Backlog", "Next sprint"):
+            if mode == "Now":
+                launch(s, prior)
+            else:
+                prior["state"] = mode
+        return "Existing assignment · " + prior["state"]
+    created = plan(s, p, info["objective"], mode, r)
+    created["needs_source"] = mode == "Now"
+    return (
+        "Assignment · "
+        + mode
+        + " · Read-only until write paths are approved in Assignments."
+    )
+
+
+def adopt(s, j):
+    b = book(s)
+    if j.get("assignment"):
+        return
+    pid = j["project"]
+    ss = sprint(s, pid)
+    x = dict(
+        id=uid(),
+        project=pid,
+        task=j["task"],
+        room=j.get("room", ""),
+        paths=[],
+        agent=j["agent"],
+        route={},
+        state="Active",
+        created=time.time(),
+        jobs=[],
+        failures=0,
+        cycles=0,
+        changes=0,
+        calls=0,
+        moves=0,
+        extra=0,
+        findings={},
+        sprint=ss["current"] if ss["state"] == "Active" else "",
+        reason="",
+    )
+    b["plans"][x["id"]] = x
+    register(s, x, j, 0, [], {})
+    log(s, "Immediate assignment", j["task"][:160], pid)
