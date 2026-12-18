@@ -24,7 +24,16 @@ def review(role, source, cfg=None, kind="Library"):
 
     code = "\n\nUntrusted code evidence." in source
     source = source[
-        : 18000 if code or kind in ("Sprint review", "Project conversation") else 6500
+        : 18000
+        if code
+        or kind
+        in (
+            "Sprint review",
+            "Project conversation",
+            "Capability review",
+            "Capability oversight",
+        )
+        else 6500
     ]
     source += "\nReference only · workspace guidance and skills\n" + json.dumps(
         [cfg.get("operations", {}), cfg.get("handbook", ""), cfg.get("guides", [])],
@@ -50,6 +59,8 @@ def review(role, source, cfg=None, kind="Library"):
         and not code
     ):
         guide += " Only a specific, consequential blocker, conflict or decision requiring the Captain merits a conversation. Start its first line with ATTENTION, identify the risk, evidence and impact, then ask one precise question there. Never do this for routine updates or missing optional evidence."
+    if kind in ("Capability review", "Capability oversight"):
+        guide = "Independently test the Leader's diagnosis against the supplied runtime sources and job evidence. Separate requested deliverables from optional improvements. Distinguish verified behavior, intended boundaries, defects, missing features, permissions and version uncertainty. Report to the Leader, cite evidence, no action. Under 180 words."
     if kind == "Project conversation":
         guide = "Reply directly in this shared project discussion. Focus on the current message and its conversation. You may ask one other agent a necessary question with @name only if may_consult is true. Use @Captain for decisions. Never initiate work, claim tool use or expose private information. Keep it under 120 words."
     if kind == "Skill test":

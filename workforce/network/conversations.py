@@ -998,7 +998,13 @@ def progress(s):
             + memory.clip(j["task"].splitlines()[0], 110)
         )
         dest = j.get("room")
-        if not first and j["state"] == "attention" and not dest:
+        investigating = bool(
+            j.get("assignment")
+            and not j.get("review_of")
+            and not j.get("investigation")
+            and j["state"] == "attention"
+        )
+        if not first and j["state"] == "attention" and not dest and not investigating:
             dest = topics.route(s, p, j["agent"], j["task"], j, "job/" + j["id"])
         msg = notice(
             s,
@@ -1009,6 +1015,9 @@ def progress(s):
             routine=j["state"] in ("queued", "running", "done", "closed"),
         )
         msg["job"] = j["id"]
+        if investigating:
+            msg.update(routine=True, seen=True, mention=False)
+            continue
         if dest in topics.index(s):
             for old in data["rooms"][dest]:
                 if old.get("job") == j["id"] and old != msg:
@@ -1186,7 +1195,7 @@ class Workspace(model.Store):
                 and d.get("ok") is True
             ):
                 d = dict(d)
-                if j.get("review_of"):
+                if j.get("review_of") or j.get("investigation"):
                     check(
                         not any(
                             d.get(k)

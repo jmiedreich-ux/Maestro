@@ -85,13 +85,13 @@ window.workforceOps=(()=>{
   function board(p){
     const o=ops(),list=values(o.plans).filter(x=>x.project===p.id),ss=o.sprints?.[p.id]||{};
     const rows=items=>items.map(x=>'<details class="op-fold"><summary>'+esc(x.task.slice(0,110))+' '+note(x.state+" · "+name(x.agent))+'</summary>'+
-      text(x.task)+text(x.reason||x.receipt)+note(x.jobs.length+" tasks · "+x.cycles+" corrections · "+x.calls+" cloud task calls")+
+      text(x.task)+(x.case?note("Leader investigation · "+(x.case.outcome||x.case.phase)):"")+text(x.reason||x.receipt)+note(x.jobs.length+" tasks · "+x.cycles+" corrections · "+x.calls+" cloud task calls")+
       (x.paths.length?text("Write scope · "+x.paths.join(", ")):p.repo&&["Active","Next sprint","Backlog","Attention","Reviewing"].includes(x.state)?button("scope","Approve write paths",x.id):note("Read-only"))+
       (x.room?'<p><a href="#'+p.id+'/conversation/'+esc(x.room.split(".")[2])+'">Open conversation</a></p>':"")+
       (!x.jobs.length?'<div class="actions">'+["Now","Next sprint","Backlog"].filter(w=>w!==x.state).map(w=>button("move",w==="Now"?"Start now":w,x.id)).join("")+'</div>':"")+
       lines(x.jobs.map(i=>state.jobs[i]).filter(Boolean).map(j=>esc(name(j.agent)+" · "+j.state+" · "+j.task.slice(0,90))+note([j.engine?.model,j.engine?.level,j.artifact?.commit?.slice(0,10)].filter(Boolean).join(" · "))+
         (["queued","attention"].includes(j.state)?button("delegate","Task settings",j.id):"")))+
-      (x.state==="Attention"?button("extend","Allow more attempts",x.id):"")+'</details>').join("");
+      (x.state==="Attention"&&x.case?.phase!=="Reported"?button("extend","Allow more attempts",x.id):"")+'</details>').join("");
     const sections=[["Current work",list.filter(x=>x.jobs.length&&x.state!=="Completed")],["Next sprint",list.filter(x=>x.state==="Next sprint")],["Backlog",list.filter(x=>x.state==="Backlog")]];
     const owners=Object.entries(o.owners?.[p.id]||{});
     return panel(ss.current?"Sprint "+ss.number+" · "+ss.state:"Sprint board",'<div class="pad op-box">'+

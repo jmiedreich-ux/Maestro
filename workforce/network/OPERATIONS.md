@@ -37,3 +37,9 @@ Integration records local refs under refs/maestro/integrated in the private deli
 ### Managed sprint review handoff
 
 After the independent reports and DEE finish, the scheduler assigns one read-only disposition to the current project Leader. A flagged report returns the Leader's response to independent review within the assignment's limits. Missing reviews, exhausted limits and unresolved decisions stay on hold. A clean review still receives a Leader closeout unless the Leader already reconciled this sprint. The original task and any explicitly referenced completed jobs from the same project and conversation provide the evidence. Server receipt times are distinct from observation times.
+
+### Assignment investigation (Workforce Server 0.5.1)
+
+Before requesting Captain input, the scheduler routes unresolved assignment evidence to the project Leader. Returned constraints, failed tasks, a repeated structured schema on a referenced correction and specialist alerts can trigger review. These are signals to investigate, not proof of a particular cause. Existing verified source fixes retain their bounded correction path. No runtime upgrade or remote inspection is granted.
+
+The Leader compares scoped results, reported runtime metadata, available documentation and the server distribution's reference implementation. An unknown host version stays unverified. The Reviewer and DEE check this diagnosis independently before the Leader reconciles it. Analysis jobs cannot dispatch new work or submit changes. Findings appear in project activity and the disposition in the originating discussion. Only resolved deliverables with successful underlying jobs proceed to sprint review. Unresolved decisions, missing evidence, unavailable reviews and hard execution limits stop the affected work. The investigation consumes the existing assignment budgets. Any recommended issue is advisory.

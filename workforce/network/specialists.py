@@ -288,7 +288,7 @@ def sprint(s, p, reference="", key="", base="", head="", agent="dee"):
 
 
 def completed(s, j):
-    if j.get("review_of"):
+    if j.get("review_of") or j.get("investigation"):
         return  # Disposition is consumed directly by the sprint gate.
     p = s["projects"][j["project"]]
     if p["status"] == "archived":
@@ -329,6 +329,17 @@ def completed(s, j):
                     commits = re.findall(r"\b[0-9a-f]{40}\b", j["result"])
                     if commits:
                         child["ref"] = dict(repo=p["repo"], head=commits[-1])
+    if j.get("assignment"):
+        watch = add(
+            s,
+            "dee",
+            p,
+            "Monitoring",
+            key="oversight/" + j["id"] + "/" + str(j["attempt"]),
+        )
+        if watch:
+            watch.update(requires=dependencies, assignment=j["assignment"])
+        return
     watch = add(s, "dee", p, "Monitoring") or next(
         x
         for x in records(s)
@@ -413,6 +424,43 @@ def library_context(db, s, p, row):
 def evidence(s, lib, row):
     pid = row["project"]
     p = s["projects"][pid]
+    if row.get("case_id"):
+        from . import investigation
+
+        x = s["_operations"]["plans"][row["case_id"]]
+        return (
+            "Independent findings: "
+            + " ".join(findings(s, row))
+            + "\nLeader analysis: "
+            + x["case"]["diagnosis"]
+            + "\n"
+            + investigation.source(s, x)
+        )[:10000]
+    assignment = row.get("assignment") or s["jobs"].get(row.get("job"), {}).get(
+        "assignment"
+    )
+    if assignment and row["kind"] in (
+        "Monitoring",
+        "Assignment knowledge",
+        "Assignment fidelity",
+    ):
+        from . import governance
+
+        x = s["_operations"]["plans"][assignment]
+        return (
+            "Project "
+            + p["name"]
+            + " · "
+            + row["kind"]
+            + "\nProject rules: "
+            + p.get("rules", "")[:450]
+            + "\n"
+            + governance.review_packet(s, [x])[:4000]
+            + "\nIndependent evidence: "
+            + "\n".join(findings(s, row))[:1600]
+            + "\nFocus: "
+            + row["question"][:900]
+        )
     deep = row["kind"] == "Sprint review"
     n = 8 if deep else 3
     data = s.get("_talk", {})
@@ -926,7 +974,8 @@ def run(s, lib, op, d):
                 project=p["id"],
                 ref=ref,
                 visual=x["question"]
-                if x["agent"] == "reviewer" and x["kind"] != "Consultation"
+                if x["agent"] == "reviewer"
+                and x["kind"] not in ("Consultation", "Capability review")
                 else "",
                 id=x["id"],
                 attempt=x["attempt"],
@@ -1023,6 +1072,10 @@ def run(s, lib, op, d):
             urgent = not answer or answer.lstrip(" \t\r\n*#_>!").upper().startswith(
                 "ATTENTION"
             )
+            from . import investigation
+
+            if x.get("assignment") or investigation.owned(s, x):
+                urgent = False
             job = s["jobs"].get(x.get("job"))
             dest = job.get("room") if job else None
             if urgent and answer and x["kind"] != "Sprint review" and not dest:
