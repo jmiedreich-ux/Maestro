@@ -312,7 +312,8 @@ def completed(s, j):
             + j["result"][:1350]
         )
         development = (
-            bool(j.get("assignment") and j.get("batch"))
+            bool(j.get("handoff"))
+            or bool(j.get("assignment") and j.get("batch"))
             or bool(p.get("repo"))
             or s["agents"][j["agent"]]["role"] == "Developer"
             or bool(
@@ -1073,6 +1074,10 @@ def run(s, lib, op, d):
                 return {}
         answer = d["answer"]
         status = "Ready" if answer else "Failed"
+        if d.get("retried"):
+            x["retried"] = d["retried"]
+        if not answer:
+            x["failure"] = d.get("failure") or "Empty response"
         agent_data = d.get("agent_data", {})
         if agent_data:
             agent_data.update(
@@ -1198,9 +1203,7 @@ def run(s, lib, op, d):
             post = notice(
                 s,
                 p,
-                label
-                + "\n"
-                + (answer or "Review failed. Check model access in Workforce."),
+                label + "\n" + (answer or "Review failed · " + x["failure"]),
                 room=dest,
                 routine=not urgent and x["kind"] != "Sprint review",
             )

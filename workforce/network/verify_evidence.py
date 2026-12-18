@@ -209,6 +209,43 @@ def verify(path, ident):
         and not j.get("investigation")
         and not j.get("review_of")
     ]
+    for origin in tasks:
+        parent = s["jobs"].get(origin.get("parent_job"))
+        if not parent or not parent.get("batch") or not x.get("criteria"):
+            continue
+        child = copy.deepcopy(origin)
+        g.prepare_handoff(scratch, x, parent, child)
+        check(child.get("handoff") == parent["batch"], "Missing Leader follow-up.")
+        sp.completed(scratch, child)
+        sp.completed(scratch, child)
+        rows = [r for r in sp.records(scratch) if r.get("job") == child["id"]]
+        check(
+            len(rows) == 3
+            and {r["agent"] for r in rows} == {"librarian", "reviewer", "dee"}
+            and set(child["review_ids"]) == {r["id"] for r in rows},
+            "Incomplete handoff routing.",
+        )
+        watch = next(r for r in rows if r["agent"] == "dee")
+        check(
+            set(watch["requires"]) == {r["id"] for r in rows if r is not watch},
+            "Missing review dependency.",
+        )
+        check(
+            child["state"] == origin["state"] and child["result"] == origin["result"],
+            "Routing altered outcome.",
+        )
+        if origin.get("handoff"):
+            for rid in origin["review_ids"]:
+                actual = s["_specialists"]["inputs"][rid]["source"]
+                check(
+                    ev.safe(origin["result"]) in actual
+                    and all(k in actual for k in origin["review_ids"]),
+                    "Incomplete saved Leader submission.",
+                )
+        print(
+            "Leader return routed once to three reviewers without changing disposition."
+        )
+    scratch["_specialists"]["records"] = []
     for j in subset:
         sp.completed(scratch, j)
         sp.completed(scratch, j)

@@ -98,6 +98,16 @@ def render_job(s, j, label):
     ):
         if j.get(key):
             rows.append(f"{key}={j[key]}")
+    if j.get("handoff") and accepted(j) and j.get("review_ids"):
+        rows.append(
+            "Leader return submitted for independent review of batch "
+            + j["handoff"]
+            + " at "
+            + utc(j["ended"])
+            + ". Review IDs: "
+            + ", ".join(j["review_ids"])
+            + ". Submission proves routing only. Check the recorded result itself against the request, including any missing content."
+        )
     if j.get("paths"):
         rows.append("Approved paths " + json.dumps(j["paths"]))
     rows.append(

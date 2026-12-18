@@ -593,6 +593,29 @@ def claim(s, out):
     )
 
 
+def prepare_handoff(s, x, j, child):
+    # The runtime auto-creates a Leader follow-up after a delegated batch returns.
+    if not (
+        j.get("batch")
+        and x.get("criteria")
+        and not child.get("batch")
+        and child["agent"] == s["projects"][x["project"]]["lead"]
+        and child.get("source") == j["agent"]
+    ):
+        return
+    child["handoff"] = j["batch"]
+    child["task"] = (
+        "Deliver the result of the completed batch against approved_objective and acceptance_plan. "
+        "Use assignment_evidence. Produce the actual written deliverable requested, including any correction, "
+        "in your result now. Address each criterion with attributable evidence, gaps, and implications. "
+        "Do not stop at a progress update or defer feasible work. If a requirement cannot be met, "
+        "still provide the usable portion and identify precisely what is blocked. "
+        "Returning the result submits it automatically to the Librarian, Code and Fidelity Reviewer and DEE, "
+        "even if ok=false. Do not claim review, acceptance or external delivery. Preserve every restriction. "
+        "Do not repeat completed work. Batch " + j["batch"] + "."
+    )
+
+
 def attach(s, j, children, d):
     from .delivery import validate_paths
 
@@ -662,6 +685,8 @@ def attach(s, j, children, d):
         )
         if req:
             requests.remove(req)
+        if not req:
+            prepare_handoff(s, x, j, child)
         child["parent_job"] = j["id"]
         register(s, x, child, depth, paths, req.get("route", {}))
     if j["state"] == "attention":
@@ -861,6 +886,14 @@ def reconcile(s, lib, x):
         hold(s, x, "A task was closed without a delivery. Check assignment scope.")
         return
     if any(j["state"] == "attention" for j in tasks):
+        handoffs = {
+            i for j in tasks if j.get("handoff") for i in j.get("review_ids", [])
+        }
+        if any(
+            r["id"] in handoffs and r["status"] in ("Queued", "Running")
+            for r in sp.records(s)
+        ):
+            return
         if not x.get("case") and not any(j.get("review_of") for j in tasks):
             investigation.begin(s, x, list(investigation.signals(s, x, tasks)), [])
         else:

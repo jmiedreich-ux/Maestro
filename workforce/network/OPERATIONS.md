@@ -67,3 +67,9 @@ The Leader reconciles investigation findings and the independent reviewers asses
 For new managed work the project Leader first records the purpose, required outcomes and observable evidence, and the distinction between acceptable unknowns and blockers. This read-only planning turn starts when work is launched. The server holds execution until it accepts the Leader's response. Missing or invalid plans require attention. Planning cannot delegate, change rules, or submit work products. Existing work is not retroactively replanned.
 
 Expand Purpose and acceptance criteria on the assignment to compare the dated plan with the original request. Execution and review share that same plan. Independent reviewers and the Leader must check every criterion against evidence and flag omissions or scope changes. The Captain's approved objective controls. A plan is never evidence of delivery. A documented limitation is acceptable only if all mandatory outcomes are supported.
+
+### Leader submissions after delegation
+
+When a planned batch returns, the Workforce Server asks the Leader for the actual deliverable, including the supported portion of any blocked work. The Leader's return goes to the Librarian and Code & Fidelity Reviewer and then to Engineering Oversight. The evidence packet records the routing time and review IDs. Reviewers judge the content separately from routing. An unsuccessful return remains unsuccessful. Investigation receives the findings and cannot close over a missing check.
+
+For local Qwen4 assignment and sprint knowledge checks, empty or incomplete replies and transient inference errors get one retry on the same model. Failed checks remain visible with a diagnostic category. The retry only reviews the same evidence. It never repeats a worker action.

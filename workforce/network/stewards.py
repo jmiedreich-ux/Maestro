@@ -18,7 +18,52 @@ DUTIES = {
 }
 
 
+class IncompleteAnswer(ValueError):
+    pass
+
+
 def review(role, source, cfg=None, kind="Library"):
+    import logging
+    import time
+
+    if not (
+        cfg
+        and role == LIBRARIAN
+        and kind in ("Assignment knowledge", "Sprint knowledge")
+        and cfg.get("model") == QWEN4
+    ):
+        return _review(role, source, cfg, kind)
+    for attempt in range(2):
+        try:
+            return _review(role, source, cfg, kind, knowledge_attempt=attempt)
+        except (
+            IncompleteAnswer,
+            httpx.TransportError,
+            httpx.HTTPStatusError,
+            ValueError,
+            KeyError,
+            IndexError,
+            TypeError,
+        ) as exc:
+            if isinstance(
+                exc, httpx.HTTPStatusError
+            ) and exc.response.status_code not in (408, 429, 500, 502, 503, 504):
+                raise
+            if isinstance(exc, ValueError) and not isinstance(exc, IncompleteAnswer):
+                import json
+
+                if not isinstance(exc, json.JSONDecodeError):
+                    raise
+            if attempt:
+                raise
+            cfg["_retry"] = (
+                str(exc) if isinstance(exc, IncompleteAnswer) else type(exc).__name__
+            )
+            logging.warning("Retrying local %s once (%s)", kind, cfg["_retry"])
+            time.sleep(1)
+
+
+def _review(role, source, cfg=None, kind="Library", knowledge_attempt=None):
     cfg = cfg or {}
     import json
 
@@ -63,6 +108,8 @@ def review(role, source, cfg=None, kind="Library"):
         guide = "Reply directly in this shared project discussion. Focus on the current message and its conversation. You may ask one other agent a necessary question with @name only if may_consult is true. Use @Captain for decisions. Never initiate work, claim tool use or expose private information. Keep it under 120 words."
     if evidence.HEADER in source and "Pre-work criteria established" in source:
         guide += " " + acceptance.REVIEW
+        if "Leader return submitted for independent review of batch" in source:
+            guide += " Check the latest submitted Leader return for substantive delivery. Review routing proves submission only. Distinguish a missing report from a submitted report with missing evidence."
     if evidence.HEADER in source:
         guide += " Distinguish server dispatch and accepted worker results from client telemetry. Compare records within the approved scope. An earlier error withdrawn by a later correction is not an outstanding defect. Do not request a repeated execution solely for unrequested fields. State exactly what remains unverified."
     if kind == "Skill test":
@@ -100,6 +147,8 @@ def review(role, source, cfg=None, kind="Library"):
             + ("Use the verdict field for the status and explanation. " if code else "")
             + acceptance.FORMAT
         )
+    if knowledge_attempt is not None:
+        guide += " Return a compact, complete knowledge check. Cite the source and identify useful updates or state why none is justified. Omit preambles and reproductions of the supplied records."
     prompt = (
         "You are the Maestro "
         + role
@@ -139,13 +188,23 @@ def review(role, source, cfg=None, kind="Library"):
                     messages=messages,
                     stream=False,
                     temperature=0.15,
-                    max_tokens=1050 if deep else 400,
+                    max_tokens=(2304 if knowledge_attempt else 1536)
+                    if knowledge_attempt is not None
+                    else 1050
+                    if deep
+                    else 400,
                     chat_template_kwargs={"enable_thinking": False},
                 ),
             )
             r.raise_for_status()
             choice = r.json()["choices"][0]
             answer = (choice["message"].get("content") or "").strip()
+            if knowledge_attempt is not None:
+                if not answer:
+                    raise IncompleteAnswer("Empty local knowledge response")
+                if choice.get("finish_reason") != "stop" or len(answer) > 9000:
+                    raise IncompleteAnswer("Incomplete local knowledge response")
+                return answer
             if choice.get("finish_reason") == "length" and answer:
                 answer += "\n\n[Length limit reached]"
         else:
@@ -296,6 +355,7 @@ class Team:
                     continue
                 self.notify()
                 agent_data = {}
+                failure = ""
                 contacted = False
                 coverage = ""
                 try:
@@ -414,12 +474,22 @@ class Team:
                         and not allowed
                     ):
                         raise ValueError("Model disabled.")
-                    if not providers.cloud(selected) and (
-                        selected not in specialists.installed() or cfg.get("reasoning")
-                    ):
-                        raise ValueError(
-                            "Local model or effort unavailable on this machine."
-                        )
+                    if not providers.cloud(selected):
+                        if cfg.get("reasoning"):
+                            raise ValueError(
+                                "Local model does not support reasoning effort."
+                            )
+                        available = selected in specialists.installed()
+                        if (
+                            not available
+                            and role == LIBRARIAN
+                            and selected == QWEN4
+                            and kind in ("Assignment knowledge", "Sprint knowledge")
+                        ):
+                            self.stop.wait(1)
+                            available = selected in specialists.installed()
+                        if not available:
+                            raise ValueError("Local model unavailable.")
                     contacted = providers.cloud(selected)
                     pool = "cloud" if contacted else "local"
                     with self.cloud_slots if contacted else self.local_slot:
@@ -437,9 +507,20 @@ class Team:
                             answer, source, coverage or "Saved review input"
                         )
                 except Exception as exc:
-                    logging.warning(
-                        "Specialist review failed (%s, %s)", kind, type(exc).__name__
-                    )
+                    failure = type(exc).__name__
+                    if isinstance(exc, IncompleteAnswer) or (
+                        type(exc) is ValueError
+                        and str(exc)
+                        in (
+                            "Local model unavailable.",
+                            "Model disabled.",
+                            "Local model does not support reasoning effort.",
+                        )
+                    ):
+                        failure = str(exc)
+                    if isinstance(exc, httpx.HTTPStatusError):
+                        failure = "HTTP " + str(exc.response.status_code)
+                    logging.warning("Specialist review failed (%s, %s)", kind, failure)
                     answer = ""
                 if contacted:
                     store.run(
@@ -458,6 +539,8 @@ class Team:
                             attempt=request["attempt"],
                             answer=answer,
                             agent_data=agent_data,
+                            failure=failure,
+                            retried=cfg.get("_retry", ""),
                             usage=cfg.get("_usage", {}),
                         ),
                     )

@@ -74,6 +74,8 @@ def signals(s, x, tasks):
     for j in tasks:
         if j.get("investigation") or j.get("planning"):
             continue
+        if j.get("handoff") and acceptance.verdict(j.get("result", "")) == "BLOCKED":
+            yield "Leader deliverable reports a blocker: " + j["id"]
         if j["state"] == "attention":
             yield "Execution stopped: " + j["id"]
         keys = fields(j)
@@ -187,16 +189,29 @@ def begin(s, x, reasons, checks):
     dispatch(s, x, "Investigate")
 
 
+def handoff_reviews(s, case):
+    return [
+        rid
+        for key in case["original"]
+        if s["jobs"][key].get("handoff")
+        for rid in s["jobs"][key].get("review_ids", [])
+    ]
+
+
 def packet(s, x):
     case = x["case"]
     by_id = {r["id"]: r for r in sp.records(s)}
-    ids = case.get("consults", [])
+    ids = handoff_reviews(s, case) + case.get("consults", [])
     return dict(
         signals=case["signals"],
         evidence=source(s, x),
         diagnosis=case.get("diagnosis", ""),
         reviews=[
-            dict(kind=by_id[k]["kind"], text=by_id[k].get("answer", ""))
+            dict(
+                kind=by_id[k]["kind"],
+                status=by_id[k]["status"],
+                text=by_id[k].get("answer", ""),
+            )
             for k in ids[-6:]
             if k in by_id
         ],
@@ -232,7 +247,8 @@ def advance(s, x, lib):
             r = sp.add(
                 s, aid, p, kind, x["task"][:400], "case/" + case["id"] + "/" + aid
             )
-            r.update(case_id=x["id"], requires=list(case["consults"]))
+            handoff_ids = handoff_reviews(s, case)
+            r.update(case_id=x["id"], requires=handoff_ids + list(case["consults"]))
             case["consults"].append(r["id"])
         x.update(state="Reviewing", progress=time.time())
         return
