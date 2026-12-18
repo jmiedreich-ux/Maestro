@@ -1,11 +1,13 @@
 """Optional cloud providers for text-only specialist reviews. Never route implicitly."""
 
-import json, os, re, time, subprocess, tempfile, threading, select
+import json, re, time, subprocess, tempfile, threading
 from model import check
 import engines
+import platform, queue
 
 LOCK = threading.Lock()
 CACHE = {}
+LAST_TOOLS = {}
 FLAGS = [
     "--disable",
     "apps",
@@ -37,10 +39,17 @@ def codex_meta(path, cwd):
     )
     try:
         deadline = time.monotonic() + 8
-        pending = b""
+        # Windows select() cannot wait on anonymous subprocess pipes.
+        lines = queue.Queue()
+
+        def read_lines():
+            for line in proc.stdout:
+                lines.put(line)
+            lines.put(None)
+
+        threading.Thread(target=read_lines, daemon=True).start()
 
         def call(i, method, params):
-            nonlocal pending
             obj = dict(method=method, params=params)
             if i:
                 obj["id"] = i
@@ -48,17 +57,12 @@ def codex_meta(path, cwd):
             if not i:
                 return
             while time.monotonic() < deadline:
-                if b"\n" not in pending:
-                    if not select.select(
-                        [proc.stdout], [], [], max(0, deadline - time.monotonic())
-                    )[0]:
-                        break
-                    chunk = os.read(proc.stdout.fileno(), 65536)
-                    if not chunk:
-                        break
-                    pending += chunk
-                    continue
-                raw, pending = pending.split(b"\n", 1)
+                try:
+                    raw = lines.get(timeout=max(0, deadline - time.monotonic()))
+                except queue.Empty:
+                    break
+                if raw is None:
+                    break
                 result = json.loads(raw)
                 if result.get("id") == i:
                     return result.get("result") or {}
@@ -208,23 +212,40 @@ def claude_meta(path, cwd):
 
 def metadata(refresh=False):
     with LOCK:
-        if not refresh and CACHE.get("at", 0) > time.time() - 300:
-            return CACHE.copy()
         tools = engines.discover()
+        if (
+            not refresh
+            and CACHE.get("at", 0) > time.time() - 60
+            and tools == LAST_TOOLS
+        ):
+            return CACHE.copy()
+        LAST_TOOLS.clear()
+        LAST_TOOLS.update(tools)
         levels = {}
         ids, aliases = {}, {}
         claude_windows = []
         windows = []
         status = {"Claude": "CLI not installed", "Codex": "CLI not installed"}
         with tempfile.TemporaryDirectory() as cwd:
-            if "Codex CLI" in tools:
+            versions = {}
+            for runtime, exe in tools.items():
+                try:
+                    result = subprocess.run(
+                        [exe, "--version"], cwd=cwd, capture_output=True, timeout=4
+                    )
+                    match = re.search(rb"\b\d+\.\d+\.\d+[\w.-]*", result.stdout)
+                    if result.returncode == 0 and match:
+                        versions[runtime] = match[0].decode("ascii")
+                except (OSError, subprocess.SubprocessError):
+                    pass
+            if "Codex CLI" in versions:
                 try:
                     rows, windows = codex_meta(tools["Codex CLI"], cwd)
                     levels.update(rows)
                     status["Codex"] = "Catalog available" if rows else "Check sign-in"
                 except (ValueError, KeyError, OSError, TypeError):
                     status["Codex"] = "Catalog unavailable"
-            if "Claude Code CLI" in tools:
+            if "Claude Code CLI" in versions:
                 status["Claude"] = "Check sign-in"
                 try:
                     res = subprocess.run(
@@ -252,6 +273,8 @@ def metadata(refresh=False):
                 ):
                     pass
         CACHE.update(
+            host=platform.node(),
+            versions=versions,
             ids=ids,
             aliases=aliases,
             at=time.time(),
@@ -261,6 +284,23 @@ def metadata(refresh=False):
             claudeWindows=claude_windows,
         )
         return CACHE.copy()
+
+
+def host_catalog(tools):
+    """Return only executable model IDs and efforts for this worker account."""
+    if not tools:
+        return {}
+    info = metadata()
+    result = {}
+    for label, levels in info["levels"].items():
+        runtime = "Claude Code CLI" if label.startswith("Claude / ") else "Codex CLI"
+        if runtime not in tools or runtime not in info["versions"]:
+            continue
+        key = info["ids"].get(label, label.split(" / ", 1)[1])
+        result.setdefault(runtime, dict(version=info["versions"][runtime], models={}))[
+            "models"
+        ][key] = [v for v in levels if v in engines.LEVELS[runtime]]
+    return result
 
 
 def options(local, refresh=False):
@@ -287,7 +327,7 @@ def validate(policy, models, efforts, consent):
 
 def invoke(name, effort, prompt, source):
     provider, model = name.split(" / ", 1)
-    info = metadata()
+    info = metadata(True)
     name = info["aliases"].get(name, name)
     levels = info["levels"]
     if provider == "Claude":

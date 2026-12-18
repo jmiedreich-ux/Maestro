@@ -218,6 +218,46 @@ def relay(s, actor, op, d):
     return dict(accepted=True)
 
 
+def worker_catalog(tools, data):
+    import re
+    result = {}
+    if not isinstance(data, dict):
+        return result
+    for name in tools:
+        item = data.get(name)
+        if not isinstance(item, dict):
+            continue
+        version, models = item.get("version"), item.get("models")
+        if not isinstance(version, str) or not re.fullmatch(r"\d+\.\d+\.\d+[\w.-]{0,48}", version):
+            continue
+        if not isinstance(models, dict) or len(models) > 150:
+            continue
+        valid = {}
+        for mid, levels in models.items():
+            if not isinstance(levels, list) or not mid:
+                continue
+            try:
+                engines.validate(dict(runtime=name, model=mid))
+            except ValueError:
+                continue
+            valid[mid] = [v for v in engines.LEVELS[name] if v in levels]
+        if valid:
+            result[name] = dict(version=version, models=valid)
+    return result
+
+
+def validate_host(c, spec):
+    check(time.time() - c.get("seen", 0) < 30, "Worker is offline")
+    if "catalog" not in c:
+        return  # Standalone Workforce v1 workers do not implement Fabric sync.
+    runtime = spec["runtime"]
+    entry = c["catalog"].get(runtime)
+    check(runtime in c["tools"] and entry, "No verified models reported by this machine. Check the runtime and sign-in.")
+    mid, level = spec.get("model", ""), spec.get("level", "")
+    check(not mid or mid in entry["models"], "This model version is unavailable on this machine.")
+    check(not level or level in entry["models"].get(mid, []), "Select a model version that supports this effort on this machine.")
+
+
 def controls(s, a, op, d):
     aid = a["id"]
     if op == "attach":
@@ -299,6 +339,8 @@ def controls(s, a, op, d):
     )
     if action in ("auth", "test", "apply"):
         spec = engines.validate(d)
+        if action != "auth":
+            validate_host(c, spec)
         check(
             spec["runtime"] in c.get("tools", {}),
             "This CLI is unavailable on the selected host",
@@ -336,6 +378,7 @@ def controls(s, a, op, d):
     else:
         check(c.get("route"), "Apply settings before starting the agent")
         check(c["route"]["runtime"] in c.get("tools", {}), "Selected CLI unavailable")
+        validate_host(c, c["route"])
         c.update(mode="running")
     c["revision"] = uid()
     event(s, "Runtime · " + action, agent=aid)
@@ -677,6 +720,7 @@ def dispatch(s, actor, op, d):
             "Use Runtime settings for managed agents",
         )
         selected = engine(d)
+        check(time.time() - a.get("seen", 0) < 30, "Worker is offline")
         check(
             selected in a.get("engines", []),
             "Profile unavailable. Refresh your worker.",

@@ -16,7 +16,12 @@ def installed():
         with httpx.Client(timeout=4, trust_env=False) as cli:
             r = cli.get(st.LOCAL4 + "/models")
             r.raise_for_status()
-            if any(m["id"] == "qwen4-local" for m in r.json()["data"]):
+            props = cli.get(st.LOCAL4.removesuffix("/v1") + "/props")
+            props.raise_for_status()
+            if (
+                any(m["id"] == "qwen4-local" for m in r.json()["data"])
+                and "qwen4-35b-a3b" in props.json().get("model_path", "").lower()
+            ):
                 names.insert(0, st.QWEN4)
     except (httpx.HTTPError, ValueError, KeyError, TypeError):
         pass
@@ -38,6 +43,14 @@ def profile(s, k):
         dict(model=st.MODEL, memory="", effort="Standard", version=0),
         **s.get("_specialists", {}).get("settings", {}).get(k, {}),
     )
+
+
+def routed(cfg, kind):
+    if kind == "Sprint review" and cfg.get("sprint_model"):
+        return dict(
+            cfg, model=cfg["sprint_model"], reasoning=cfg.get("sprint_reasoning", "")
+        )
+    return cfg
 
 
 def context(s, lib, k):
@@ -142,12 +155,21 @@ def dashboard(s, lib):
             if any(x["status"] == "Queued" for x in rows)
             else "Needs attention"
             if rows and rows[0]["status"] == "Failed"
-            else "Monitoring"
+            else "Engineering Oversight"
             if k == "dee"
             else "Idle"
         )
         cfg = profile(s, k)
-        if online and lib.team.available and cfg["model"] not in lib.team.models:
+        ready = (
+            online
+            and lib.team.available
+            and all(
+                m in lib.team.models
+                for m in (cfg["model"], cfg.get("sprint_model"))
+                if m
+            )
+        )
+        if online and lib.team.available and not ready:
             status = "Needs attention"
         result.append(
             dict(
@@ -156,9 +178,7 @@ def dashboard(s, lib):
                 role=role,
                 skills=st.DUTIES[role],
                 status=status,
-                online=bool(
-                    online and lib.team.available and cfg["model"] in lib.team.models
-                ),
+                online=bool(ready),
                 runtime=cfg["model"].split(" / ")[0]
                 if providers.cloud(cfg["model"])
                 else "Local llama.cpp"
@@ -261,6 +281,16 @@ def evidence(s, lib, row):
         "Decision " + x["text"][:270]
         for x in data.get("decisions", {}).get(pid, [])[-n:]
         if not x.get("superseded")
+    )
+    packet.extend(
+        "Captain correction to " + x["kind"] + " — " + x["feedback"]["note"][:600]
+        for x in [
+            r
+            for r in records(s)
+            if r["project"] == pid
+            and r.get("feedback", {}).get("note")
+            and not r["feedback"].get("dismissed")
+        ][-3:]
     )
     with lib.tx() as db:
         packet.extend(
@@ -462,7 +492,12 @@ def run(s, lib, op, d):
         book = s.setdefault("_specialists", {})
         check(d["version"] == book.get("version", 0), "Refresh Settings before saving.")
         check(
-            all(profile(s, k)["model"] in d["enabled"] for k in ROLES),
+            all(
+                m in d["enabled"]
+                for k in ROLES
+                for m in (profile(s, k)["model"], profile(s, k).get("sprint_model"))
+                if m
+            ),
             "Change active specialist models before disabling them.",
         )
         book.update(allowed=d["enabled"], version=d["version"] + 1)
@@ -503,6 +538,17 @@ def run(s, lib, op, d):
             memory=field(d, "memory", 2000, True),
             version=d["version"] + 1,
         )
+        if k == "dee":
+            check(
+                "sprint_model" in d or not profile(s, k).get("sprint_model"),
+                "Refresh to edit Sprint Review settings.",
+            )
+            cfg.update(
+                sprint_model=d.get("sprint_model", ""),
+                sprint_reasoning=d.get("sprint_reasoning", "")
+                if d.get("sprint_model")
+                else "",
+            )
         s.setdefault("_specialists", {}).setdefault("settings", {})[k] = cfg
         return {}
     if op == "special_ask":
@@ -512,7 +558,10 @@ def run(s, lib, op, d):
         )
         p = require_entry(s["projects"], d.get("project"))
         check(p["status"] == "active", "Choose an active project.")
-        selected = profile(s, k)["model"]
+        selected = routed(
+            profile(s, k),
+            "Sprint review" if d.get("sprint") is True else "Consultation",
+        )["model"]
         if providers.cloud(selected):
             check(
                 d.get("expected") == selected and d.get("consent") is True,
@@ -574,7 +623,7 @@ def run(s, lib, op, d):
                 continue
             if p["status"] != "active":
                 continue
-            cfg = context(s, lib, x["agent"])
+            cfg = routed(context(s, lib, x["agent"]), x["kind"])
             x.update(
                 captured=True,
                 guides=[
@@ -643,7 +692,11 @@ def run(s, lib, op, d):
         if x["kind"] != "Consultation" and p["status"] != "archived":
             from .conversations import notice
 
-            label = NAMES[x["agent"]] + " · " + x["kind"]
+            label = (
+                NAMES[x["agent"]]
+                + " · "
+                + ("Engineering Oversight" if x["kind"] == "Monitoring" else x["kind"])
+            )
             urgent = not answer or answer.lstrip(" \t\r\n*#_>!").upper().startswith(
                 "ATTENTION"
             )
@@ -665,6 +718,7 @@ def run(s, lib, op, d):
                 p["id"],
                 kind="alert" if urgent else "activity",
             )
+            s["events"][-1]["report_id"] = x["id"]
             if x["leader"] and x["leader"] == p["lead"]:
                 new_job(
                     s,
@@ -726,11 +780,16 @@ def routing(s, p, lib):
         ][-2:],
         independent_text_reviews=specialists,
         oversight=[
-            (x.get("agent_data") or x["answer"][:1250])
+            (
+                dict(captain_correction=x["feedback"]["note"], report=x["id"])
+                if x.get("feedback", {}).get("note")
+                else x.get("agent_data") or x["answer"][:1250]
+            )
             for x in records(s)
             if x["project"] == p["id"]
             and x["agent"] in ("dee", "reviewer")
             and not x.get("comparison")
+            and not x.get("feedback", {}).get("dismissed")
             and x["kind"] != "Consultation"
             and x.get("answer")
         ][-2:],

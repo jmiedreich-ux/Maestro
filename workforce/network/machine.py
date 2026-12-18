@@ -22,6 +22,9 @@ class PeerClient:
     def call(self, op, **data):
         if self.stop.is_set():
             raise PermissionError("Agent stopped")
+        if op=="sync":
+            from .providers import host_catalog
+            data["catalog"]=host_catalog(data["tools"])
         future = asyncio.run_coroutine_threadsafe(
             self.node.request(dict(op=op, key=self.key, data=data)), self.loop
         )

@@ -56,7 +56,7 @@ window.maestroNetwork = (() => {
     }catch(err){toast(err.message);}finally{b.disabled=false;}
   });
   const levels=(info,m,value="")=>'<option value="">Provider default</option>'+(info.levels[m]||[]).map(x=>'<option '+(x===value?"selected":"")+' value="'+esc(x)+'">'+esc(x)+'</option>').join("");
-  const consent=(ongoing=false)=>'<div id="cloud-ok" hidden>'+check("consent",ongoing?"Allow future reviews and consultations for this specialist to send evidence, code and guidance to this cloud provider. Usage may be billed.":"Send this test input, including any code and guidance, to the selected cloud providers. Usage may be billed.","yes",false)+'</div>';
+  const consent=(ongoing=false)=>'<div id="cloud-ok" hidden>'+check("consent",ongoing?"Allow future reviews and consultations for this specialist to send evidence, code and guidance to the selected cloud providers. Usage may be billed.":"Send this test input, including any code and guidance, to the selected cloud providers. Usage may be billed.","yes",false)+'</div>';
   function requireConsent(show){
     const box=modal.querySelector("#cloud-ok"),input=box.querySelector("input");
     box.hidden=!show;input.checked=false;input.required=show;
@@ -64,23 +64,42 @@ window.maestroNetwork = (() => {
   async function modelForm(x,send){
     const info=await catalog(),names=info.enabled;
     if(!names.length)throw Error("Enable an available model in Settings.");
+    const unavailable=[x.model,x.sprint_model].filter(m=>m&&!names.includes(m));
+    const invalidEffort=[[x.model,x.reasoning],[x.sprint_model,x.sprint_reasoning]].some(([m,v])=>m&&v&&names.includes(m)&&!info.levels[m]?.includes(v));
+    const warning=invalidEffort?"<p>Saved effort unavailable. Check the updated choices before saving.</p>":unavailable.length?"<p>Unavailable on this machine · "+esc(unavailable.join(", "))+". Choose a replacement explicitly.</p>":"";
     const providers=[...new Set(names.map(provider))];
-    show(esc(x.name),select("provider","Provider",providers,provider(x.model))+
+    show(esc(x.name),'<small>'+esc([info.host,...Object.entries(info.versions||{}).map(([cli,v])=>cli+" "+v)].join(" · "))+'</small>'+warning+(x.id==="dee"?"<b>Engineering Oversight</b><small>Ongoing checks and consultations</small>":"")+select("provider","Provider",providers,provider(x.model))+
       '<label>Model<select required name="model"></select></label><label id="wf-effort">Reasoning effort<select name="reasoning"></select></label>'+
+      (x.id==="dee"?'<label>Sprint Review<select name="sprint_model"><option value="">Same as Engineering Oversight</option>'+names.map(m=>'<option '+(m===x.sprint_model?"selected":"")+' value="'+esc(m)+'">'+esc(m)+'</option>').join("")+'</select></label><label id="sprint-effort">Sprint reasoning effort<select name="sprint_reasoning"></select></label>':"")+
       select("effort","Review depth",["Standard","Thorough"],x.effort)+field("memory","Standing guidance",x.memory,true,true)+consent(true)+
-      '<small>Applies to future requests. No automatic fallback.</small>',"Save",d=>send("settings",{...d,version:x.version,consent:d.consent==="yes"}));
+      '<small>Applies to future requests. No automatic fallback.</small>',"Save",d=>send("settings",{...d,...(d.sprint_model==="same"?{sprint_model:""}:{}),version:x.version,consent:d.consent==="yes"}));
     const f=modal.querySelector("form").elements;
     function effort(){
       const m=f.model.value;
       f.reasoning.innerHTML=levels(info,m,x.model===m?x.reasoning:"");
       $("#wf-effort").hidden=!info.levels[m]?.length;
-      requireConsent(isCloud(m));
+      requireConsent(isCloud(m)||isCloud(f.sprint_model?.value||""));
+    }
+    if(f.sprint_model){
+      const sprintEffort=()=>{
+        const m=f.sprint_model.value;
+        f.sprint_reasoning.innerHTML=levels(info,m,x.sprint_model===m?x.sprint_reasoning:"");
+        $("#sprint-effort").hidden=!info.levels[m]?.length;
+        requireConsent(isCloud(f.model.value)||isCloud(m));
+      };
+      f.sprint_model.onchange=sprintEffort;sprintEffort();
     }
     function models(){
       f.model.innerHTML=names.filter(m=>provider(m)===f.provider.value).map(m=>'<option value="'+esc(m)+'" '+(m===x.model?"selected":"")+'>'+esc(m.split(" / ").pop())+'</option>').join("");
       effort();
     }
     f.provider.onchange=models;f.model.onchange=effort;models();
+    if(unavailable.includes(x.model)){f.provider.selectedIndex=-1;f.model.innerHTML="";effort();}
+    if(unavailable.includes(x.sprint_model)){
+      f.sprint_model.insertAdjacentHTML("afterbegin",'<option disabled selected value="">Select replacement</option>');
+      f.sprint_model.required=true;
+      f.sprint_model.options[1].value="same";
+    }
   }
 
   const phone=()=>matchMedia("(max-width:800px)").matches;
@@ -99,7 +118,7 @@ window.maestroNetwork = (() => {
     const jobs=local?a.history:J.filter(j=>j.agent===a.id);
     const current=jobs.find(j=>j.state==="running"||j.status==="Running")||jobs.find(j=>j.state==="queued"||j.status==="Queued");
     const trials=testsFor(a).flatMap(t=>t.runs);
-    let activity=local?(a.status==="Offline"?"Unavailable":a.status):!a.enabled?"Disabled":a.control?.mode==="stopped"?"Stopped":!connected?"Unavailable":jobs.some(j=>j.state==="attention")?"Needs attention":"Idle";
+    let activity=local?(a.status==="Offline"?"Unavailable":a.status):!a.enabled?"Disabled":a.control?.blocked?"Check runtime":a.control?.mode==="stopped"?"Stopped":!connected?"Unavailable":jobs.some(j=>j.state==="attention")?"Needs attention":"Idle";
     if(current)activity=[current.status||(current.state==="running"?"Working":"Queued"),P[current.project]?.name].filter(Boolean).join(" · ");
     if(trials.some(x=>x.status==="Running"))activity="Testing skills";
     else if(trials.some(x=>x.status==="Queued"))activity="Test queued";
@@ -202,7 +221,7 @@ window.maestroNetwork = (() => {
   });
 
   function history(a,rows){
-    return rows.map(r=>'<details id="sp-'+esc(r.id)+'"><summary>'+esc([P[r.project]?.name,r.kind,r.status].filter(Boolean).join(" · "))+'<small>'+
+    return rows.map(r=>'<details id="sp-'+esc(r.id)+'"><summary>'+esc([P[r.project]?.name,r.kind==="Monitoring"?"Engineering Oversight":r.kind,r.status].filter(Boolean).join(" · "))+'<small>'+
       esc([new Date(r.at*1000).toLocaleString(),r.model||a.model,r.reasoning].filter(Boolean).join(" · "))+'</small></summary>'+
       (r.question?'<div class="text">'+esc(r.question)+'</div>':"")+
       (r.project&&r.answer?read(r,r.kind==="Consultation"?"Read response":"View report")+testButton(a,"Replay objective",'data-source="'+esc(r.id)+'"'):'<div class="text">'+esc(r.answer||(r.status==="Failed"?"Review failed. Check local model settings.":""))+'</div>')+'</details>').join("")||empty("No activity yet.");
@@ -254,13 +273,13 @@ window.maestroNetwork = (() => {
         break;
       case "Settings":
         if(phone()&&!local){
-          const editable=a.runtime!=="Host inventory"&&Object.keys(a.control?.tools||{}).length&&state.now-a.control.seen<35;
+          const editable=a.runtime!=="Host inventory"&&Object.keys(a.control?.catalog||{}).length&&state.now-a.control.seen<30;
           body=box("Model and runtime",text(a.runtime==="Host inventory"?"Host inventory runs without a language model.":engineName(a))+
             (editable?actions(btn("mobileModel","Model settings","","",a.id)):"")+
             "<small>Pairing and access controls are available on desktop.</small>");
           break;
         }
-        body=box("Runtime",text(local?[a.runtime,a.model,a.reasoning,a.effort].filter(Boolean).join(" · "):[engineName(a),a.machine,a.os,a.seen?elapsed(a.seen):"No heartbeat yet",a.service].filter(Boolean).join(" · "))+
+        body=box("Runtime",(a.id==="dee"?text(["Engineering Oversight",a.model,a.reasoning].filter(Boolean).join(" · "))+text(["Sprint Review",a.sprint_model||a.model,a.sprint_model?a.sprint_reasoning:a.reasoning].filter(Boolean).join(" · ")):text(local?[a.runtime,a.model,a.reasoning,a.effort].filter(Boolean).join(" · "):[engineName(a),a.machine,a.os,a.seen?elapsed(a.seen):"No heartbeat yet",a.service].filter(Boolean).join(" · ")))+
           actions(local?special(a,"settings","Model & guidance"):btn("runtime","Runtime settings","plug","",a.id)+
             (a.local||a.control?.route?"":btn("switch","Switch model","refresh-cw","",a.id))+btn("connect","Connect worker","plug","",a.id)));
         if(local)body+=box("Access",text("Advisory reviews and consultations. No publishing access."));
@@ -286,14 +305,14 @@ window.maestroNetwork = (() => {
     };
     try{
       if(op==="settings")return await modelForm(x,send);
-      const projects=vals(P).filter(p=>p.status==="active"),sprint=op==="sprint";
+      const projects=vals(P).filter(p=>p.status==="active"),sprint=op==="sprint",target=(sprint&&x.sprint_model)||x.model;
       if(!projects.length)return toast("Open an active project first.");
       show(sprint?(x.id==="dee"?"Sprint review":"Review code"):"Consult "+esc(x.name),select("project","Project",projects,projects[0].id)+
         field("text",sprint?"Sprint scope or evidence (optional)":"Question and evidence","",true,sprint)+
         (sprint?'<details><summary>Commit range (optional)</summary>'+field("base","Base commit SHA","",false,true)+field("head","Head commit SHA","",false,true)+'</details><small>Defaults to the latest project commit and its parent. The selected agent receives scoped code excerpts and posts findings in the project.</small>':"<small>Private advice in Workforce. No assignment is created.</small>")+
-        (isCloud(x.model)?consent():""),
-        sprint?"Run review":"Ask",d=>send("ask",{...d,sprint,consent:d.consent==="yes",expected:x.model}));
-      if(isCloud(x.model))requireConsent(true);
+        (isCloud(target)?"<b>"+esc(target)+"</b>"+consent().replace("test input","review input"):""),
+        sprint?"Run review":"Ask",d=>send("ask",{...d,sprint,consent:d.consent==="yes",expected:target}));
+      if(isCloud(target))requireConsent(true);
     }catch(err){toast(err.message);}
   });
   async function request(method, path, data) {

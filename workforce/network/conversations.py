@@ -167,6 +167,48 @@ def question(s, p, actor, text, post, members=None):
         post.update(target=target, status="waiting", queued=time.time())
 
 
+def report_feedback(s, d):
+    msg = deferred.source(s, d["room"], d["message"])
+    check(msg.get("system") and msg.get("report_id"), "Choose a specialist report.")
+    row = next(
+        (
+            x
+            for x in specialists.records(s)
+            if x["id"] == msg["report_id"] and project_room(x["project"]) == d["room"]
+        ),
+        None,
+    )
+    check(row and row.get("answer"), "Report unavailable.")
+    old = msg.get("feedback", {})
+    check(
+        old.get("version", 0) == d["version"], "Report changed. Refresh and try again."
+    )
+    fb = dict(old, version=d["version"] + 1, at=time.time())
+    action = d["action"]
+    if action == "correct":
+        fb["note"] = field(d, "note", 1200)
+    elif action == "clear":
+        fb.pop("note", None)
+    elif action == "dismiss":
+        check(not old.get("dismissed"), "Already acknowledged.")
+        fb.update(
+            dismissed=True,
+            previous={k: msg.get(k, False) for k in ("mention", "routine", "seen")},
+        )
+        msg.update(mention=False, seen=True, routine=True)
+    else:
+        check(action == "restore" and old.get("dismissed"), "No dismissal to undo.")
+        msg.update(fb.pop("previous"))
+        fb.pop("dismissed")
+    if old:
+        row.setdefault("feedback_history", []).append(old)
+    msg["feedback"] = row["feedback"] = fb
+    for e in s["events"]:
+        if e.get("report_id") == row["id"]:
+            e["dismissed"] = bool(fb.get("dismissed"))
+    return visible(msg)
+
+
 def visible(m):
     return {
         k: v
@@ -229,6 +271,7 @@ def summary(s):
         unseen = [m for m in rows if not m["seen"] and m["id"] not in routine]
         rooms[room] = dict(
             last=rows[-1]["at"],
+            feedback=sum(m.get("feedback", {}).get("version", 0) for m in rows),
             activity=len(routine),
             answering=sum(m.get("status") == "answering" for m in rows),
             unread=len(unseen),
@@ -682,7 +725,7 @@ def claim(s, actor, out):
                 author="Captain"
                 if ref["author"] == "captain"
                 else s["agents"][ref["author"]]["name"],
-                text=memory.clip(ref["text"], 1000),
+                text=memory.clip(memory.effective(ref), 1000),
             )
     agent = s["agents"][actor]
     project = public_context(s, p, m["text"]) if p else {}
@@ -707,13 +750,17 @@ def claim(s, actor, out):
             s["agents"][i]["name"] for i in book(s)["groups"][key]["members"]
         ]
     if p and kind in ("dm", "plan") and p["lead"] == actor:
-        updates = book(s)["rooms"].get(project_room(p["id"]), [])
+        updates = [
+            x
+            for x in book(s)["rooms"].get(project_room(p["id"]), [])
+            if not x.get("feedback", {}).get("dismissed")
+        ]
         project["recent_public_updates"] = [
             dict(
                 speaker="Workspace"
                 if x.get("system")
                 else s["agents"].get(x["author"], {}).get("name", "Captain"),
-                text=memory.clip(x["text"], 260),
+                text=memory.clip(memory.effective(x), 260),
                 at=x["at"],
             )
             for x in updates[-10:]
@@ -739,7 +786,7 @@ def claim(s, actor, out):
                 speaker="Workspace"
                 if x.get("system")
                 else s["agents"].get(x["author"], {}).get("name", "Captain"),
-                text=memory.clip(x["text"], 300),
+                text=memory.clip(memory.effective(x), 300),
                 at=x["at"],
             )
             for x in recent[-18:]
@@ -921,6 +968,10 @@ class Workspace(model.Store):
             if op == "special_config":
                 return specialists.context(s, self.library, d["agent"])
             return specialists.run(s, self.library, op, d)
+        if not actor and op in ("control","leader_review"):
+            for member in s["agents"].values():
+                if member.get("control"):
+                    member["control"].setdefault("catalog",{})
         consolidate(s)
         progress(s)
         result = self.handle(s, actor, op, d)
@@ -963,6 +1014,8 @@ class Workspace(model.Store):
 
     def handle(self, s, actor, op, d):
         expire(s)
+        if not actor and op == "report_feedback":
+            return report_feedback(s, d)
         if not actor and op == "defer":
             return deferred.change(s, d)
         if not actor and op == "entry":
@@ -1108,6 +1161,17 @@ class Workspace(model.Store):
             out.pop("_leadership", None)
             out["leadership"] = leadership.dashboard(s)
         if actor and op == "sync":
+            control = s["agents"][actor]["control"]
+            control["catalog"] = model.worker_catalog(
+                control["tools"], d.get("catalog")
+            )
+            if out.get("mode") == "running":
+                try:
+                    model.validate_host(control, out["route"])
+                    control.pop("blocked", None)
+                except ValueError as err:
+                    control["blocked"] = str(err)
+                    out["mode"] = "stopped"
             if out.get("mode") == "running":
                 deferred.deliver(s, actor)
             claim(s, actor, out)
@@ -1198,12 +1262,13 @@ class Workspace(model.Store):
                 dict(
                     channel=r.split(".")[-1],
                     author=x["author"],
-                    text=x["text"],
+                    text=memory.effective(x),
                     at=x["at"],
                 )
                 for r, messages in book(s)["rooms"].items()
                 if r.startswith("channel." + p["id"] + ".")
                 for x in messages[-12:]
+                if not x.get("feedback", {}).get("dismissed")
             ]
             out["project_discussion"] = memory.ranked(
                 sorted(rows, key=lambda x: x["at"]), out["job"]["task"], 6
@@ -1233,6 +1298,8 @@ class Workspace(model.Store):
         return out
 
     def run(self, op, d, key=None, *, local=None):
+        if local and op == "sync":
+            d = dict(d, catalog=specialists.providers.host_catalog(d["tools"]))
         out = super().run(op, d, key, local=local)
         if local and op == "sync" and "conversation" in out:
             from .dialogue import respond

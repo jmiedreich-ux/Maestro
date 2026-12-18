@@ -52,3 +52,7 @@ Create assignment asks for a project and objective. The project Leader coordinat
 Choose Create issue from ••• on a message or activity update. Review the repository and its visibility, title and description before proceeding. Only the selected text pre-fills the draft. Review creates a pending proposal. Approve sends the reviewed fields to GitHub. Open the result in Issues.
 
 Desktop message actions open next to the selected message. Use the arrow keys to move, Enter to choose and Escape to close. On phones, the same actions open in a touch sheet.
+
+### Project report feedback
+
+Close the menu without changing anything, or choose **No action needed** to acknowledge a linked specialist report. Find it in Project activity unless it has an active discussion. **Undo dismissal** restores its previous attention state. **Correct record** adds a project-visible Captain correction. Edit or clear it later. Original evidence and earlier corrections are retained. Future project context uses the correction and omits dismissed findings. Neither action approves work, creates an assignment or changes a GitHub issue.

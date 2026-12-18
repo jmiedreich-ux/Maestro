@@ -24,6 +24,15 @@ def clip(text, n):
     return text if len(text) <= n else text[: n - 1] + "…"
 
 
+def effective(x):
+    fb = x.get("feedback", {})
+    if fb.get("dismissed"):
+        return "Captain marked this report as needing no action."
+    if fb.get("note"):
+        return "Captain correction to " + x["text"].splitlines()[0] + " — " + fb["note"]
+    return x["text"]
+
+
 def recall(s, rows, m):
     root = m["parent"]
     prior = []
@@ -33,7 +42,8 @@ def recall(s, rows, m):
         if (root and (x["id"] == root or x["parent"] == root)) or (
             not root and not x["parent"]
         ):
-            prior.append(x)
+            if not x.get("feedback", {}).get("dismissed"):
+                prior.append(dict(x, text=effective(x)))
 
     def extract(x, n):
         return dict(
@@ -154,8 +164,8 @@ def fit(ctx):
         while len(values) > minimum and size() > cap:
             values.pop(0 if k == "history" else -1)
     if size() > cap:
-        ctx.pop("architecture",None)
-    if size()>cap:
+        ctx.pop("architecture", None)
+    if size() > cap:
         ctx.pop("library", None)
     if size() > cap:
         api.pop("github", None)

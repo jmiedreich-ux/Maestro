@@ -240,6 +240,12 @@ class Team:
                         and not allowed
                     ):
                         raise ValueError("Model disabled.")
+                    if not providers.cloud(selected) and (
+                        selected not in specialists.installed() or cfg.get("reasoning")
+                    ):
+                        raise ValueError(
+                            "Local model or effort unavailable on this machine."
+                        )
                     contacted = providers.cloud(selected)
                     answer = review(role, source, cfg, kind)
                     if "\nUntrusted code evidence." in source:

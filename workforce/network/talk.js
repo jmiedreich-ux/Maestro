@@ -146,7 +146,7 @@ window.talk = (() => {
     const f = parts()[1] || "all";
     const events = state.events.filter((e) =>
       f === "review"
-        ? e.kind === "alert" &&
+        ? e.kind === "alert" && !e.dismissed &&
           (!e.job || state.jobs[e.job]?.state === "attention")
         : f === "decisions"
           ? ["planning", "direction"].includes(e.kind)
@@ -644,24 +644,28 @@ window.talk = (() => {
     }
     close();return html+(table?"</table>":"");
   }
+  const jobName=kind=>kind==="Monitoring"?"Engineering Oversight":kind;
+  function feedbackNote(f){
+    return (f?.dismissed?"<small>No action needed</small>":"")+(f?.note?'<p><b>Captain correction</b><br>'+esc(f.note)+'</p>':"");
+  }
   function reportCard(m){
     if(!m.system)return "";
-    const parts=m.text.match(/^(DEE|Librarian|Code & Fidelity Reviewer) · (Sprint review|Code review|Monitoring|Leader review)\n([\s\S]+)/);
+    const parts=m.text.match(/^(DEE|Librarian|Code & Fidelity Reviewer) · (Sprint review|Code review|Engineering Oversight|Monitoring|Leader review)\n([\s\S]+)/);
     if(!parts)return "";
     const row=reports().find(x=>m.report_id?x.id===m.report_id:x.answer===parts[3]);
     const model=m.report_model||row?.model||"";
     const flag=/^[\s*#_>!]*attention\b/i.test(parts[3]);
     const summary=parts[3].replace(/^[\s*#_>!]*attention[\s*:!-]*/i,"").replace(/[*#\x60]/g,"").replace(/\s+/g," ").trim();
-    return '<section class="sr-card"><b>'+esc(parts[1]+" · "+parts[2])+'</b> '+(flag?pill("Attention","warn"):"")+
-      '<small>'+esc(model)+'</small><div class="sr-excerpt">'+esc(summary.slice(0,148)+(summary.length>148?"…":""))+'</div>'+
+    return '<section class="sr-card"><b>'+esc(parts[1]+" · "+jobName(parts[2]))+'</b> '+(flag&&!m.feedback?.dismissed?pill("Attention","warn"):"")+feedbackNote(m.feedback)+
+      '<small>'+esc(model)+'</small><div class="sr-excerpt">'+(m.feedback?.note?"Original available in report":esc(summary.slice(0,148)+(summary.length>148?"…":"")))+'</div>'+
       '<button class="link" type="button" data-talk="report" data-value="'+esc(m.id)+'">View report</button></section>';
   }
   function openReport(row){
     const group=row.comparison||row.id;
     const options=reports().filter(x=>x.id===group||x.comparison===group);
     const switcher=options.length>1?'<div class="sr-tabs">'+options.map(x=>'<button type="button" data-sr="'+esc(x.id)+'" aria-pressed="'+(x.id===row.id)+'">'+esc(x.model+(x.id===group?" · Original":""))+'</button>').join("")+'</div>':"";
-    show(esc(row.kind),'<div class="sr-body">'+switcher+'<small>'+esc([P[row.project]?.name,row.model,row.reasoning,new Date(row.at*1000).toLocaleString()].filter(Boolean).join(" · "))+'</small>'+
-      (row.comparison?'<small>Same sprint evidence · comparison run</small>':"")+formatted(row.answer)+(row.coverage?'<details><summary>Evidence coverage</summary><p>'+esc(row.coverage)+'</p><small>Matched line references do not confirm a defect.</small></details>':"")+'</div>',"");
+    show(esc(jobName(row.kind)),'<div class="sr-body">'+switcher+'<small>'+esc([P[row.project]?.name,row.model,row.reasoning,new Date(row.at*1000).toLocaleString()].filter(Boolean).join(" · "))+'</small>'+
+      (row.comparison?'<small>Same sprint evidence · comparison run</small>':"")+feedbackNote(row.feedback)+(row.feedback?.note?"<b>Original report</b>":"")+formatted(row.answer)+(row.coverage?'<details><summary>Evidence coverage</summary><p>'+esc(row.coverage)+'</p><small>Matched line references do not confirm a defect.</small></details>':"")+'</div>',"");
     modal.querySelectorAll("[data-sr]").forEach(b=>b.onclick=()=>openReport(options.find(x=>x.id===b.dataset.sr)));
   }
   const moreActions=id=>'<button type="button" class="link tc-quick" aria-label="Message actions" aria-haspopup="dialog" data-talk="quick" data-value="'+esc(id)+'">•••</button>';
@@ -675,7 +679,11 @@ window.talk = (() => {
     const controls=($("#tc-form")?action(activity?"discuss":"reply","Reply",m.id,""):"")+
       (!thread? action("thread",replies||m.parent?"Open thread":"Start thread",m.parent||m.id,""):"")+
       (active?action("convert","Create assignment",m.id,"")+action("draft","Propose milestone",m.id,""):"")+
-      action("createIssue","Create issue",m.id,"")+action("defer","Defer",m.id,"")+action("copyMessage","Copy text",m.id,"");
+      action("createIssue","Create issue",m.id,"")+action("defer","Defer",m.id,"")+
+      (m.report_id&&!m.text.includes("Review failed. Check model access in Workforce.")?
+        action(m.feedback?.dismissed?"restore":"dismiss",m.feedback?.dismissed?"Undo dismissal":"No action needed",m.id,"")+
+        action("correct",m.feedback?.note?"Edit correction":"Correct record",m.id,""):"")+
+      action("copyMessage","Copy text",m.id,"");
     window.chatView.sheet("Message actions",controls,"sheet",anchor);
   }
   function sprintNotice(project=""){
@@ -1123,11 +1131,24 @@ window.talk = (() => {
     if(op.startsWith("df"))return deferredAction(op,id);
     if(op==="report"&&m){
       const [label,...lines]=m.text.split("\n"),answer=lines.join("\n");
-      return openReport(reports().find(x=>m.report_id?x.id===m.report_id:x.answer===answer)||{id:m.id,kind:label,model:m.report_model,at:m.at,project:room.split(".")[1],answer});
+      return openReport(reports().find(x=>m.report_id?x.id===m.report_id:x.answer===answer)||{id:m.id,feedback:m.feedback,kind:label,model:m.report_model,at:m.at,project:room.split(".")[1],answer});
+    }
+    if(m?.report_id&&["dismiss","restore","correct"].includes(op)){
+      const source=room;
+      async function save(action,note=""){
+        const updated=await request("POST","report-feedback",{room:source,message:m.id,version:m.feedback?.version||0,action,note});
+        Object.assign(m,updated);
+        if(room===source){revision="";drawActivity();drawLog();}
+        await refresh(true);
+        if(room===source)await loadActivity();
+        toast(action==="dismiss"?"No action needed. Undo from the report menu.":action==="restore"?"Report restored.":action==="clear"?"Correction removed.":"Correction saved.");
+      }
+      if(op!=="correct")return save(op);
+      return show("Correct record",'<small>Describe what the report got wrong and the correct cause. Project members and future reviews will see your correction. The original stays available.</small><label>Captain correction<textarea name="note" maxlength="1200" '+(m.feedback?.note?"":"required")+'>'+esc(m.feedback?.note||"")+'</textarea></label>'+(m.feedback?.note?"<small>Clear the text to remove your correction.</small>":""),"Save",async d=>{await save(d.note.trim()?"correct":"clear",d.note.trim());modal.close();});
     }
     if(op==="quick")return quick(m,anchor);
     if(op==="defer")return deferForm(room,m);
-    if(op==="createIssue")return window.githubDesk.fromMessage(m.text,P[room.split(".")[1]]);
+    if(op==="createIssue")return window.githubDesk.fromMessage(m.feedback?.note||m.text,P[room.split(".")[1]]);
     if(op==="copyMessage"){
       try{await navigator.clipboard.writeText(m.text);toast("Copied.");}
       catch{show("Copy text",'<textarea readonly>'+esc(m.text)+'</textarea>',"");modal.querySelector("textarea").select();}
@@ -1234,7 +1255,7 @@ window.talk = (() => {
     if(op==="draft"){
       const choices=vals(P).filter(x=>x.status==="active");
       return show("Propose milestone",select("project","Project",choices,p?.status==="active"?p.id:choices[0].id)+
-        field("text","What should be true when this is complete?",m.text,true)+
+        field("text","What should be true when this is complete?",m.feedback?.note||m.text,true)+
         "<small>Only this text will be shared with the selected project for roadmap review.</small>","Save proposal",async d=>{
           await request("POST",docPath(d.project,"milestones"),{text:d.text});
           modal.close();await refresh(true);toast("Milestone proposed.");
@@ -1280,7 +1301,7 @@ window.talk = (() => {
         }),
       );
     if (op === "direct" || op === "convert") {
-      return createAssignment(P[room.split(".")[1]]?.id,m?.text||item?.text||"");
+      return createAssignment(P[room.split(".")[1]]?.id,m?.feedback?.note||m?.text||item?.text||"");
     }
     if (op === "upload")
       return show(
@@ -1388,7 +1409,7 @@ window.chatView = (() => {
       const rect=anchor.getBoundingClientRect();
       panel.className="quick-menu";
       panel.innerHTML='<h2 id="mc-panel-title">'+esc(title)+'</h2>'+html;
-      const glyphs={reply:"message-square",discuss:"message-square",thread:"layers",convert:"list-checks",draft:"folder-plus",createIssue:"circle-alert",defer:"timer",copyMessage:"copy"};
+      const glyphs={reply:"message-square",discuss:"message-square",thread:"layers",convert:"list-checks",draft:"folder-plus",createIssue:"circle-alert",defer:"timer",dismiss:"list-checks",restore:"rotate-ccw",correct:"pencil",copyMessage:"copy"};
       for(const el of panel.querySelectorAll("button[data-talk]")){
         const op=el.dataset.talk;
         if(op==="convert"||op==="defer")el.insertAdjacentHTML("beforebegin","<hr>");

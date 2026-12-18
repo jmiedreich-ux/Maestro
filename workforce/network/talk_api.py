@@ -9,6 +9,14 @@ class Group(BaseModel):
     members: list[str] = Field(min_length=2, max_length=24)
 
 
+class ReportFeedback(BaseModel):
+    room: str
+    message: str
+    action: Literal["dismiss", "correct", "restore", "clear"]
+    note: str = Field("", max_length=1200)
+    version: int = Field(ge=0)
+
+
 class Reminder(BaseModel):
     folder: str = ""
     action: Literal["save", "now", "done"]
@@ -66,6 +74,10 @@ def mount(api, store):
     @api.post("/projects/{project}/catchup/{leader}", status_code=201)
     def catchup(project: str, leader: str):
         return change("catchup", project=project, leader=leader)
+
+    @api.post("/report-feedback")
+    def report_feedback(d: ReportFeedback):
+        return change("report_feedback", **d.model_dump())
 
     @api.post("/deferred")
     def reminder(d: Reminder):

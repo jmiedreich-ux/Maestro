@@ -386,7 +386,7 @@ def create_api(hub):
         from . import providers
 
         if action in ("settings", "test", "availability"):
-            info = catalog()
+            info = catalog(True)
             if action == "availability":
                 enabled = d.get("enabled")
                 if (
@@ -419,6 +419,17 @@ def create_api(hub):
                     else d.get("efforts", {})
                 )
                 providers.validate(info, selected, efforts, d.get("consent"))
+                if action == "settings" and "sprint_model" in d:
+                    m = d["sprint_model"]
+                    if d.get("agent") != "dee" or not isinstance(m, str):
+                        raise ValueError("Choose a DEE sprint model.")
+                    if m:
+                        providers.validate(
+                            info,
+                            [m],
+                            {m: d.get("sprint_reasoning", "")},
+                            d.get("consent"),
+                        )
                 d["_validated"] = info["version"]
         elif action not in ("ask", "prefer"):
             raise ValueError("Unknown specialist action.")

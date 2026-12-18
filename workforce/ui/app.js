@@ -568,8 +568,9 @@ function show(name, body, submit, fn) {
 function runtimeSettings(a,compact=false) {
   const c = a.control || {},
     id = a.id;
-  const tools = Object.keys(c.tools || {});
-  const recent = state.now - c.seen < 35;
+  const verified=!!window.maestroNetwork;
+  const tools = Object.keys(c.tools || {}).filter(k=>!verified||c.catalog?.[k]?.version);
+  const recent = state.now - c.seen < 30;
   const local = a.local;
   const host = local ? "This server" : a.machine || "No worker connected";
   const move = !local ? btn("attach", "Use this server", "plug", "", id) : "";
@@ -580,7 +581,7 @@ function runtimeSettings(a,compact=false) {
     show(
       "Runtime settings",
       body +
-        `<p>${recent ? "No supported CLIs detected for this account." : local ? "Refresh in a moment." : "An existing remote worker needs the upgraded runtime to report its CLIs."}</p><div class="actions">${move}${btn("runtimeRefresh", "Refresh", "refresh-cw", "primary", id)}</div>` +
+        `<p>${recent ? "No verified CLI models reported. Check this machine’s runtime and sign-in." : local ? "Refresh in a moment." : "An existing remote worker needs the upgraded runtime to report its CLIs."}</p><div class="actions">${move}${btn("runtimeRefresh", "Refresh", "refresh-cw", "primary", id)}</div>` +
         (c.route ? btn("stopAgent", "Stop agent", "", "danger", id) : ""),
     );
     return;
@@ -588,13 +589,13 @@ function runtimeSettings(a,compact=false) {
   const modelFields =
     select("runtime", "Provider CLI", tools, picked.runtime) +
     '<small id="toolPath"></small>' +
-    field(
+    (verified?'<label>Model version<select name="model"></select></label>':field(
       "model",
       "Model ID (blank uses the CLI default)",
       picked.model,
       false,
       true,
-    ) +
+    )) +
     '<label>Reasoning effort<select name="level"></select></label><small id="policy"></small>';
   body += modelFields +
     ' <div class="actions">' +
@@ -627,6 +628,24 @@ function runtimeSettings(a,compact=false) {
   const provider = form.elements.runtime;
   function update(first) {
     const name = provider.value;
+    if(verified){
+      const item=c.catalog[name],model=form.elements.model,level=form.elements.level;
+      const selected=first&&name===picked.runtime;
+      const options=Object.keys(item.models);
+      model.innerHTML='<option value="">CLI default</option>'+options.map(v=>'<option value="'+esc(v)+'">'+esc(v)+'</option>').join("");
+      function updateLevel(initial){
+        const values=item.models[model.value]||[];
+        level.innerHTML='<option value="">CLI default</option>'+values.map(v=>'<option>'+esc(v)+'</option>').join("");
+        if(initial&&picked.level)level.value=picked.level;
+        level.disabled=!values.length;
+        $("#policy").textContent=initial&&((picked.model&&model.selectedIndex<0)||(picked.level&&level.selectedIndex<0))?"Saved selection unavailable. Choose a replacement.":model.value?(values.length?"":"This version has no adjustable effort."):"Choose a version to set effort.";
+      }
+      if(selected)model.value=picked.model||"";
+      model.onchange=()=>updateLevel(false);
+      updateLevel(selected);
+      $("#toolPath").textContent=host+" · "+name+" "+item.version;
+      return;
+    }
     const levels =
       name === "Qwen CLI"
         ? []
@@ -653,12 +672,18 @@ function runtimeSettings(a,compact=false) {
       }[name] || "";
   }
   update(true);
+  if(verified&&picked.runtime&&!tools.includes(picked.runtime)){
+    provider.selectedIndex=-1;
+    form.elements.model.innerHTML="";
+    $("#policy").textContent="Previous provider unavailable. Choose a replacement.";
+  }
   provider.onchange = () => update(false);
   const submit = async (action) => {
     const output = $("#rtResult");
     const buttons = [...form.querySelectorAll("button")];
     buttons.forEach((b) => (b.disabled = true));
     try {
+      if(verified&&["apply","applyStart","test"].includes(action)&&(form.elements.model.selectedIndex<0||form.elements.level.selectedIndex<0))throw Error("Choose an available model and effort.");
       const payload = {
         id,
         action,
