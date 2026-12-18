@@ -268,7 +268,7 @@ def advance(s, x, lib):
     if verdict == "RESOLVED":
         verdict = "ACCEPTED"
     acceptance.remember(x, verdict, answer)
-    case.update(phase="Reported", outcome=verdict)
+    case.update(phase="Reported", outcome=verdict, recommendation=verdict)
     case.setdefault("first", judgment.parse(case.get("diagnosis", "")))
     case.setdefault(
         "first_job",
@@ -298,6 +298,17 @@ def advance(s, x, lib):
     ready = {
         r["id"] for r in sp.records(s) if r["status"] == "Ready" and r.get("answer")
     }
+    if any(
+        r.get("quality", {}).get("missing") or r.get("quality", {}).get("unresolved")
+        for r in sp.records(s)
+        if r["id"] in case["consults"]
+    ):
+        g.hold(
+            s,
+            x,
+            "Independent reviews have unmet or unverified criteria. " + answer[:210],
+        )
+        return
     if not required.issubset(ready):
         g.hold(s, x, "Assignment review remains incomplete after investigation.")
         return

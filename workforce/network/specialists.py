@@ -394,6 +394,12 @@ def findings(s, row):
         )
         notes.append(
             x["kind"]
+            + (
+                " · check omissions or disagreements "
+                + str(x["quality"]["missing"] + x["quality"]["unresolved"])
+                if x.get("quality")
+                else ""
+            )
             + " ("
             + x["status"]
             + ") "
@@ -977,6 +983,12 @@ def run(s, lib, op, d):
                 x.update(status="Cancelled")
                 continue
             cfg = routed(context(s, lib, x["agent"]), x["kind"])
+            from . import reliability
+
+            claims = reliability.gate(s, x)
+            if claims:
+                cfg["claims"] = claims
+                x["claims"] = claims
             if x.get("acceptance_gate"):
                 cfg["acceptance_gate"] = True
             x.update(
@@ -1135,6 +1147,12 @@ def run(s, lib, op, d):
                 )
         if x.get("acceptance_gate"):
             x["disposition"] = acceptance.verdict(answer)
+        if x.get("claims"):
+            from . import reliability
+
+            q = x["quality"] = reliability.quality(answer, x["claims"], s)
+            if x.get("acceptance_gate") and (q["missing"] or q["unresolved"]):
+                x["disposition"] = "BLOCKED"
         if x["kind"] in ("Sprint knowledge", "Sprint fidelity"):
             return {}
         if x["kind"] != "Consultation" and p["status"] != "archived":

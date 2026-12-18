@@ -102,6 +102,8 @@ def precedents(lib, pid, query):
             ("project/" + pid,),
         ):
             score = len(tokens & terms(r["extract"][:3000]))
+            if r["id"] in query or r["name"] in query:
+                score += 100000
             if score >= 2:
                 matches.append((score, dict(r, extract=r["extract"][:1000])))
     return [v for _, v in sorted(matches, key=lambda item: -item[0])[:3]]

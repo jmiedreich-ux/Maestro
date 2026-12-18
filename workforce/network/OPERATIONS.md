@@ -73,3 +73,13 @@ Expand Purpose and acceptance criteria on the assignment to compare the dated pl
 When a planned batch returns, the Workforce Server asks the Leader for the actual deliverable, including the supported portion of any blocked work. The Leader's return goes to the Librarian and Code & Fidelity Reviewer and then to Engineering Oversight. The evidence packet records the routing time and review IDs. Reviewers judge the content separately from routing. An unsuccessful return remains unsuccessful. Investigation receives the findings and cannot close over a missing check.
 
 For local Qwen4 assignment and sprint knowledge checks, empty or incomplete replies and transient inference errors get one retry on the same model. Failed checks remain visible with a diagnostic category. The retry only reviews the same evidence. It never repeats a worker action.
+
+### Leader continuity and review quality
+
+Managed assignments keep a scoped evidence history including unsuccessful attempts. Ephemeral Codex processes receive this history, the current authorization, applicable decisions, published precedents and capability references. A server reference alone cannot prove the client version. An ambiguous project command asks for a specific reply. Only a new approved scope may replace an earlier one.
+
+The assignment display separates the effective hold from the Leader recommendation. Sprint display derives the blocking state from the entire cohort. Per-attempt manifests preserve source IDs and versions, history omissions, CLI version, requested settings and unreported defaults. Review counts include related sprint checks and are separate from the execution call limit. The project Context view groups pending engineering decisions by the recorded problem. Conflicting records remain pending. Published decisions cited by ID take priority in retrieval.
+
+New plans number independently verifiable claims. Independent gated checks must report each claim as MET, PENDING or UNMET. MET requires a non-planning job ID with a server receipt in that assignment. Missing or conflicting evidence prevents clean acceptance. A citation establishes traceability only. The Leader and reviewers must judge whether the evidence actually supports the conclusion. Earlier plans retain their original contract.
+
+The read-only compare_leader module validates historical inventory pairs and prints input hashes by default. Explicit --run requests two Leader assessments from the specified permitted Codex model with the same draft and observation. Only one receives a separate advisory opinion. No operational API, worker dispatch, model tools or approval authority is available to the adviser. Keep outputs private. Count four provider calls per pair separately from the live budget.

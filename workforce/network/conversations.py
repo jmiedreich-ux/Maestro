@@ -492,13 +492,22 @@ def owner(s, op, d):
             or topics.names(s, p, text)
             or (quoted and quoted["author"] in specialists.ROLES)
         ):
-            if not quoted and not d.get("parent"):
-                response = governance.command(s, p, room, text)
+            if (not quoted and not d.get("parent")) or (
+                quoted
+                and re.search(
+                    r"(?i)\b(?:implement|backlog|add (?:this|that) to the next sprint)\b",
+                    text,
+                )
+            ):
+                msg = append(s, room, "captain", text, d.get("parent", ""))
+                if quoted:
+                    msg["reply_to"] = quoted["id"]
+                response = governance.command(s, p, room, text, msg, quoted)
                 if response:
-                    msg = append(s, room, "captain", text)
                     note = append(s, room, "captain", response)
                     note.update(system=True, seen=False)
                     return visible(msg)
+                rows.pop()
             return topics.post(s, p, room, d, quoted)
         target = d.get("target", "") if shared else key
         if shared:
@@ -1449,21 +1458,52 @@ class Workspace(model.Store):
                             self.library, s, actor, pid, ctx["message"]
                         )
                         memory.fit(ctx)
+                if (
+                    not ctx.get("catchup")
+                    and ctx.get("project", {}).get("you_lead")
+                    and ctx["room"] == "channel"
+                ):
+                    from . import reliability
+
+                    boundary = ctx["boundary"]
+                    matching = [
+                        x
+                        for x in operations.book(s)["plans"].values()
+                        if x.get("room") == boundary
+                        and x["project"] == ctx["project"].get("id")
+                    ]
+                    if matching:
+                        ctx["assignment_continuity"] = [
+                            dict(
+                                id=x["id"],
+                                state=x["state"],
+                                scope=memory.clip(x["task"], 650),
+                                reason=x.get("reason", "")[:350],
+                            )
+                            for x in matching[-4:]
+                        ]
+                        memory.fit(ctx)
                 handbooks.record(s, actor, "Conversation", ctx)
         if actor and op == "poll" and out:
             p = out["project"]
             out["job"].pop("training_context", None)
-            out["briefing"] = public_context(s, p, out["job"]["task"])
+            item = operations.book(s)["plans"].get(out["job"].get("assignment"))
+            query = (
+                item["task"]
+                if item and (out["job"].get("planning") or out["job"].get("handoff"))
+                else out["job"]["task"]
+            )
+            out["briefing"] = public_context(s, p, query)
             out["context_policy"] = memory.POLICY
             if (
                 getattr(self, "library", None)
                 and out["identity"]["runtime"] != "Host inventory"
             ):
                 out["library"] = self.library.references(
-                    s, actor, p["id"], out["job"]["task"], False
+                    s, actor, p["id"], query, False
                 )
                 out["architecture"] = enrichment.briefing(
-                    self.library, s, actor, p["id"], out["job"]["task"]
+                    self.library, s, actor, p["id"], query
                 )
                 out["responsibilities"] = RESPONSIBILITIES[s["agents"][actor]["role"]]
                 out["job"]["training_context"] = dict(
@@ -1489,7 +1529,7 @@ class Workspace(model.Store):
             )
             out["session"] = dict(
                 out["session"],
-                recent=memory.ranked(out["session"]["recent"], out["job"]["task"], 2),
+                recent=memory.ranked(out["session"]["recent"], query, 5),
             )
             linked_id = out["job"].get("room")
             out["messages"] = memory.ranked(
@@ -1557,6 +1597,13 @@ class Workspace(model.Store):
                 sorted(rows, key=lambda x: x["at"]), out["job"]["task"], 6
             )
             governance.claim(s, out)
+            from . import reliability
+
+            managed = operations.book(s)["plans"].get(out["job"].get("assignment"))
+            if managed:
+                reliability.continuity(
+                    s, getattr(self, "library", None), managed, out["job"], out
+                )
             if out.get("investigation_record") is not None:
                 from . import judgment
 

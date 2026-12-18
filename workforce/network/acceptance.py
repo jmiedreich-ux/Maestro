@@ -47,7 +47,7 @@ def remember(target, status, text):
 
 PLANNING = """Establish purpose and acceptance criteria before work. Planning only. Read the Captain's original objective in planning_objective and applicable project constraints. Do not execute, delegate, edit, consult tools, or report a verdict. Identify the outcome and who needs it. Distinguish required deliverables and their verification from optional improvements. Preserve every explicit requirement and restriction. Do not invent stronger requirements or excuse a mandatory one. If a material ambiguity prevents safe planning, return ok=false with the question. Otherwise return a result string with exactly these three labeled sections, under 2500 characters:
 Purpose: the intended use and decision this supports
-Required: numbered, observable criteria with evidence needed to verify each, including constraints
+Required: one numbered line per independently testable claim with its evidence source. Separate independent comparisons, submission, content and restrictions. Check routing_summary before using limited actions. Preserve authorized feasible tasks even when a required proof is unavailable.
 Limitations: what may remain unknown without defeating that purpose and what would actually block acceptance
 Only the plan is due on this turn. No assignments or actions."""
 REVIEW = """Use the Leader's pre-work plan and the original objective together. Check the plan for omissions, extra conditions and weakened requirements. The Captain's objective controls. For each required criterion cite the evidence and state met, unmet or pending. Use pending only during work in progress. Distinguish the plan from proof of execution. Never change criteria after seeing results."""
@@ -71,5 +71,7 @@ def parse_plan(text):
         for i, m in enumerate(headings)
     }
     if any(len(v) < 10 or not re.search(r"[a-zA-Z]", v) for v in parts.values()):
+        return None
+    if not re.search(r"(?m)^\s*(?:1[.)]|[-*])\s+\S", parts["required"]):
         return None
     return parts

@@ -6,7 +6,7 @@ from pathlib import Path
 from model import check, uid
 from . import specialists as sp
 
-VERSION = "0.5.6"
+VERSION = "0.5.7"
 DEFAULTS = dict(
     corrections=3,
     failures=2,
@@ -95,6 +95,10 @@ def tick(s, lib):
 
     b = book(s)
     now = time.time()
+    from . import handbooks
+
+    if any(a.get("version") != handbooks.VERSION for a in b.get("audit", {}).values()):
+        b["audit"] = handbooks.audit(s, lib)
     schedule = {
         "Watchdog": 15,
         "Ownership": 300,
@@ -251,6 +255,8 @@ def overview(s, lib):
     from . import governance as g
 
     b = book(s)
+    from . import reliability
+
     team = getattr(lib, "team", None)
     monitor = getattr(lib, "scheduler", None)
     return dict(
@@ -274,7 +280,7 @@ def overview(s, lib):
         caps=CAPS,
         audit=b["audit"],
         owners=b["owners"],
-        sprints=b["sprints"],
+        sprints=reliability.board(s, lib, b),
         plans=g.visible(s),
         holds=b["holds"],
     )

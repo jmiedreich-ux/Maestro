@@ -2,7 +2,7 @@
 
 import re, time, hashlib
 import model
-from . import investigation, evidence as receipts, acceptance
+from . import reliability, investigation, evidence as receipts, acceptance
 from model import field, check, uid
 from . import components, specialists as sp, topics, handbooks, enrichment, github_link
 from .operations import book, limits, log, enqueue, EFFORT
@@ -128,27 +128,37 @@ def ownership(s, lib):
 def visible(s):
     return {
         k: {
-            i: (
-                {
-                    key: v[key]
-                    for key in (
-                        "phase",
-                        "outcome",
-                        "judgment",
-                        "first",
-                        "issue_status",
-                        "record",
-                        "related",
-                        "first_job",
-                        "evaluation",
-                    )
-                    if key in v
-                }
-                if i == "case"
-                else v
-            )
-            for i, v in x.items()
-            if i not in ("fingerprints", "outcomes", "pending")
+            **dict(
+                usage_counts=reliability.counts(s, x),
+                effective="Blocked"
+                if x["state"] == "Attention"
+                else x.get("disposition") or x["state"],
+            ),
+            **{
+                i: (
+                    {
+                        key: v[key]
+                        for key in (
+                            "phase",
+                            "outcome",
+                            "effective",
+                            "recommendation",
+                            "judgment",
+                            "first",
+                            "issue_status",
+                            "record",
+                            "related",
+                            "first_job",
+                            "evaluation",
+                        )
+                        if key in v
+                    }
+                    if i == "case"
+                    else v
+                )
+                for i, v in x.items()
+                if i not in ("fingerprints", "outcomes", "pending")
+            },
         }
         for k, x in book(s)["plans"].items()
     }
@@ -307,6 +317,21 @@ def hold(s, x, reason):
     if x["state"] == "Attention" and x["reason"] == reason[:350]:
         return
     x.update(state="Attention", reason=reason[:350])
+    if x.get("case"):
+        x["case"]["effective"] = "Blocked"
+    summary = (
+        reliability.board(s, None, book(s)).get(x["project"], {})
+        if x.get("sprint")
+        else {}
+    )
+    if summary.get("display") == "Blocked":
+        reason = (
+            "Sprint blocked · "
+            + topics.label(s, x["agent"])
+            + " · "
+            + reason
+            + " · Review the unmet requirement before authorizing further work."
+        )
     log(s, "Needs attention", reason, x["project"])
     from .conversations import notice
 
@@ -631,7 +656,13 @@ def attach(s, j, children, d):
         check(
             not x.get("criteria") and j["id"] == x["planning_job"], "Plan already set."
         )
-        x["criteria"] = dict(**parts, leader=j["agent"], job=j["id"], at=j["ended"])
+        x["criteria"] = dict(
+            claims=reliability.split_requirements(parts["required"]),
+            **parts,
+            leader=j["agent"],
+            job=j["id"],
+            at=j["ended"],
+        )
         x["progress"] = time.time()
         log(s, "Acceptance criteria", parts["purpose"][:170], x["project"])
         from .conversations import notice
@@ -821,6 +852,11 @@ def watchdog(s):
             for r in rows
         )
         gates = [r for r in rows if r.get("acceptance_gate")]
+        if any(x.get("criteria", {}).get("claims") for x in cohort) and len(gates) != 2:
+            for v in cohort:
+                hold(s, v, "Required acceptance checks missing.")
+            ss["state"] = "Attention"
+            continue
         if gates:
             decision = acceptance.combine(r.get("disposition") for r in gates)
             flagged = (
@@ -996,6 +1032,13 @@ def reconcile(s, lib, x):
             continue
         if (
             r["status"] != "Ready"
+            or (
+                s["jobs"].get(r.get("job"), {}).get("handoff")
+                and (
+                    r.get("quality", {}).get("missing")
+                    or r.get("quality", {}).get("unresolved")
+                )
+            )
             or r.get("agent_data", {}).get("unstructured")
             or r.get("answer", "").lstrip("*#_> ").upper().startswith("ATTENTION")
         ):
@@ -1420,10 +1463,11 @@ def action(s, lib, d):
     return {}
 
 
-def command(s, p, r, text):
+def command(s, p, r, text, msg=None, quoted=None):
     """Only explicit, stand-alone Captain instructions in a project topic."""
     if r not in topics.index(s) or p["status"] != "active":
         return ""
+    original = msg
     msg = (
         text.casefold()
         .replace("’", "'")
@@ -1464,12 +1508,15 @@ def command(s, p, r, text):
         return ""
     if protected(p) and mode == "Now":
         return "Implementation blocked by project rules. No work started."
+    approval = reliability.bind(s, r, original, quoted) if original else None
+    if not approval:
+        return "Which proposal should Arthur use? Reply to one specific message or create an assignment with the exact scope. No work started."
     prior = next(
         (
             x
             for x in book(s)["plans"].values()
             if x["room"] == r
-            and x["task"] == info["objective"]
+            and x.get("approval", {}).get("revision") == approval["revision"]
             and x["state"] != "Completed"
         ),
         None,
@@ -1481,7 +1528,12 @@ def command(s, p, r, text):
             else:
                 prior["state"] = mode
         return "Existing assignment · " + prior["state"]
-    created = plan(s, p, info["objective"], mode, r)
+    if any(
+        x["room"] == r and x["state"] != "Completed" for x in book(s)["plans"].values()
+    ):
+        return "There is already work under a different approval in this conversation. Confirm the revised scope in Assignments. No duplicate started."
+    created = plan(s, p, approval["task"], mode, r)
+    created["approval"] = approval
     created["needs_source"] = mode == "Now"
     return (
         "Assignment · "

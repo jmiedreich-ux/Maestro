@@ -63,7 +63,8 @@ window.workforceOps=(()=>{
           if(!target.isConnected||n!==turn)return;
           const l=d.layers;
           target.innerHTML='<div class="op-row"><b>'+esc(l.role)+'</b>'+note("Handbook "+l.version)+'</div>'+
-          (audit?note("Checked "+date(audit.at)+" · "+(audit.warnings.join(" · ")||"All required sources present")):note("Verification pending"))+
+          (audit?.version===l.version?note("Checked "+date(audit.at)+" · "+(audit.warnings.join(" · ")||"Configured sources found")):note("Verification pending"))+
+          (d.decisions?.length?summary("Pending decision groups",lines(d.decisions.map(g=>note(g.conflict?"Conflicting outcomes · review before use":"Pending review")+g.items.map(i=>'<a href="#library/'+esc(i.id)+'">'+esc(i.outcome+" · "+i.status+" · "+date(i.at))+'</a>').join("<br>")))):"")+
           (a.mcl?text("Reports to the Director of Engineering Excellence"):"")+
           summary("Role handbook",text(l.duties))+summary("Workspace and Captain guidance",text(l.workspace)+text(l.handbook))+
           summary("Runtime and skills",text(l.identity.runtime)+text(l.identity.skills)+lines(l.guides.map(g=>esc(g.name+" · v"+g.version))))+
@@ -95,7 +96,8 @@ window.workforceOps=(()=>{
         (c.issue_status==="Draft available"?button("draftIssue","Review issue draft",x.id):""));
     };
     const rows=items=>items.map(x=>'<details class="op-fold"><summary>'+esc(x.task.slice(0,110))+' '+note((x.disposition==="LIMITED"?"Completed with limitations":x.state)+" · "+name(x.agent))+'</summary>'+
-      text(x.task)+(x.criteria?summary("Purpose and acceptance criteria",note(name(x.criteria.leader)+" · "+date(x.criteria.at))+text(x.criteria.purpose)+"<b>Required</b>"+text(x.criteria.required)+"<b>Limitations and blockers</b>"+text(x.criteria.limitations)):x.planning_job?note("Awaiting Leader plan"):"")+(x.limitations?.length?summary("Documented limitations",x.limitations.map(text).join("")):"")+decision(x)+(x.case?note("Leader investigation · "+(x.case.outcome||x.case.phase)):"")+text(x.reason||x.receipt)+note(x.jobs.length+" tasks · "+x.cycles+" corrections · "+x.calls+" cloud task calls")+
+      text(x.task)+(x.criteria?summary("Purpose and acceptance criteria",note(name(x.criteria.leader)+" · "+date(x.criteria.at))+text(x.criteria.purpose)+"<b>Required</b>"+text(x.criteria.required)+"<b>Limitations and blockers</b>"+text(x.criteria.limitations)):x.planning_job?note("Awaiting Leader plan"):"")+(x.limitations?.length?summary("Documented limitations",x.limitations.map(text).join("")):"")+decision(x)+(x.case?note("Leader assessment · "+(x.case.outcome||x.case.phase)+" · Server status · "+x.effective):"")+text(x.reason||x.receipt)+note(x.jobs.length+" tasks · "+x.cycles+" corrections · "+x.calls+" cloud task calls")+
+      (x.usage_counts?summary("Evidence and usage",note(x.usage_counts.reviews+" related checks including sprint reviews · "+x.usage_counts.cloud+" cloud · "+x.usage_counts.failed+" failed · "+x.usage_counts.retries+" retried")+lines(Object.values(x.manifests||{}).map(m=>esc(m.job+" / "+m.attempt+" · "+m.runtime+" · "+m.requested_model+" · "+m.requested_effort)+note("Reported model · "+m.resolved+" · CLI "+(m.cli||"unknown")+" · handbook "+m.version)+note(m.history.length+" prior attempts · "+m.omitted+" older omitted · "+m.digest)+note(m.missing.join(" · "))))):"")+
       (x.paths.length?text("Write scope · "+x.paths.join(", ")):p.repo&&["Active","Next sprint","Backlog","Attention","Reviewing"].includes(x.state)?button("scope","Approve write paths",x.id):note("Read-only"))+
       (x.room?'<p><a href="#'+p.id+'/conversation/'+esc(x.room.split(".")[2])+'">Open conversation</a></p>':"")+
       (!x.jobs.length?'<div class="actions">'+["Now","Next sprint","Backlog"].filter(w=>w!==x.state).map(w=>button("move",w==="Now"?"Start now":w,x.id)).join("")+'</div>':"")+
@@ -104,7 +106,7 @@ window.workforceOps=(()=>{
       (x.state==="Attention"&&(x.case?.phase!=="Reported"||x.jobs.some(i=>state.jobs[i]?.review_of&&state.jobs[i].state==="attention"))?button("extend",x.case?.phase==="Reported"?"Review again":"Allow more attempts",x.id):"")+'</details>').join("");
     const sections=[["Current work",list.filter(x=>x.jobs.length&&x.state!=="Completed")],["Next sprint",list.filter(x=>x.state==="Next sprint")],["Backlog",list.filter(x=>x.state==="Backlog")]];
     const owners=Object.entries(o.owners?.[p.id]||{});
-    return panel(ss.current?"Sprint "+ss.number+" · "+ss.state:"Sprint board",'<div class="pad op-box">'+
+    return panel(ss.current?"Sprint "+ss.number+" · "+(ss.display||ss.state):"Sprint board",'<div class="pad op-box">'+
       '<div class="actions">'+(ss.current?button("stopAfter","Stop after sprint",p.id):sections[1][1].length?button("start","Start next sprint",p.id,"primary"):"")+button("plan","Plan work",p.id)+button("policy","Limits",p.id)+'</div>'+
       sections.map(([label,v])=>'<h3>'+label+' · '+v.length+'</h3>'+(rows(v)||note("No assignments"))).join("")+
       summary("Completed",rows(list.filter(x=>x.state==="Completed"))||note("Nothing completed yet"))+
