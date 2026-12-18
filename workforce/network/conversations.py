@@ -954,6 +954,8 @@ class Workspace(model.Store):
                             p,
                             "Published " + receipt["commit"],
                             receipt["commit"] + p["id"],
+                            base=s.get("_specialists", {}).get("head", ""),
+                            head=receipt["commit"],
                         )
             if op in ("finish", "decision", "milestone", "edit", "leader_delivery"):
                 self.library.team.wake.set()

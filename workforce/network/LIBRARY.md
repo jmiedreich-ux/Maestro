@@ -6,7 +6,7 @@ Open More → Library on a phone, or Library on the desktop. Add a file, select 
 
 Use Ask Librarian for cataloging or Ask Director for engineering, UX, testing and design feedback. Both are event-driven services. Adding a named agent with either role is optional and follows normal pairing and runtime selection. Changing a role confers no additional permission.
 
-These two review services run in the Maestro Workforce Server using loopback inference through Ollama or the Qwen4 llama.cpp endpoint, with a separate model for each role. An operator enables this on an existing installation with a marker named local.enabled in the hub's library folder after provisioning that local model. No automatic cloud fallback. The service reads only the selected file name and a text excerpt up to 6,500 characters. Private messages, other files and agent memory are excluded. Keep sensitive material out of submissions. A local model can be wrong. Check the cited source before using Draft lesson. Edit the lesson, save the draft and approve it separately in Library. The draft retains its source audience and review ID.
+These two review services run in the Maestro Workforce Server using local inference by default, with a separate model for each role. An operator enables this on an existing installation with a marker named local.enabled in the hub's library folder after provisioning that local model. No automatic cloud fallback. Library file reviews use the selected file name and an excerpt up to 6,500 characters plus the role guidance. Private messages, other files and agent memory are excluded. Keep sensitive material out of submissions. A local model can be wrong. Check the cited source before using Draft lesson. Edit the lesson, save the draft and approve it separately in Library. The draft retains its source audience and review ID.
 
 Knowledge and Lesson text and skill descriptions can be retrieved by matching terms in the current question or assignment. The index uses the first 16,000 bytes of UTF-8 text, returning at most three excerpts of 850 characters each. File entries are transfer only. Personal references enter only that agent's private general chat. Project references stay within the selected project. Published excerpts can reach the assigned agent's configured model, including a remote model. Reference documents never authorize actions or install executable skills.
 
@@ -26,7 +26,7 @@ Open Library → Experience or open Workforce → an agent → Skills → Experi
 
 Open a completed assignment → Review & feedback. Optional Captain observations tie a skill to a real outcome, evidence, complexity and optionally a component. Repeated assessments of a skill replace the current assessment for that attempt. Corrections remain in the local audit history. Repeated attempts count once per assignment. Blocked work is recorded separately. Completion, ownership, reading files and model opinions confer no proficiency by themselves. See How ratings work in Experience for the initial thresholds.
 
-Code & Fidelity Reviewer is available as a named role and as an on-demand local Library reviewer. Submit a real text artifact with requirements, or select a project text artifact or paste evidence under Review & feedback. Assignment review sends up to 1,450 characters of objective, 1,250 of reported result and 3,600 of evidence to the existing local model. Text cannot confirm visual fidelity, execute tests or establish that a claim is true. Check references and missing evidence. Findings do not assign work, change scores or authorize changes. A reviewed finding can become a pending project lesson. Agent suggestions can become personal drafts. Publish deliberately.
+Code & Fidelity Reviewer is available as a named role and as an on-demand Library reviewer. Submit a real text artifact with requirements, or select a project text artifact or paste evidence under Review & feedback. Assignment review sends up to 1,450 characters of objective, 1,250 of reported result and 3,600 of evidence to the selected model. Text cannot confirm visual fidelity, execute tests or establish that a claim is true. Check references and missing evidence. Findings do not assign work, change scores or authorize changes. A reviewed finding can become a pending project lesson. Agent suggestions can become personal drafts. Publish deliberately.
 
 ## Architecture
 
@@ -60,7 +60,7 @@ To record evidence open a completed assignment → Review & feedback → Skill e
 
 ## Workspace specialists
 
-Open Workforce and select the Director of Engineering Excellence (DEE), Librarian and Code & Fidelity Reviewer. Chat → Consult sends a private question with the project goal. Read the response under Chat or Activity. Settings → Model & guidance selects a local model, response depth and standing guidance for future requests. Changing models retains history and skill assignments. Add published workspace guides under Skills. Reviews include a handbook excerpt and up to four recent guide excerpts. Keep standing guidance appropriate for every project.
+Open Workforce and select the Director of Engineering Excellence (DEE), Librarian and Code & Fidelity Reviewer. Chat → Consult sends a private question with the project goal. Read the response under Chat or Activity. Settings → Model & guidance selects an enabled provider, model, effort where supported, response depth and standing guidance for future requests. Changing models retains history and skill assignments. Add published workspace guides under Skills. Reviews include a handbook excerpt and up to four recent guide excerpts. Keep standing guidance appropriate for every project.
 
 The local specialist queue uses the server's Library and project records. These identities have advisory permissions and no shell, GitHub credentials or independent host pairing. The Librarian and Reviewer can accept a Leader referral. It consumes two delegation units including the return to the Leader. The Director accepts consultations and monitors project evidence independently.
 
@@ -82,6 +82,20 @@ Workforce groups shared specialists under Workspace and named agents under Team.
 
 ## Private skill tests
 
-Open an agent’s Skills section, choose Test skills, supply an objective with evidence, and select up to four installed local models. Optionally select an assigned workspace guide. The local model responds as the chosen role with text only. This tests reasoning with the supplied material. It cannot verify tool use or system administration. Host inventory has no model to test.
+Open an agent’s Skills section, choose Test skills, supply an objective with evidence, and select up to four enabled models. Optionally select an assigned workspace guide. The selected model responds as the chosen role with text only. This tests reasoning with the supplied material. It cannot verify tool use or system administration. Host inventory has no model to test.
 
 On DEE’s overview use Replay latest, or open a completed review in Activity and choose Replay objective. New project reviews preserve their input. Older reviews use reconstructed evidence, labeled before running. Each test holds its input fixed for additional replays. Expand a test under Skills to compare responses. Prefer this result saves your choice for that test. Changing the production model is a separate action in Settings. Tests do not create assignments, reviews in project chat or proficiency ratings.
+
+## Project source reviews
+
+Use Workforce → DEE → Sprint review or Workforce → Reviewer → Review code. Select a project. For a multi-commit sprint, enter the full base and head commit IDs under Commit range. By default the review covers the newest commit and its parent. Automated Network publication uses the prior observed head and the published head. The server reads the Network Git cache or a linked owned repository through GitHub. It never checks out or executes reviewed code.
+
+The Captain report summarizes the verdict, up to three findings, checks and limitations. Evidence coverage identifies the range and sampling. The project Leader receives structured findings with project and review IDs, model, file, line, side, matched excerpts, impact, checks and limitations on subsequent assignments. Treat model output as unverified. A matched citation establishes line presence only.
+
+Reviews use bounded text excerpts. Unavailable patches, non-code files, very large lines and potentially sensitive data can be omitted. Redaction is best effort. Avoid secrets in project data. Review inputs are retained for private replay. Older inputs retain their original evidence.
+
+## Models and usage
+
+Open More → Settings. Check the models available for specialists and skill tests, then save. Current specialist models must remain enabled. This list does not reconfigure existing worker runtime profiles. Local models are available by default. Cloud models require opt-in and a separate confirmation to send evidence. Specialist model changes apply to future automated work as well. A cloud provider may receive project source, handbook and skill excerpts, objectives and standing guidance. Use local models for private-only material.
+
+Codex supplies its model catalog, reasoning efforts and available quota windows. Claude Code requires installation and sign-in on the server. Its selectors use CLI aliases and conservative effort choices. Review depth is separate from provider reasoning effort. Refresh checks availability. The cloud activity counters cover specialist and test requests from this update onward. They exclude ordinary chat and assignment usage. Reported tokens do not establish a bill.

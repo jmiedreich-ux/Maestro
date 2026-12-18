@@ -646,7 +646,7 @@ window.talk = (() => {
   }
   function reportCard(m){
     if(!m.system)return "";
-    const parts=m.text.match(/^(DEE|Librarian|Code & Fidelity Reviewer) · (Sprint review|Monitoring|Leader review)\n([\s\S]+)/);
+    const parts=m.text.match(/^(DEE|Librarian|Code & Fidelity Reviewer) · (Sprint review|Code review|Monitoring|Leader review)\n([\s\S]+)/);
     if(!parts)return "";
     const row=reports().find(x=>m.report_id?x.id===m.report_id:x.answer===parts[3]);
     const model=m.report_model||row?.model||"";
@@ -660,8 +660,8 @@ window.talk = (() => {
     const group=row.comparison||row.id;
     const options=reports().filter(x=>x.id===group||x.comparison===group);
     const switcher=options.length>1?'<div class="sr-tabs">'+options.map(x=>'<button type="button" data-sr="'+esc(x.id)+'" aria-pressed="'+(x.id===row.id)+'">'+esc(x.model+(x.id===group?" · Original":""))+'</button>').join("")+'</div>':"";
-    show(esc(row.kind),'<div class="sr-body">'+switcher+'<small>'+esc([P[row.project]?.name,row.model,new Date(row.at*1000).toLocaleString()].filter(Boolean).join(" · "))+'</small>'+
-      (row.comparison?'<small>Same sprint evidence · comparison run</small>':"")+formatted(row.answer)+'</div>',"");
+    show(esc(row.kind),'<div class="sr-body">'+switcher+'<small>'+esc([P[row.project]?.name,row.model,row.reasoning,new Date(row.at*1000).toLocaleString()].filter(Boolean).join(" · "))+'</small>'+
+      (row.comparison?'<small>Same sprint evidence · comparison run</small>':"")+formatted(row.answer)+(row.coverage?'<details><summary>Evidence coverage</summary><p>'+esc(row.coverage)+'</p><small>Matched line references do not confirm a defect.</small></details>':"")+'</div>',"");
     modal.querySelectorAll("[data-sr]").forEach(b=>b.onclick=()=>openReport(options.find(x=>x.id===b.dataset.sr)));
   }
   const moreActions=id=>'<button type="button" class="link tc-quick" aria-label="Message actions" aria-haspopup="dialog" data-talk="quick" data-value="'+esc(id)+'">•••</button>';
@@ -1365,7 +1365,7 @@ window.chatView = (() => {
     return workspaceLeaders().length>1?'<button data-mc="leaders">Primary Leader · '+esc(A[state.leadership.primary]?.name)+'</button>':"";
   }
   function more(){
-    const links=["library","home"].map(key=>find('#nav a[href="#'+key+'"]')?.outerHTML||"").join("");
+    const links=["library","home","settings"].map(key=>find('#nav a[href="#'+key+'"]')?.outerHTML||"").join("");
     sheet("More",(state.talk.alerts?.length?'<button data-talk="alerts">Replies and mentions · '+state.talk.alerts.length+'</button>':"")+'<div class="mc-links">'+links+'</div>'+primaryButton()+
       '<button data-mc="theme-mode">'+(doc.dataset.theme==="dark"?"Use light mode":"Use dark mode")+'</button><button data-mc="logout">Sign out</button>');
   }

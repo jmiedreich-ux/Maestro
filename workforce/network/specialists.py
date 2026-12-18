@@ -4,7 +4,7 @@ import time
 import json
 import httpx
 from model import check, field, uid, event, new_job, require_entry
-from . import stewards as st
+from . import stewards as st, providers
 
 ROLES = {"dee": st.DIRECTOR, "librarian": st.LIBRARIAN, "reviewer": st.REVIEWER}
 NAMES = {"dee": "DEE", "librarian": "Librarian", "reviewer": "Code & Fidelity Reviewer"}
@@ -159,7 +159,9 @@ def dashboard(s, lib):
                 online=bool(
                     online and lib.team.available and cfg["model"] in lib.team.models
                 ),
-                runtime="Local llama.cpp"
+                runtime=cfg["model"].split(" / ")[0]
+                if providers.cloud(cfg["model"])
+                else "Local llama.cpp"
                 if cfg["model"] == st.QWEN4
                 else "Local Ollama",
                 history=rows[:24]
@@ -200,7 +202,7 @@ def published(s, commit):
             .removesuffix(".git")
         )
         if p["status"] == "active" and repo in (sprints.REPO.lower(), "maestro"):
-            sprint(s, p, reference, commit + p["id"])
+            sprint(s, p, reference, commit + p["id"], base=old, head=commit)
 
 
 def monitor(s, changes):
@@ -214,19 +216,29 @@ def monitor(s, changes):
         marks[pid] = change
 
 
-def sprint(s, p, reference="", key=""):
+def sprint(s, p, reference="", key="", base="", head="", agent="dee"):
     check(p["status"] == "active", "Choose an active project.")
     if not key:
         check(
             not any(
                 x["project"] == p["id"]
                 and x["kind"] == "Sprint review"
+                and x["agent"] == agent
                 and x["status"] in ("Queued", "Running")
                 for x in records(s)
             ),
             "Sprint review already pending.",
         )
-    add(s, "dee", p, "Sprint review", reference, key)
+    row = add(
+        s,
+        agent,
+        p,
+        "Sprint review" if agent == "dee" else "Code review",
+        reference,
+        key,
+    )
+    if row and p.get("repo"):
+        row["ref"] = dict(repo=p["repo"], base=base, head=head)
 
 
 def evidence(s, lib, row):
@@ -402,7 +414,14 @@ def test_action(s, lib, op, d):
         )
         tests.append(test)
     test["runs"].extend(
-        dict(id=uid(), model=m, status="Queued", at=time.time()) for m in models
+        dict(
+            id=uid(),
+            model=m,
+            reasoning=d.get("efforts", {}).get(m, ""),
+            status="Queued",
+            at=time.time(),
+        )
+        for m in models
     )
     return dict(id=test["id"])
 
@@ -420,12 +439,51 @@ def claim_test(s):
                 packet,
                 id=r["id"],
                 attempt=r["attempt"],
-                cfg=dict(packet["cfg"], model=r["model"]),
+                cfg=dict(
+                    packet["cfg"], model=r["model"], reasoning=r.get("reasoning", "")
+                ),
             )
     return {}
 
 
 def run(s, lib, op, d):
+    if op == "special_policy":
+        return s.get("_specialists", {}).get("allowed")
+    if op == "special_catalog":
+        book = s.get("_specialists", {})
+        info = d["catalog"]
+        allowed = book.get("allowed", info["local"])
+        info["enabled"] = [m for m in info["models"] if m in allowed]
+        info["usage"] = book.get("usage", {})
+        info["version"] = book.get("version", 0)
+        return info
+    if op == "special_availability":
+        book = s.setdefault("_specialists", {})
+        check(d["version"] == book.get("version", 0), "Refresh Settings before saving.")
+        check(
+            all(profile(s, k)["model"] in d["enabled"] for k in ROLES),
+            "Change active specialist models before disabling them.",
+        )
+        book.update(allowed=d["enabled"], version=d["version"] + 1)
+        return {}
+    if op == "special_usage":
+        book = s.setdefault("_specialists", {}).setdefault("usage", {})
+        usage = book.setdefault(
+            d["model"], dict(requests=0, failed=0, measured=0, tokens=0)
+        )
+        usage["requests"] += 1
+        usage["failed"] += int(not d["success"])
+        usage["measured"] += int(bool(d["usage"]))
+        usage["tokens"] += sum(
+            d["usage"].get(k, 0) for k in ("input_tokens", "output_tokens")
+        )
+        usage["last"] = time.time()
+        return {}
+    if op in ("special_test", "special_settings") and "_validated" in d:
+        check(
+            d["_validated"] == s.get("_specialists", {}).get("version", 0),
+            "Model availability changed. Refresh and retry.",
+        )
     if op in ("special_test", "special_prefer"):
         return test_action(s, lib, op, d)
     k = d.get("agent")
@@ -439,6 +497,7 @@ def run(s, lib, op, d):
         check(d["effort"] in ("Standard", "Thorough"), "Choose a review depth.")
         cfg = dict(
             model=d["model"],
+            reasoning=d.get("reasoning", ""),
             effort=d["effort"],
             memory=field(d, "memory", 2000, True),
             version=d["version"] + 1,
@@ -452,12 +511,54 @@ def run(s, lib, op, d):
         )
         p = require_entry(s["projects"], d.get("project"))
         check(p["status"] == "active", "Choose an active project.")
+        selected = profile(s, k)["model"]
+        if providers.cloud(selected):
+            check(
+                d.get("expected") == selected and d.get("consent") is True,
+                "Confirm the cloud provider.",
+            )
         if d.get("sprint") is True:
-            check(k == "dee", "Only the Director evaluates a sprint.")
-            sprint(s, p, field(d, "text", 2400, True))
+            from .source_review import SHA
+
+            check(k in ("dee", "reviewer"), "Choose an engineering role.")
+            base, head = (field(d, key, 40, True) for key in ("base", "head"))
+            check(
+                all(not x or SHA.fullmatch(x) for x in (base, head)),
+                "Use full lowercase commit hashes.",
+            )
+            sprint(s, p, field(d, "text", 2400, True), base=base, head=head, agent=k)
         else:
             add(s, k, p, "Consultation", field(d, "text", 2400))
         return {}
+    if op == "special_capture":
+        x = require_entry({r["id"]: r for r in records(s)}, d["id"])
+        check(
+            x["status"] == "Running" and x["attempt"] == d["attempt"],
+            "Review superseded.",
+        )
+        x["coverage"] = d["coverage"]
+        s["_specialists"]["inputs"][x["id"]]["source"] = d["source"]
+        return {}
+    if op == "special_job_evidence":
+        job = s["jobs"].get(d["job"])
+        if job and d["evidence"]:
+            rows = s.setdefault("_specialists", {}).setdefault("job_evidence", {})
+            rows[job["id"]] = dict(
+                d["evidence"],
+                agent="reviewer",
+                model=d["model"],
+                project=job["project"],
+                job=job["id"],
+                at=time.time(),
+            )
+        return {}
+    if op == "special_job_ref":
+        job = s["jobs"].get(d.get("job"))
+        if not job:
+            return {}
+        p = s["projects"][job["project"]]
+        head = job.get("training_context", {}).get("source", "")
+        return dict(repo=p["repo"], head=head) if p.get("repo") and head else {}
     if op == "special_claim":
         monitor(s, d["changes"])
         published(s, d.get("head", ""))
@@ -481,6 +582,7 @@ def run(s, lib, op, d):
                 status="Running",
                 until=time.time() + 480,
                 model=cfg["model"],
+                reasoning=cfg.get("reasoning", ""),
                 attempt=uid(),
             )
             packet = dict(
@@ -490,7 +592,13 @@ def run(s, lib, op, d):
                 cfg=cfg,
             )
             s["_specialists"].setdefault("inputs", {})[x["id"]] = packet
+            ref = x.get("ref")
+            if x["kind"] in ("Monitoring", "Leader review") and p.get("repo"):
+                ref = dict(repo=p["repo"])
+            if ref and ref["repo"] != p.get("repo"):
+                ref = None
             return dict(
+                ref=ref,
                 id=x["id"],
                 attempt=x["attempt"],
                 **packet,
@@ -504,6 +612,8 @@ def run(s, lib, op, d):
                         run.update(
                             status="Ready" if d["answer"] else "Failed",
                             answer=d["answer"],
+                            agent_data=d.get("agent_data", {}),
+                            usage=d.get("usage", {}),
                             ended=time.time(),
                         )
                     return {}
@@ -512,7 +622,22 @@ def run(s, lib, op, d):
             return {}
         answer = d["answer"]
         status = "Ready" if answer else "Failed"
-        x.update(answer=answer, status=status, ended=time.time())
+        agent_data = d.get("agent_data", {})
+        if agent_data:
+            agent_data.update(
+                agent=x["agent"],
+                model=x.get("model"),
+                review=x["id"],
+                project=x["project"],
+                reasoning=x.get("reasoning", ""),
+            )
+        x.update(
+            answer=answer,
+            status=status,
+            ended=time.time(),
+            usage=d.get("usage", {}),
+            agent_data=agent_data,
+        )
         p = s["projects"][x["project"]]
         if x["kind"] != "Consultation" and p["status"] != "archived":
             from .conversations import notice
@@ -526,7 +651,7 @@ def run(s, lib, op, d):
                 p,
                 label
                 + "\n"
-                + (answer or "Local review failed. Check the model in Workforce."),
+                + (answer or "Review failed. Check model access in Workforce."),
                 routine=not urgent,
             )
             post["report_id"] = x["id"]
@@ -593,12 +718,17 @@ def routing(s, p, lib):
                 )
     return dict(
         team_and_candidates=people,
+        assignment_reviews=[
+            x
+            for x in s.get("_specialists", {}).get("job_evidence", {}).values()
+            if x["project"] == p["id"]
+        ][-2:],
         independent_text_reviews=specialists,
         oversight=[
-            x["answer"][:1250]
+            (x.get("agent_data") or x["answer"][:1250])
             for x in records(s)
             if x["project"] == p["id"]
-            and x["agent"] == "dee"
+            and x["agent"] in ("dee", "reviewer")
             and not x.get("comparison")
             and x["kind"] != "Consultation"
             and x.get("answer")

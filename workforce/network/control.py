@@ -365,33 +365,61 @@ def create_api(hub):
     def run(op, **d):
         return hub.store.run(op, d)
 
-    @api.get("/specialists/models")
-    def models():
+    def catalog(refresh=False):
+        from . import providers
         from .specialists import installed
 
-        return installed()
+        return hub.store.run(
+            "special_catalog", dict(catalog=providers.options(installed(), refresh))
+        )
+
+    @api.get("/specialists/catalog")
+    def provider_catalog():
+        return catalog(True)
+
+    @api.get("/specialists/models")
+    def models():
+        return catalog()["enabled"]
 
     @api.post("/specialists/{action}")
     def specialist(action: str, d: dict):
-        from .specialists import installed
+        from . import providers
 
-        if action == "settings":
-            if (
-                d.get("model") not in installed()
-                or not isinstance(d.get("version"), int)
-                or not isinstance(d.get("effort"), str)
-            ):
-                raise ValueError("Choose an installed local model and depth.")
-        elif action == "test":
-            models = d.get("models")
-            if (
-                not isinstance(models, list)
-                or not 1 <= len(models) <= 4
-                or not all(isinstance(m, str) for m in models)
-                or len(set(models)) != len(models)
-                or not set(models) <= set(installed())
-            ):
-                raise ValueError("Choose one to four available local models.")
+        if action in ("settings", "test", "availability"):
+            info = catalog()
+            if action == "availability":
+                enabled = d.get("enabled")
+                if (
+                    not isinstance(enabled, list)
+                    or not enabled
+                    or not all(
+                        isinstance(m, str) and m in info["models"] for m in enabled
+                    )
+                    or not isinstance(d.get("version"), int)
+                ):
+                    raise ValueError("Select available models and refresh settings.")
+                d = dict(enabled=list(dict.fromkeys(enabled)), version=d["version"])
+            else:
+                selected = [d.get("model")] if action == "settings" else d.get("models")
+                if (
+                    not isinstance(selected, list)
+                    or not 1 <= len(selected) <= 4
+                    or not all(isinstance(m, str) for m in selected)
+                    or len(set(selected)) != len(selected)
+                ):
+                    raise ValueError("Select one to four different models.")
+                if action == "settings" and (
+                    not isinstance(d.get("version"), int)
+                    or not isinstance(d.get("effort"), str)
+                ):
+                    raise ValueError("Select review depth.")
+                efforts = (
+                    {selected[0]: d.get("reasoning", "")}
+                    if action == "settings"
+                    else d.get("efforts", {})
+                )
+                providers.validate(info, selected, efforts, d.get("consent"))
+                d["_validated"] = info["version"]
         elif action not in ("ask", "prefer"):
             raise ValueError("Unknown specialist action.")
         result = hub.store.run("special_" + action, d)

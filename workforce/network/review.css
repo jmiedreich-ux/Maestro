@@ -313,3 +313,11 @@ html.mc-active[data-theme] .tc-head .mc-title {max-width:calc(100% - 160px)}
 @media(prefers-reduced-motion:reduce){.gh-wait i{animation:none;width:100%}}
 @media(max-width:1000px){.wf-group .wf-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:800px){.wf-group .wf-grid{grid-template-columns:1fr}}
+#cloud-ok[hidden],#wf-effort[hidden],[data-level][hidden]{display:none!important}
+#cloud-ok:not([hidden]){padding:12px;border:1px solid var(--border);border-left:3px solid var(--purple);border-radius:8px}
+.wf-settings .wf-models {margin:1rem 0;padding:12px}
+.wf-settings legend {font-weight:650}
+.wf-settings .check {min-height:38px;overflow-wrap:anywhere}
+.wf-settings progress {width:100%;height:12px;accent-color:var(--purple)}
+.wf-settings small {overflow-wrap:anywhere}
+@media(max-width:800px){.wf-settings .check{min-height:44px}.wf-settings{display:block}}

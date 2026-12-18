@@ -1,4 +1,79 @@
 window.maestroNetwork = (() => {
+  const isCloud=m=>/^(Claude|Codex) \/ /.test(m);
+  const provider=m=>isCloud(m)?m.split(" / ")[0]:m==="Qwen4 35B-A3B"?"llama.cpp":"Ollama";
+  const catalog=()=>window.maestroNetwork.request("GET","specialists/catalog");
+  let providerInfo,loadingCatalog=false,modelError="";
+  const chosenModels=new Set();
+  function settings(){
+    if(!providerInfo&&!modelError&&!loadingCatalog){
+      loadingCatalog=true;
+      catalog().then(data=>{
+        providerInfo=data;chosenModels.clear();data.enabled.forEach(m=>chosenModels.add(m));
+      }).catch(e=>modelError=e.message).finally(()=>{loadingCatalog=false;if(route==="settings")paint();});
+    }
+    const head=title("Settings","Workspace specialists and skill tests",'<button type="button" data-catalog="refresh">Refresh</button>');
+    if(!providerInfo)return head+(modelError?empty(esc(modelError)):window.githubDesk.loading());
+    const d=providerInfo;
+    const groups=["llama.cpp","Ollama","Codex","Claude"].map(name=>{
+      const choices=d.models.map((m,i)=>provider(m)===name?check("allowed",m.split(" / ").pop(),String(i),chosenModels.has(m)):"").join("");
+      return '<fieldset class="wf-models"><legend>'+esc(name)+'</legend><small>'+esc(d.status[name]||"Local")+'</small>'+choices+'</fieldset>';
+    }).join("");
+    const quota=d.windows.map(w=>{
+      const mins=Number(w.windowDurationMins),pct=Number(w.usedPercent);
+      const duration=mins%1440===0?mins/1440+" days":mins%60===0?mins/60+" hours":mins+" minutes";
+      return '<p>Codex · '+esc(duration)+' · '+pct+'% used</p><progress max="100" value="'+pct+'"></progress><small>Resets '+esc(new Date(w.resetsAt*1000).toLocaleString())+'</small>';
+    }).join("");
+    const activity=Object.entries(d.usage).map(([m,x])=>'<div class="line"><div><b>'+esc(m)+'</b><small>'+x.requests+' attempts · '+x.failed+' failed · '+x.tokens.toLocaleString()+' reported tokens across '+x.measured+' measured runs</small></div></div>').join("");
+    return head+'<div class="grid wf-settings">'+panel("Available models",'<div class="pad"><p>Choose what appears in specialist profiles and tests. Enabling a cloud model does not send a request for inference.</p>'+groups+'<button type="button" class="primary" data-catalog="save">Save availability</button></div>')+
+      '<div>'+panel("Cloud usage",'<div class="pad">'+(quota||"<p>Codex quota unavailable.</p>")+'<p>Claude · '+esc(d.status.Claude)+'</p><small>Quota windows come from the connected account. Claude quota is unavailable.</small></div>')+
+      panel("Maestro cloud activity",'<div class="pad">'+(activity||"<p>No specialist or skill test cloud calls recorded.</p>")+'<small>Recorded since usage tracking started. Excludes regular agent chat and assignments. Provider billing may differ.</small></div>')+'</div></div>';
+  }
+  document.addEventListener("change",e=>{
+    if(e.target.matches(".wf-settings [name=allowed]")&&providerInfo){
+      const model=providerInfo.models[Number(e.target.value)];
+      if(e.target.checked)chosenModels.add(model);else chosenModels.delete(model);
+    }
+  });
+  document.addEventListener("click",async e=>{
+    const b=e.target.closest("[data-catalog]");
+    if(!b)return;
+    b.disabled=true;
+    try{
+      if(b.dataset.catalog==="save"){
+        await request("POST","specialists/availability",{enabled:[...chosenModels],version:providerInfo.version});
+        toast("Model availability saved.");
+      }
+      providerInfo=null;modelError="";paint();
+    }catch(err){toast(err.message);}finally{b.disabled=false;}
+  });
+  const levels=(info,m,value="")=>'<option value="">Provider default</option>'+(info.levels[m]||[]).map(x=>'<option '+(x===value?"selected":"")+' value="'+esc(x)+'">'+esc(x)+'</option>').join("");
+  const consent=(ongoing=false)=>'<div id="cloud-ok" hidden>'+check("consent",ongoing?"Allow future reviews and consultations for this specialist to send evidence, code and guidance to this cloud provider. Usage may be billed.":"Send this test input, including any code and guidance, to the selected cloud providers. Usage may be billed.","yes",false)+'</div>';
+  function requireConsent(show){
+    const box=modal.querySelector("#cloud-ok"),input=box.querySelector("input");
+    box.hidden=!show;input.checked=false;input.required=show;
+  }
+  async function modelForm(x,send){
+    const info=await catalog(),names=info.enabled;
+    if(!names.length)throw Error("Enable an available model in Settings.");
+    const providers=[...new Set(names.map(provider))];
+    show(esc(x.name),select("provider","Provider",providers,provider(x.model))+
+      '<label>Model<select required name="model"></select></label><label id="wf-effort">Reasoning effort<select name="reasoning"></select></label>'+
+      select("effort","Review depth",["Standard","Thorough"],x.effort)+field("memory","Standing guidance",x.memory,true,true)+consent(true)+
+      '<small>Applies to future requests. No automatic fallback.</small>',"Save",d=>send("settings",{...d,version:x.version,consent:d.consent==="yes"}));
+    const f=modal.querySelector("form").elements;
+    function effort(){
+      const m=f.model.value;
+      f.reasoning.innerHTML=levels(info,m,x.model===m?x.reasoning:"");
+      $("#wf-effort").hidden=!info.levels[m]?.length;
+      requireConsent(isCloud(m));
+    }
+    function models(){
+      f.model.innerHTML=names.filter(m=>provider(m)===f.provider.value).map(m=>'<option value="'+esc(m)+'" '+(m===x.model?"selected":"")+'>'+esc(m.split(" / ").pop())+'</option>').join("");
+      effort();
+    }
+    f.provider.onchange=models;f.model.onchange=effort;models();
+  }
+
   const phone=()=>matchMedia("(max-width:800px)").matches;
   document.addEventListener("change",e=>{if(e.target.id==="wf-section")location.hash=e.target.value;});
   const tabs=["Overview","Chat","Skills","Knowledge","Activity","Settings"];
@@ -43,34 +118,43 @@ window.maestroNetwork = (() => {
   }
   function testPanel(a){
     const rows=testsFor(a);
-    return panel("Skill tests",'<div class="pad"><small>Compare private, text-only responses on local models. Your active model and proficiency ratings stay unchanged.</small>'+
+    return panel("Skill tests",'<div class="pad"><small>Compare text-only responses from enabled models. Your active model and proficiency ratings stay unchanged.</small>'+
       rows.map(t=>'<details id="trial-'+esc(t.id)+'"><summary>'+esc(t.label)+'<small>'+esc(new Date(t.at*1000).toLocaleString()+" · "+t.runs.filter(r=>r.status==="Ready").length+" of "+t.runs.length+" ready")+'</small></summary>'+
-        '<small>'+esc(t.mode)+'</small><details id="input-'+esc(t.id)+'"><summary>Objective and evidence</summary><div class="text">'+esc(t.objective)+'</div></details>'+
-        '<div class="wf-results">'+t.runs.map(r=>'<section><b>'+esc(r.model)+'</b><small>'+esc(r.status+" · "+new Date(r.at*1000).toLocaleString())+'</small>'+
-          (r.answer?'<div class="sr-body">'+window.talk.formatted(r.answer)+'</div><button type="button" data-prefer="'+esc(t.id)+'" data-result="'+esc(r.id)+'" aria-pressed="'+(t.preferred===r.id)+'">'+(t.preferred===r.id?"✓ Preferred":"Prefer this result")+'</button>':
-           r.status==="Failed"?"<p>Local request failed. Check the model and try again.</p>":window.githubDesk.loading())+'</section>').join("")+'</div>'+
+        '<small>'+esc(t.mode)+'</small>'+(t.verification?'<p>'+esc(t.verification)+'</p>':"")+'<details id="input-'+esc(t.id)+'"><summary>Objective and evidence</summary><div class="text">'+esc(t.objective)+'</div></details>'+
+        '<div class="wf-results">'+t.runs.map(r=>'<section><b>'+esc(r.model)+'</b><small>'+esc([r.status,r.reasoning,new Date(r.at*1000).toLocaleString()].filter(Boolean).join(" · "))+'</small>'+
+          (r.answer?'<div class="sr-body">'+window.talk.formatted(r.answer)+'</div>'+(r.agent_data?.coverage?'<details><summary>Evidence coverage</summary>'+esc(r.agent_data.coverage)+'</details>':"")+'<button type="button" data-prefer="'+esc(t.id)+'" data-result="'+esc(r.id)+'" aria-pressed="'+(t.preferred===r.id)+'">'+(t.preferred===r.id?"✓ Preferred":"Prefer this result")+'</button>':
+           r.status==="Failed"?"<p>Request failed. Check model access and try again.</p>":window.githubDesk.loading())+'</section>').join("")+'</div>'+
         testButton(a,"Replay objective",'data-test="'+esc(t.id)+'"')+'</details>').join("")+'</div>',testButton(a,"Test skills"));
   }
   async function trial(b){
     const a=A[b.dataset.trial]||state.specialists.find(a=>a.id===b.dataset.trial);
     const test=b.dataset.test,source=b.dataset.source;
-    const models=await request("GET","specialists/models");
-    if(!models.length)throw Error("Local models unavailable.");
+    const info=await catalog(),models=info.enabled;
+    if(!models.length)throw Error("Enable an available model in Settings.");
     const guides=(state.skillBook?.assigned[a.id]||[]).filter(x=>x.active).map(x=>state.skillBook.guides[x.id]).filter(x=>x.scope==="workspace");
     const prior=a.history?.find(x=>x.id===source);
     const objective=test?"Reuse the exact saved test input.":source?(prior?.captured?"Replay the saved review input.":"This older review uses reconstructed evidence. All selected models receive the same input."):"";
     const inputs=objective?"<p>"+esc(objective)+"</p>":field("objective","Objective and evidence","",true)+(guides.length?select("guide","Skill",[{id:"default",name:"Role and assigned guidance"},...guides.map(g=>({id:g.id,name:g.title}))],"default"):"");
     show(test||source?"Replay objective":"Test skills",inputs+
-      '<fieldset class="wf-models"><legend>Local models · choose up to four</legend>'+models.map((m,i)=>check("models",m,String(i),m===a.model)).join("")+'</fieldset>'+
+      '<fieldset class="wf-models"><legend>Choose up to four models</legend>'+models.map((m,i)=>check("models",m,String(i),m===a.model)+(info.levels[m]?.length?'<label hidden data-level="'+i+'">Reasoning effort<select name="level'+i+'">'+levels(info,m,a.model===m?a.reasoning:"")+'</select></label>':"")).join("")+'</fieldset>'+consent()+
       '<small>Text only. No tools, assignments or changes to the active model. Results are private to the Captain.</small>',"Run test",async(d,form)=>{
         const chosen=form.getAll("models").map(i=>models[Number(i)]);
         if(!chosen.length||chosen.length>4)throw Error("Select one to four models.");
-        const result=await request("POST","specialists/test",{agent:a.id,source,test,models:chosen,objective:d.objective,guide:d.guide==="default"?"":d.guide});
+        const result=await request("POST","specialists/test",{agent:a.id,source,test,models:chosen,consent:d.consent==="yes",efforts:Object.fromEntries(chosen.map(m=>[m,d["level"+models.indexOf(m)]||""])),objective:d.objective,guide:d.guide==="default"?"":d.guide});
         modal.close();location.hash=href(a,"skills");await refresh(true);
         const row=document.getElementById("trial-"+result.id);
         if(row){row.open=true;row.scrollIntoView({block:"nearest"});}
         toast("Queued in Skills.");
       });
+    const checks=[...modal.querySelectorAll('[name=models]')];
+    const update=()=>{
+      for(const el of checks){
+        const label=modal.querySelector('[data-level="'+el.value+'"]');
+        if(label)label.hidden=!el.checked;
+      }
+      requireConsent(checks.some(el=>el.checked&&isCloud(models[Number(el.value)])));
+    };
+    checks.forEach(el=>el.onchange=update);update();
   }
   document.addEventListener("click",async e=>{
     const b=e.target.closest("[data-trial],[data-prefer]");
@@ -85,7 +169,7 @@ window.maestroNetwork = (() => {
 
   function history(a,rows){
     return rows.map(r=>'<details id="sp-'+esc(r.id)+'"><summary>'+esc([P[r.project]?.name,r.kind,r.status].filter(Boolean).join(" · "))+'<small>'+
-      esc(new Date(r.at*1000).toLocaleString()+" · "+(r.model||a.model))+'</small></summary>'+
+      esc([new Date(r.at*1000).toLocaleString(),r.model||a.model,r.reasoning].filter(Boolean).join(" · "))+'</small></summary>'+
       (r.question?'<div class="text">'+esc(r.question)+'</div>':"")+
       (r.project&&r.answer?read(r,r.kind==="Consultation"?"Read response":"View report")+testButton(a,"Replay objective",'data-source="'+esc(r.id)+'"'):'<div class="text">'+esc(r.answer||(r.status==="Failed"?"Review failed. Check local model settings.":""))+'</div>')+'</details>').join("")||empty("No activity yet.");
   }
@@ -109,7 +193,7 @@ window.maestroNetwork = (() => {
       case "Overview":{
         const duties=({dee:"Monitors engineering quality across projects, reviews sprints and identifies opportunities to reuse components.",librarian:"Catalogs shared knowledge, checks sources and flags conflicting guidance.",reviewer:"Checks implementation evidence against requirements and reports code and design gaps."})[a.id]||a.skills||"No responsibilities recorded.";
         body=box("Responsibilities",text(duties)+(primary?"<p>Primary Leader</p>":"")+
-          (a.id==="dee"?"<p>Advisory only.</p>"+actions(special(a,"sprint","Sprint review")+replay+compare):""));
+          (a.id==="dee"?"<p>Advisory only.</p>"+actions(special(a,"sprint","Sprint review")+replay+compare):a.id==="reviewer"?actions(special(a,"sprint","Review code")):""));
         if(local)body+=box("Recent activity",history(a,a.history.slice(0,2)));
         else body+=panel("Projects",projects.map(projectRow).join("")||empty("No projects yet."));
         break;
@@ -142,10 +226,10 @@ window.maestroNetwork = (() => {
             "<small>Pairing and access controls are available on desktop.</small>");
           break;
         }
-        body=box("Runtime",text(local?a.runtime+" · "+a.model+" · "+a.effort:[engineName(a),a.machine,a.os,a.seen?elapsed(a.seen):"No heartbeat yet",a.service].filter(Boolean).join(" · "))+
+        body=box("Runtime",text(local?[a.runtime,a.model,a.reasoning,a.effort].filter(Boolean).join(" · "):[engineName(a),a.machine,a.os,a.seen?elapsed(a.seen):"No heartbeat yet",a.service].filter(Boolean).join(" · "))+
           actions(local?special(a,"settings","Model & guidance"):btn("runtime","Runtime settings","plug","",a.id)+
             (a.local||a.control?.route?"":btn("switch","Switch model","refresh-cw","",a.id))+btn("connect","Connect worker","plug","",a.id)));
-        if(local)body+=box("Access",text("Local reviews and consultations. Workspace skills only. No shell or publishing access."));
+        if(local)body+=box("Access",text("Advisory reviews and consultations. No publishing access."));
         else body+=box("Profile and access",text("Agent ID · "+a.id)+actions(btn("profile","Edit profile","pencil","",a.id)+
           (state.leadership&&a.enabled&&a.role==="Leader"&&!primary?'<button type="button" data-mc="primary" data-leader="'+a.id+'">Make primary</button>':"")+
           (a.enabled?btn("disable","Revoke worker access","","danger",a.id):btn("connect","Enable agent","","",a.id))));
@@ -167,20 +251,15 @@ window.maestroNetwork = (() => {
       toast(action==="settings"?"Saved for the next review.":"Queued. See "+x.name+" in Workforce.");
     };
     try{
-      if(op==="settings"){
-        const names=await request("GET","specialists/models");
-        if(!names.length)throw Error("No local models available. Check the local inference services.");
-        if(!names.includes(x.model))names.unshift(x.model);
-        return show(esc(x.name),select("model","Local model",names,x.model)+select("effort","Review depth",["Standard","Thorough"],x.effort)+
-          field("memory","Standing guidance",x.memory,true,true)+
-          "<small>Applies across projects. Keep guidance general. Changes take effect on the next review. Existing reports retain their original model.</small>","Save",d=>send("settings",{...d,version:x.version}));
-      }
+      if(op==="settings")return await modelForm(x,send);
       const projects=vals(P).filter(p=>p.status==="active"),sprint=op==="sprint";
       if(!projects.length)return toast("Open an active project first.");
-      show(sprint?"Sprint review":"Consult "+esc(x.name),select("project","Project",projects,projects[0].id)+
+      show(sprint?(x.id==="dee"?"Sprint review":"Review code"):"Consult "+esc(x.name),select("project","Project",projects,projects[0].id)+
         field("text",sprint?"Sprint scope or evidence (optional)":"Question and evidence","",true,sprint)+
-        (sprint?"<small>DEE will review recent project evidence and post findings in this project. This does not publish code.</small>":"<small>Private advice in Workforce. The local model sees your question and the project goal. No assignment is created.</small>"),
-        sprint?"Review sprint":"Ask",d=>send("ask",{...d,sprint}));
+        (sprint?'<details><summary>Commit range (optional)</summary>'+field("base","Base commit SHA","",false,true)+field("head","Head commit SHA","",false,true)+'</details><small>Defaults to the latest project commit and its parent. The selected agent receives scoped code excerpts and posts findings in the project.</small>':"<small>Private advice in Workforce. No assignment is created.</small>")+
+        (isCloud(x.model)?consent():""),
+        sprint?"Run review":"Ask",d=>send("ask",{...d,sprint,consent:d.consent==="yes",expected:x.model}));
+      if(isCloud(x.model))requireConsent(true);
     }catch(err){toast(err.message);}
   });
   async function request(method, path, data) {
@@ -413,5 +492,5 @@ window.maestroNetwork = (() => {
       if ($("#inviteCode")) modal.replaceChildren();
     });
   });
-  return {workforce,profile, request, api, action, assign, machines, account };
+  return {settings,workforce,profile, request, api, action, assign, machines, account };
 })();

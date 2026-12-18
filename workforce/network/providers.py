@@ -1,0 +1,243 @@
+"""Optional cloud providers for text-only specialist reviews. Never route implicitly."""
+
+import json, os, re, time, subprocess, tempfile, threading, select
+from model import check
+import engines
+
+LOCK = threading.Lock()
+CACHE = {}
+FLAGS = [
+    "--disable",
+    "apps",
+    "--disable",
+    "hooks",
+    "--disable",
+    "multi_agent",
+    "--disable",
+    "shell_tool",
+    "--disable",
+    "unified_exec",
+    "-c",
+    'web_search="disabled"',
+]
+
+
+def cloud(name):
+    return name.startswith(("Codex / ", "Claude / "))
+
+
+def codex_meta(path, cwd):
+    proc = subprocess.Popen(
+        [path, "app-server", *FLAGS],
+        cwd=cwd,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        bufsize=0,
+    )
+    try:
+        deadline = time.monotonic() + 8
+        pending = b""
+
+        def call(i, method, params):
+            nonlocal pending
+            obj = dict(method=method, params=params)
+            if i:
+                obj["id"] = i
+            proc.stdin.write(json.dumps(obj).encode() + b"\n")
+            if not i:
+                return
+            while time.monotonic() < deadline:
+                if b"\n" not in pending:
+                    if not select.select(
+                        [proc.stdout], [], [], max(0, deadline - time.monotonic())
+                    )[0]:
+                        break
+                    chunk = os.read(proc.stdout.fileno(), 65536)
+                    if not chunk:
+                        break
+                    pending += chunk
+                    continue
+                raw, pending = pending.split(b"\n", 1)
+                result = json.loads(raw)
+                if result.get("id") == i:
+                    return result.get("result") or {}
+            raise ValueError("Codex metadata unavailable.")
+
+        call(
+            1,
+            "initialize",
+            dict(clientInfo=dict(name="maestro", title="Maestro", version="1.0.0")),
+        )
+        call(None, "initialized", {})
+        models = call(2, "model/list", dict(limit=100, includeHidden=False)).get(
+            "data", []
+        )
+        rows = {
+            "Codex / " + m["model"]: [
+                x["reasoningEffort"] for x in m["supportedReasoningEfforts"]
+            ]
+            for m in models
+            if re.fullmatch(r"[A-Za-z0-9_.-]+", m["model"])
+        }
+        limits = {}
+        try:
+            limits = call(3, "account/rateLimits/read", {}).get("rateLimits") or {}
+        except ValueError:
+            pass
+        windows = [
+            {k: w.get(k) for k in ("usedPercent", "windowDurationMins", "resetsAt")}
+            for w in [limits.get("primary"), limits.get("secondary")]
+            if w
+        ]
+        return rows, windows
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(2)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+
+
+def metadata(refresh=False):
+    with LOCK:
+        if not refresh and CACHE.get("at", 0) > time.time() - 300:
+            return CACHE.copy()
+        tools = engines.discover()
+        levels = {}
+        windows = []
+        status = {"Claude": "CLI not installed", "Codex": "CLI not installed"}
+        with tempfile.TemporaryDirectory() as cwd:
+            if "Codex CLI" in tools:
+                try:
+                    rows, windows = codex_meta(tools["Codex CLI"], cwd)
+                    levels.update(rows)
+                    status["Codex"] = "Catalog available" if rows else "Check sign-in"
+                except (ValueError, KeyError, OSError, TypeError):
+                    status["Codex"] = "Catalog unavailable"
+            if "Claude Code CLI" in tools:
+                status["Claude"] = "Check sign-in"
+                try:
+                    res = subprocess.run(
+                        [tools["Claude Code CLI"], "auth", "status", "--json"],
+                        capture_output=True,
+                        cwd=cwd,
+                        timeout=5,
+                    )
+                    if res.returncode == 0 and json.loads(res.stdout).get("loggedIn"):
+                        status["Claude"] = "Signed in · model aliases"
+                        for alias in ("opus", "sonnet", "haiku"):
+                            levels["Claude / " + alias] = (
+                                ["low", "medium", "high"] if alias != "haiku" else []
+                            )
+                except (OSError, ValueError, subprocess.SubprocessError):
+                    pass
+        CACHE.update(at=time.time(), status=status, levels=levels, windows=windows)
+        return CACHE.copy()
+
+
+def options(local, refresh=False):
+    info = metadata(refresh)
+    return dict(info, local=local, models=local + list(info["levels"]))
+
+
+def validate(policy, models, efforts, consent):
+    check(isinstance(efforts, dict), "Check effort.")
+    for m in models:
+        check(m in policy["enabled"], "Model disabled or unavailable. Check Settings.")
+        level = efforts.get(m, "")
+        check(
+            isinstance(level, str)
+            and (not level or level in policy["levels"].get(m, [])),
+            "Unsupported reasoning effort.",
+        )
+        if cloud(m):
+            check(
+                consent is True,
+                "Confirm sharing evidence with the selected cloud provider.",
+            )
+
+
+def invoke(name, effort, prompt, source):
+    provider, model = name.split(" / ", 1)
+    levels = metadata()["levels"]
+    check(
+        name in levels and (not effort or effort in levels[name]), "Model unavailable."
+    )
+    tools = engines.discover()
+    if provider == "Codex":
+        cmd = [
+            tools["Codex CLI"],
+            "exec",
+            "--ignore-user-config",
+            "--skip-git-repo-check",
+            "--ephemeral",
+            "--sandbox",
+            "read-only",
+            "--json",
+            *FLAGS,
+            "--model",
+            model,
+        ]
+        if effort:
+            cmd += ["-c", "model_reasoning_effort=" + json.dumps(effort)]
+        cmd += ["-"]
+    else:
+        cmd = [
+            tools["Claude Code CLI"],
+            "-p",
+            "--tools",
+            "",
+            "--no-session-persistence",
+            "--strict-mcp-config",
+            "--mcp-config",
+            '{"mcpServers":{}}',
+            "--setting-sources",
+            "",
+            "--disable-slash-commands",
+            "--output-format",
+            "json",
+            "--model",
+            model,
+        ]
+        if effort:
+            cmd += ["--effort", effort]
+    with tempfile.TemporaryDirectory() as cwd:
+        res = subprocess.run(
+            cmd,
+            input=(prompt + "\n\n" + source).encode(),
+            capture_output=True,
+            cwd=cwd,
+            timeout=300,
+        )
+    check(res.returncode == 0, "Provider failed.")
+    usage = {}
+    text = ""
+    if provider == "Codex":
+        for line in res.stdout.splitlines():
+            obj = json.loads(line)
+            if obj.get("type") == "turn.completed":
+                usage = obj.get("usage") or {}
+            item = obj.get("item") or {}
+            if (
+                obj.get("type") == "item.completed"
+                and item.get("type") == "agent_message"
+            ):
+                text = item["text"]
+    else:
+        result = json.loads(res.stdout)
+        check(not result.get("is_error"), "Claude failed.")
+        text = result["result"]
+        usage = result.get("usage") or {}
+    check(text.strip(), "Empty response.")
+    return text[:5000], {
+        key: usage.get(key)
+        for key in (
+            "input_tokens",
+            "output_tokens",
+            "cached_input_tokens",
+            "cache_read_input_tokens",
+        )
+        if isinstance(usage.get(key), int)
+    }

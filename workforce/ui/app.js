@@ -35,6 +35,7 @@ let state,
   filter = "all",
   timer,
   epoch = 0;
+if(window.maestroNetwork)pages.settings=["Settings","plug"];
 if (window.maestroNetwork) pages.machines = ["Machines", "plug"];
 if(window.libraryDesk)pages.library=["Library","layers"];
 if (window.talk) pages.deferred=["Deferred","timer"];
@@ -421,7 +422,7 @@ function paint() {
   };
   if(window.maestroNetwork){
     const primary=["home","messages","projects","team","approvals"].filter(id=>pages[id]);
-    const extra=["library","activity","memory","machines"].filter(id=>pages[id]);
+    const extra=["library","activity","memory","machines","settings"].filter(id=>pages[id]);
     const openMore=$("#wf-more")?.open;
     $("#nav").innerHTML=primary.map(navLink).join("")+
       '<details id="wf-more"'+(openMore?' open':'')+'><summary'+(extra.includes(current)?' class="wf-active"':'')+'>'+ico("chevron-right")+
@@ -430,7 +431,7 @@ function paint() {
   window.leaderDesk?.nav();
   if(window.talk?.dueCount())$('#nav a[href="#projects"]').insertAdjacentHTML("beforeend",'<span class="tc-count">'+window.talk.dueCount()+'</span>');
   $("#rail").innerHTML =
-    '<div class="kicker">Projects</div>' +
+    '<div class="kicker">Shortcuts</div>' +
     vals(P)
       .filter((p) => p.status !== "archived")
       .map(
@@ -443,6 +444,7 @@ function paint() {
     "Workspace " + ico("chevron-right") + "<b>" + pages[current][0] + "</b>";
   const open = [...view.querySelectorAll("details[open]")].map((x) => x.id);
   const screens = {
+    settings:()=>window.maestroNetwork.settings(),
     machines: () => window.maestroNetwork.machines(),
     library: () => window.libraryDesk.screen(),
     github: () => window.githubDesk.screen(),
