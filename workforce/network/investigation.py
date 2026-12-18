@@ -3,7 +3,7 @@
 import inspect, json, re, time, sqlite3
 from pathlib import Path
 import model, worker, releases
-from . import judgment
+from . import judgment, acceptance
 from . import specialists as sp, topics
 from .operations import limits, log
 
@@ -145,7 +145,11 @@ def dispatch(s, x, phase):
     if phase == "Investigate":
         task = "Make an independent assessment before seeing specialist recommendations. Investigate assignment evidence. Assess the request against actual results and runtime references. Explain what is known, unknown and why. Distinguish intended behavior, implementation defect, missing capability, configuration, permissions and version differences only where supported. Cite records and sources. Give the best in-scope resolution and note if a product decision is genuinely needed."
     else:
-        task = "Reconcile your investigation with both independent checks. Preserve the distinction between delivery status and possible future improvements. Supply the corrected deliverable within scope, separate observations from interpretations, and explain any capability limitation. Begin result with RESOLVED if the approved deliverable is satisfied, DECISION if Captain direction is necessary, or BLOCKED if evidence is insufficient. Give a concrete reason and only necessary next steps. Recommend an issue if justified. Do not claim a change was made."
+        task = (
+            "Reconcile your investigation with both independent checks. Preserve the distinction between delivery status and possible future improvements. Supply the corrected deliverable within scope, separate observations from interpretations, and explain any capability limitation. Follow the acceptance rule for the present deliverable. "
+            + acceptance.FORMAT
+            + " Give a concrete reason and only necessary next steps. Recommend an issue if justified. Do not claim a change was made."
+        )
     job = model.new_job(
         s,
         p,
@@ -244,8 +248,10 @@ def advance(s, x, lib):
     if case["phase"] != "Reconcile":
         return
     answer = j["result"].strip()
-    match = re.match(r"^[*#\s]*(RESOLVED|BLOCKED|DECISION)\b", answer, re.I)
-    verdict = match[1].upper() if match else "UNVERIFIED"
+    verdict = acceptance.verdict(answer)
+    if verdict == "RESOLVED":
+        verdict = "ACCEPTED"
+    acceptance.remember(x, verdict, answer)
     case.update(phase="Reported", outcome=verdict)
     case.setdefault("first", judgment.parse(case.get("diagnosis", "")))
     case.setdefault(
@@ -280,7 +286,7 @@ def advance(s, x, lib):
         g.hold(s, x, "Assignment review remains incomplete after investigation.")
         return
     if (
-        verdict != "RESOLVED"
+        verdict not in acceptance.APPROVED
         or any(v["state"] != "done" or not g.receipts.accepted(v) for v in affected)
         or (x.get("needs_source") and not x["paths"])
         or any(v.get("paths") and not v.get("artifact") for v in affected)

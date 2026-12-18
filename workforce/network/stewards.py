@@ -2,7 +2,7 @@
 
 import httpx
 import threading
-from . import components
+from . import components, acceptance
 
 LIBRARIAN = "Librarian"
 DIRECTOR = "Director of Engineering Excellence"
@@ -65,7 +65,11 @@ def review(role, source, cfg=None, kind="Library"):
         guide += " Distinguish server dispatch and accepted worker results from client telemetry. Compare records within the approved scope. An earlier error withdrawn by a later correction is not an outstanding defect. Do not request a repeated execution solely for unrequested fields. State exactly what remains unverified."
     if kind == "Skill test":
         guide += " Respond to the Captain's objective as a text-only skill demonstration. Explain what evidence is missing. Never claim execution or change records."
-    if not code and kind in ("Monitoring", "Sprint review"):
+    if (
+        not code
+        and kind in ("Monitoring", "Sprint review")
+        and not cfg.get("acceptance_gate")
+    ):
         guide += " Raise material blockers with an initial ATTENTION flag. Cite concrete evidence. Separate observations from missing evidence. Identify design, UX, performance, accessibility, reuse and skill concerns."
     if kind == "Sprint review" and not code:
         guide += " Compare outcomes with decisions and requirements, meaningful tests, architecture and maintainability. Distinguish model constraints from demonstrated skills. Recommend prioritized fixes, MCL, handbook and training improvements. Use up to 480 words."
@@ -86,6 +90,14 @@ def review(role, source, cfg=None, kind="Library"):
         guide += ' Return only a JSON object, no fences. Schema {"attention":false,"verdict":"one or two plain-language sentences for the Captain, including recommended action","findings":[{"file":"exact path","side":"head or base","line":123,"finding":"short issue","impact":"one sentence","check":"specific verification or remedy"}],"limits":"what is missing"}. Replace example values with real evidence. Use an empty findings array if no concrete issue is supported. Set attention true only for actionable blockers. Limit to 3 findings.'
     if code and role == DIRECTOR:
         guide += " Include an additional JSON field called guidance with a short practical recommendation covering reuse, the MCL and best practices. In a sprint reconcile both independent reports there. Attribute conclusions to their evidence."
+    if cfg.get("acceptance_gate"):
+        guide += (
+            " "
+            + acceptance.RULE
+            + " "
+            + ("Use the verdict field for the status and explanation. " if code else "")
+            + acceptance.FORMAT
+        )
     prompt = (
         "You are the Maestro "
         + role

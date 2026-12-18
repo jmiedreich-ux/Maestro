@@ -1195,6 +1195,12 @@ class Workspace(model.Store):
                 and d.get("ok") is True
             ):
                 d = dict(d)
+                if j.get("review_of") and j.get("acceptance_gate"):
+                    if (
+                        governance.acceptance.verdict(d.get("result", ""))
+                        not in governance.acceptance.APPROVED
+                    ):
+                        d["ok"] = False
                 if j.get("review_of") or j.get("investigation"):
                     check(
                         not any(

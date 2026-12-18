@@ -5,7 +5,7 @@ import re
 import json
 import httpx
 from model import check, field, uid, event, new_job, require_entry
-from . import stewards as st, providers
+from . import stewards as st, providers, acceptance
 
 ROLES = {"dee": st.DIRECTOR, "librarian": st.LIBRARIAN, "reviewer": st.REVIEWER}
 NAMES = {"dee": "DEE", "librarian": "Librarian", "reviewer": "Code & Fidelity Reviewer"}
@@ -976,6 +976,8 @@ def run(s, lib, op, d):
                 x.update(status="Cancelled")
                 continue
             cfg = routed(context(s, lib, x["agent"]), x["kind"])
+            if x.get("acceptance_gate"):
+                cfg["acceptance_gate"] = True
             x.update(
                 captured=True,
                 guides=[
@@ -1126,6 +1128,8 @@ def run(s, lib, op, d):
                         x.get("coverage", ""),
                     ),
                 )
+        if x.get("acceptance_gate"):
+            x["disposition"] = acceptance.verdict(answer)
         if x["kind"] in ("Sprint knowledge", "Sprint fidelity"):
             return {}
         if x["kind"] != "Consultation" and p["status"] != "archived":
@@ -1139,6 +1143,8 @@ def run(s, lib, op, d):
             urgent = not answer or answer.lstrip(" \t\r\n*#_>!").upper().startswith(
                 "ATTENTION"
             )
+            if x.get("acceptance_gate"):
+                urgent = x.get("disposition") not in acceptance.APPROVED
             from . import investigation
 
             if x.get("assignment") or investigation.owned(s, x):

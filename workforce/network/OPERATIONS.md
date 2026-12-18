@@ -55,3 +55,9 @@ The Library saves a project-scoped decision draft from the investigation and que
 ### Execution evidence and recovery (Workforce Server 0.5.3)
 
 See [knowledge fidelity and code review](FIDELITY.md) for control paths, known limits and the read-only regression check. A managed review includes full task instructions, job and attempt metadata, approved baseline links and worker results. Server receipt times and client observation times are distinct. A Leader review retry is a separate action from repeating a measurement.
+
+### Acceptance and limitations (Workforce Server 0.5.4)
+
+Judge delivery against the approved objective. ACCEPTED means the required outcome is supported. LIMITED means the outcome is usable with an explicit qualification. BLOCKED identifies an unmet essential condition, missing required proof or a decision outside authority. A future enhancement does not itself prevent completion.
+
+The Leader reconciles investigation findings and the independent reviewers assess the latest deliverable. Missing or ambiguous required verdicts cannot clear a managed gate. A Leader response to a flagged report must return through independent review. Required receipts, source controls, budgets, reviewer availability and publication checks still apply. Successful work remains in Completed with its qualifications visible on the assignment and in the sprint history.
