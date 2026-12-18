@@ -10,6 +10,7 @@ class Group(BaseModel):
 
 
 class Reminder(BaseModel):
+    folder: str = ""
     action: Literal["save", "now", "done"]
     id: str = ""
     version: int = 0

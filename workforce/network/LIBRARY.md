@@ -76,6 +76,12 @@ Qwen4 35B-A3B uses the qwen4-local llama.cpp service over loopback on port 18080
 
 ## Workforce navigation
 
-Open Workforce from the sidebar or More on a phone. Each card opens a profile. Use tabs on desktop or the section picker on a phone. Overview summarizes responsibilities. Chat opens direct conversations or specialist consultations when supported. Skills lists assigned guides. Knowledge shows memory and the shared handbook. Activity holds assignments and reports. Settings contains model controls. Use a desktop for pairing, diagnostics, access changes and adding agents.
+Open Workforce from the sidebar or the phone dock. Each card opens a profile. Use tabs on desktop or the section picker on a phone. Overview summarizes responsibilities. Chat opens direct conversations or specialist consultations when supported. Skills lists assigned guides. Knowledge shows memory and the shared handbook. Activity holds assignments and reports. Settings contains model controls. Use a desktop for pairing, diagnostics, access changes and adding agents.
 
-The desktop sidebar keeps Overview, Chat, Projects, Workforce, Issues and Approvals visible. Expand More for Deferred, Assignments, Library, GitHub, Activity, Handbook and Machines.
+Workforce groups shared specialists under Workspace and named agents under Team. Connection and activity are independent. The desktop sidebar keeps Overview, Chat, Projects, Workforce and Approvals visible. Expand More for Library, Activity, Handbook and Machines. Open the project for Issues, Deferred and Assignments.
+
+## Private skill tests
+
+Open an agent’s Skills section, choose Test skills, supply an objective with evidence, and select up to four installed local models. Optionally select an assigned workspace guide. The local model responds as the chosen role with text only. This tests reasoning with the supplied material. It cannot verify tool use or system administration. Host inventory has no model to test.
+
+On DEE’s overview use Replay latest, or open a completed review in Activity and choose Replay objective. New project reviews preserve their input. Older reviews use reconstructed evidence, labeled before running. Each test holds its input fixed for additional replays. Expand a test under Skills to compare responses. Prefer this result saves your choice for that test. Changing the production model is a separate action in Settings. Tests do not create assignments, reviews in project chat or proficiency ratings.

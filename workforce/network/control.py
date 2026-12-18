@@ -382,7 +382,17 @@ def create_api(hub):
                 or not isinstance(d.get("effort"), str)
             ):
                 raise ValueError("Choose an installed local model and depth.")
-        elif action != "ask":
+        elif action == "test":
+            models = d.get("models")
+            if (
+                not isinstance(models, list)
+                or not 1 <= len(models) <= 4
+                or not all(isinstance(m, str) for m in models)
+                or len(set(models)) != len(models)
+                or not set(models) <= set(installed())
+            ):
+                raise ValueError("Choose one to four available local models.")
+        elif action not in ("ask", "prefer"):
             raise ValueError("Unknown specialist action.")
         result = hub.store.run("special_" + action, d)
         if hub.library.team:

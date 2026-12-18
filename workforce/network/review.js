@@ -65,13 +65,13 @@ window.leaderDesk = (() => {
     current=r;
     const open=r.status==="Pending";
     const sprint=open&&r.actions[0].op==="github_sprint";
-    const links=(r.results||[]).map(x=>x.commit?'<a class="link" target="_blank" rel="noopener noreferrer" href="https://github.com/jmiedreich-ux/Maestro/commit/'+esc(x.commit)+'">View commit '+esc(x.commit.slice(0,10))+'</a>':x.repository?'<a class="link" href="#issues/'+esc(x.repository.split('/')[1])+'/issue/'+x.number+'">Open GitHub issue #'+x.number+'</a>':x.project?'<a class="link" href="#'+esc(x.project)+'">Open project</a>':x.agent?'<a class="link" href="#'+esc(x.agent)+'">Open agent</a>':x.job?'<a class="link" href="#work">Open assignments</a>':x.lesson?'<a class="link" href="#approvals/lessons">View guidance</a>':"");
+    const links=(r.results||[]).map(x=>x.commit?'<a class="link" target="_blank" rel="noopener noreferrer" href="https://github.com/jmiedreich-ux/Maestro/commit/'+esc(x.commit)+'">View commit '+esc(x.commit.slice(0,10))+'</a>':x.repository?'<a class="link" href="#issues/'+esc(x.repository.split('/')[1])+'/issue/'+x.number+'">Open GitHub issue #'+x.number+'</a>':x.project?'<a class="link" href="#'+esc(x.project)+'">Open project</a>':x.agent?'<a class="link" href="#'+esc(x.agent)+'">Open agent</a>':x.job?'<a class="link" href="#'+esc(state.jobs[x.job]?.project||"projects")+'/assignments">Open assignments</a>':x.lesson?'<a class="link" href="#approvals/lessons">View guidance</a>':"");
     const history=(r.revisions||[]).map(x=>'<details><summary>Version '+x.version+' · '+esc(x.summary)+'</summary>'+x.actions.map(a=>'<p>'+esc(labels[a.op])+' · '+Object.entries(a).filter(([k,v])=>k!=="op" && v!=="").map(([k,v])=>esc(label(k))+' '+value(v)).join(' · ')+'</p>').join("")+'</details>').join("");
     showPanel(open?"Review proposal":r.status,
       '<h3>'+esc(r.summary)+'</h3><p>'+esc(person(r.leader))+' · '+esc(r.source)+' · Version '+r.version+'</p>'+
       (open?'<small>Review '+r.effects.length+' '+(r.effects.length===1?'step':'steps')+'. Actions appear below the changes.</small>':'')+
       r.effects.map(effect).join("")+history+
-      (sprint?'<div id="gh-files">Checking source…</div>':"")+
+      (sprint?'<div id="gh-files">'+window.githubDesk.loading()+'</div>':"")+
       (open?'<div class="lp-buttons">'+cmd("reject","Reject","","danger")+(sprint?'':cmd("edit","Modify"))+cmd("approve",sprint?"Approve & push":"Approve & apply","","primary")+'</div>':
        '<p>'+esc(r.status==="Sending"||r.status==="Check GitHub"?"Verify on GitHub before retrying. Approved":r.status)+' by '+esc(r.reviewed_by)+' · '+esc(stamp(r.updated))+'</p><div class="actions">'+[...new Set(links)].join("")+'</div>'));
     modal.querySelector(".lp-body").dataset.review=r.id;
@@ -87,7 +87,7 @@ window.leaderDesk = (() => {
       root.querySelectorAll("details").forEach((el,i)=>el.ontoggle=async()=>{
         const pre=el.querySelector("pre");
         if(!el.open||pre.dataset.ready)return;
-        pre.textContent="Loading…";
+        pre.innerHTML=window.githubDesk.loading();
         try{pre.textContent=(await read(i)).patch;pre.dataset.ready="1";}catch(e){pre.textContent=e.message;}
       });
       apply.disabled=false;

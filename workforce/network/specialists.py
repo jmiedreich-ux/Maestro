@@ -156,6 +156,9 @@ def dashboard(s, lib):
                 role=role,
                 skills=st.DUTIES[role],
                 status=status,
+                online=bool(
+                    online and lib.team.available and cfg["model"] in lib.team.models
+                ),
                 runtime="Local llama.cpp"
                 if cfg["model"] == st.QWEN4
                 else "Local Ollama",
@@ -281,7 +284,150 @@ def evidence(s, lib, row):
     return "\n".join(packet)
 
 
+def test_summary(s):
+    return [
+        {k: v for k, v in test.items() if k != "packet"}
+        for test in reversed(s.get("_specialists", {}).get("tests", []))
+    ]
+
+
+def test_action(s, lib, op, d):
+    from .conversations import RESPONSIBILITIES
+
+    tests = s.setdefault("_specialists", {}).setdefault("tests", [])
+    if op == "special_prefer":
+        test = next((x for x in tests if x["id"] == d.get("test")), None)
+        check(
+            test
+            and any(
+                x["id"] == d.get("result") and x["status"] == "Ready"
+                for x in test["runs"]
+            ),
+            "Select a completed response.",
+        )
+        test["preferred"] = d["result"]
+        return {}
+    check(active(lib), "Local models are unavailable.")
+    k = field(d, "agent")
+    a = s["agents"].get(k)
+    check(
+        k in ROLES or (a and a["enabled"] and a["runtime"] != "Host inventory"),
+        "Choose an enabled reasoning agent.",
+    )
+    models = d["models"]
+    check(
+        sum(
+            r["status"] in ("Queued", "Running") for test in tests for r in test["runs"]
+        )
+        + len(models)
+        <= 10,
+        "Wait for current tests to finish.",
+    )
+    prior = next(
+        (x for x in tests if x["id"] == d.get("test") and x["agent"] == k), None
+    )
+    if d.get("test"):
+        check(prior, "Unknown test.")
+        check(
+            not any(
+                r["model"] in models and r["status"] in ("Queued", "Running")
+                for r in prior["runs"]
+            ),
+            "This model is already queued.",
+        )
+        test = prior
+    else:
+        role = ROLES[k] if k in ROLES else a["role"]
+        cfg = context(s, lib, k)
+        if a:
+            cfg.update(
+                memory=a.get("memory", "")[:1600] + " " + a.get("skills", "")[:600]
+            )
+        source_id = d.get("source")
+        if source_id:
+            original = next(
+                (
+                    x
+                    for x in records(s)
+                    if x["id"] == source_id and x["agent"] == k and x.get("answer")
+                ),
+                None,
+            )
+            check(original, "Review unavailable.")
+            frozen = s["_specialists"].get("inputs", {}).get(original["id"])
+            packet = frozen or dict(
+                cfg=cfg,
+                role=role,
+                kind=original["kind"],
+                source=evidence(s, lib, original),
+            )
+            label = (
+                original["kind"] + " · " + s["projects"][original["project"]]["name"]
+            )
+            mode = (
+                "Saved input"
+                if frozen
+                else "Reconstructed from current project records"
+            )
+        else:
+            objective = field(d, "objective", 5000)
+            guide = d.get("guide")
+            if guide:
+                with lib.tx() as db:
+                    row = db.execute(
+                        "SELECT i.name,i.version,i.extract FROM agent_skills a JOIN items i ON i.id=a.item WHERE a.agent=? AND a.item=? AND i.status='Published' AND i.scope='workspace' AND i.kind='Skill'",
+                        (k, guide),
+                    ).fetchone()
+                    check(row, "Select an assigned workspace skill.")
+                    cfg["guides"] = [
+                        dict(
+                            name=row["name"],
+                            version=row["version"],
+                            guidance=row["extract"][:3000],
+                        )
+                    ]
+            label = objective[:100]
+            mode = "Private objective"
+            packet = dict(cfg=cfg, role=role, kind="Skill test", source=objective)
+        packet["cfg"].setdefault("duty", RESPONSIBILITIES.get(role, ""))
+        test = dict(
+            id=uid(),
+            agent=k,
+            at=time.time(),
+            label=label,
+            mode=mode,
+            objective=packet["source"],
+            packet=packet,
+            runs=[],
+        )
+        tests.append(test)
+    test["runs"].extend(
+        dict(id=uid(), model=m, status="Queued", at=time.time()) for m in models
+    )
+    return dict(id=test["id"])
+
+
+def claim_test(s):
+    for test in s.get("_specialists", {}).get("tests", []):
+        for r in test["runs"]:
+            if r["status"] == "Running" and r["until"] < time.time():
+                r["status"] = "Queued"
+            if r["status"] != "Queued":
+                continue
+            r.update(status="Running", attempt=uid(), until=time.time() + 480)
+            packet = test["packet"]
+            return dict(
+                packet,
+                id=r["id"],
+                attempt=r["attempt"],
+                cfg=dict(packet["cfg"], model=r["model"]),
+            )
+    return {}
+
+
 def run(s, lib, op, d):
+    if op in ("special_test", "special_prefer"):
+        return test_action(s, lib, op, d)
     k = d.get("agent")
     if op == "special_settings":
         check(
@@ -328,6 +474,7 @@ def run(s, lib, op, d):
                 continue
             cfg = context(s, lib, x["agent"])
             x.update(
+                captured=True,
                 guides=[
                     dict(name=g["name"], version=g["version"]) for g in cfg["guides"]
                 ],
@@ -336,16 +483,30 @@ def run(s, lib, op, d):
                 model=cfg["model"],
                 attempt=uid(),
             )
-            return dict(
-                id=x["id"],
-                attempt=x["attempt"],
-                role=ROLES[x["agent"]],
+            packet = dict(
                 source=evidence(s, lib, x),
+                role=ROLES[x["agent"]],
                 kind=x["kind"],
                 cfg=cfg,
             )
-        return {}
+            s["_specialists"].setdefault("inputs", {})[x["id"]] = packet
+            return dict(
+                id=x["id"],
+                attempt=x["attempt"],
+                **packet,
+            )
+        return claim_test(s)
     if op == "special_result":
+        for test in s.get("_specialists", {}).get("tests", []):
+            for run in test["runs"]:
+                if run["id"] == d["id"]:
+                    if run["status"] == "Running" and run["attempt"] == d["attempt"]:
+                        run.update(
+                            status="Ready" if d["answer"] else "Failed",
+                            answer=d["answer"],
+                            ended=time.time(),
+                        )
+                    return {}
         x = next((x for x in records(s) if x["id"] == d["id"]), None)
         if not x or x["status"] != "Running" or x["attempt"] != d["attempt"]:
             return {}

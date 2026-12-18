@@ -62,6 +62,11 @@ def change(s, d):
         check(item["room"] == room and item["message"] == mid, "Source changed.")
     msg = source(s, room, mid)
     pid = room.split(".")[1]
+    folder = pid if pid != "all" else d.get("folder")
+    check(
+        require_entry(s["projects"], folder)["status"] != "archived",
+        "Choose an active project for this reminder.",
+    )
     aid = d.get("leader", "")
     if aid:
         check(allowed(s, pid, aid), "Select the current available Leader.")
@@ -96,6 +101,7 @@ def change(s, d):
         version=item["version"] + 1 if item else 1,
         room=room,
         message=msg["id"],
+        folder=folder,
         leader=aid,
         when=when,
         due=due,
@@ -188,7 +194,7 @@ def summary(s):
         result.append(
             dict(
                 **x,
-                project=pid,
+                project=x.get("folder", pid),
                 parent=m["parent"],
                 author=m["author"],
                 at=m["at"],

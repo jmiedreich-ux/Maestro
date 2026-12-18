@@ -10,35 +10,84 @@ window.maestroNetwork = (() => {
   function summary(a){
     const local=!!a.history;
     const model=local?a.model:a.runtime==="Host inventory"?"No model":a.model||a.control?.route?.model||a.runtime+" default";
-    const status=local?pill(a.status,({"Needs attention":"warn",Monitoring:"good",Evaluating:"run",Queued:"warn"})[a.status]):presence(a);
+    const connected=local?a.online:!!(a.enabled&&online(a));
+    const status=pill(connected?"Online":"Offline",connected?"good":"");
     const jobs=local?a.history:J.filter(j=>j.agent===a.id);
     const current=jobs.find(j=>j.state==="running"||j.status==="Running")||jobs.find(j=>j.state==="queued"||j.status==="Queued");
-    let activity=current?[current.kind||"Assignment",P[current.project]?.name].filter(Boolean).join(" · "):"No active work";
-    if(!current&&a.status==="Monitoring")activity="Watching project changes";
-    if(!current&&a.status==="Needs attention")activity="Check recent activity";
+    const trials=testsFor(a).flatMap(t=>t.runs);
+    let activity=local?(a.status==="Offline"?"Unavailable":a.status):!a.enabled?"Disabled":a.control?.mode==="stopped"?"Stopped":!connected?"Unavailable":jobs.some(j=>j.state==="attention")?"Needs attention":"Idle";
+    if(current)activity=[current.status||(current.state==="running"?"Working":"Queued"),P[current.project]?.name].filter(Boolean).join(" · ");
+    if(trials.some(x=>x.status==="Running"))activity="Testing skills";
+    else if(trials.some(x=>x.status==="Queued"))activity="Test queued";
     return {model,status,activity};
   }
   function identity(a,profile=false){
     const {status,model,activity}=summary(a);
     const tag=profile?"h1":"h2";
     return '<div class="wf-top">'+avatar(a)+status+'</div><div class="wf-identity"><'+tag+'>'+esc(agentName(a))+'</'+tag+'><div>'+esc(roleName(a))+'</div></div>'+
-      '<dl class="wf-info"><div><dt>Model</dt><dd>'+esc(model)+'</dd></div><div class="'+(activity==="No active work"?"wf-idle":"")+'"><dt>Activity</dt><dd>'+esc(activity)+'</dd></div></dl>';
+      '<dl class="wf-info"><div><dt>Model</dt><dd>'+esc(model)+'</dd></div><div class="'+(activity==="No active work"?"wf-idle":"")+'"><dt>Status</dt><dd>'+esc(activity)+'</dd></div></dl>';
   }
   function workforce(){
     const agents=[...vals(A),...(state.specialists||[])];
     const [,id,tab]=location.hash.slice(1).split("/");
     const selected=agents.find(a=>a.id===id);
     if(selected)return profile(selected,tab);
-    const cards=agents.sort((a,b)=>Number(b.id===state.leadership?.primary)-Number(a.id===state.leadership?.primary))
+    const cards=agents=>agents.sort((a,b)=>Number(b.id===state.leadership?.primary)-Number(a.id===state.leadership?.primary))
       .map(a=>'<a class="panel wf-card" href="'+href(a)+'">'+identity(a)+'</a>').join("");
     return title("Workforce",agents.length+(agents.length===1?" agent":" agents"),phone()?"":btn("agent","Add agent","user-plus","primary"))+
-      '<div class="wf-grid">'+(cards||empty("Add your first agent."))+'</div>';
+      [["Workspace",state.specialists||[]],["Team",vals(A)]].map(([label,list])=>list.length?'<section class="wf-group"><h2>'+label+'</h2><div class="wf-grid">'+cards(list)+'</div></section>':"").join("");
   }
+  const testsFor=a=>(state.skillTests||[]).filter(t=>t.agent===a.id);
+  function testButton(a,label,extra=""){
+    return '<button type="button" data-trial="'+esc(a.id)+'" '+extra+'>'+label+'</button>';
+  }
+  function testPanel(a){
+    const rows=testsFor(a);
+    return panel("Skill tests",'<div class="pad"><small>Compare private, text-only responses on local models. Your active model and proficiency ratings stay unchanged.</small>'+
+      rows.map(t=>'<details id="trial-'+esc(t.id)+'"><summary>'+esc(t.label)+'<small>'+esc(new Date(t.at*1000).toLocaleString()+" · "+t.runs.filter(r=>r.status==="Ready").length+" of "+t.runs.length+" ready")+'</small></summary>'+
+        '<small>'+esc(t.mode)+'</small><details id="input-'+esc(t.id)+'"><summary>Objective and evidence</summary><div class="text">'+esc(t.objective)+'</div></details>'+
+        '<div class="wf-results">'+t.runs.map(r=>'<section><b>'+esc(r.model)+'</b><small>'+esc(r.status+" · "+new Date(r.at*1000).toLocaleString())+'</small>'+
+          (r.answer?'<div class="sr-body">'+window.talk.formatted(r.answer)+'</div><button type="button" data-prefer="'+esc(t.id)+'" data-result="'+esc(r.id)+'" aria-pressed="'+(t.preferred===r.id)+'">'+(t.preferred===r.id?"✓ Preferred":"Prefer this result")+'</button>':
+           r.status==="Failed"?"<p>Local request failed. Check the model and try again.</p>":window.githubDesk.loading())+'</section>').join("")+'</div>'+
+        testButton(a,"Replay objective",'data-test="'+esc(t.id)+'"')+'</details>').join("")+'</div>',testButton(a,"Test skills"));
+  }
+  async function trial(b){
+    const a=A[b.dataset.trial]||state.specialists.find(a=>a.id===b.dataset.trial);
+    const test=b.dataset.test,source=b.dataset.source;
+    const models=await request("GET","specialists/models");
+    if(!models.length)throw Error("Local models unavailable.");
+    const guides=(state.skillBook?.assigned[a.id]||[]).filter(x=>x.active).map(x=>state.skillBook.guides[x.id]).filter(x=>x.scope==="workspace");
+    const prior=a.history?.find(x=>x.id===source);
+    const objective=test?"Reuse the exact saved test input.":source?(prior?.captured?"Replay the saved review input.":"This older review uses reconstructed evidence. All selected models receive the same input."):"";
+    const inputs=objective?"<p>"+esc(objective)+"</p>":field("objective","Objective and evidence","",true)+(guides.length?select("guide","Skill",[{id:"default",name:"Role and assigned guidance"},...guides.map(g=>({id:g.id,name:g.title}))],"default"):"");
+    show(test||source?"Replay objective":"Test skills",inputs+
+      '<fieldset class="wf-models"><legend>Local models · choose up to four</legend>'+models.map((m,i)=>check("models",m,String(i),m===a.model)).join("")+'</fieldset>'+
+      '<small>Text only. No tools, assignments or changes to the active model. Results are private to the Captain.</small>',"Run test",async(d,form)=>{
+        const chosen=form.getAll("models").map(i=>models[Number(i)]);
+        if(!chosen.length||chosen.length>4)throw Error("Select one to four models.");
+        const result=await request("POST","specialists/test",{agent:a.id,source,test,models:chosen,objective:d.objective,guide:d.guide==="default"?"":d.guide});
+        modal.close();location.hash=href(a,"skills");await refresh(true);
+        const row=document.getElementById("trial-"+result.id);
+        if(row){row.open=true;row.scrollIntoView({block:"nearest"});}
+        toast("Queued in Skills.");
+      });
+  }
+  document.addEventListener("click",async e=>{
+    const b=e.target.closest("[data-trial],[data-prefer]");
+    if(!b)return;
+    b.disabled=true;
+    try{
+      if(b.dataset.trial)return await trial(b);
+      await request("POST","specialists/prefer",{test:b.dataset.prefer,result:b.dataset.result});
+      await refresh(true);
+    }catch(error){toast(error.message);}finally{b.disabled=false;}
+  });
+
   function history(a,rows){
     return rows.map(r=>'<details id="sp-'+esc(r.id)+'"><summary>'+esc([P[r.project]?.name,r.kind,r.status].filter(Boolean).join(" · "))+'<small>'+
       esc(new Date(r.at*1000).toLocaleString()+" · "+(r.model||a.model))+'</small></summary>'+
       (r.question?'<div class="text">'+esc(r.question)+'</div>':"")+
-      (r.project&&r.answer?read(r,r.kind==="Consultation"?"Read response":"View report"):'<div class="text">'+esc(r.answer||(r.status==="Failed"?"Review failed. Check local model settings.":""))+'</div>')+'</details>').join("")||empty("No activity yet.");
+      (r.project&&r.answer?read(r,r.kind==="Consultation"?"Read response":"View report")+testButton(a,"Replay objective",'data-source="'+esc(r.id)+'"'):'<div class="text">'+esc(r.answer||(r.status==="Failed"?"Review failed. Check local model settings.":""))+'</div>')+'</details>').join("")||empty("No activity yet.");
   }
   function profile(a,section){
     const local=!!a.history,primary=state.leadership?.primary===a.id;
@@ -52,13 +101,15 @@ window.maestroNetwork = (() => {
     const projects=vals(P).filter(p=>local?p.status==="active":p.team.includes(a.id));
     const pair=a.history?.find(r=>r.comparison);
     const compare=pair?read(pair,"Compare reports"):"";
+    const latest=a.history?.find(r=>r.kind==="Sprint review"&&r.answer&&!r.comparison);
+    const replay=latest?testButton(a,"Replay latest",'data-source="'+esc(latest.id)+'"'):"";
     const experience=window.experience?.link("library/experience/"+a.id,"Experience")||"";
     let body="";
     switch(tab){
       case "Overview":{
         const duties=({dee:"Monitors engineering quality across projects, reviews sprints and identifies opportunities to reuse components.",librarian:"Catalogs shared knowledge, checks sources and flags conflicting guidance.",reviewer:"Checks implementation evidence against requirements and reports code and design gaps."})[a.id]||a.skills||"No responsibilities recorded.";
         body=box("Responsibilities",text(duties)+(primary?"<p>Primary Leader</p>":"")+
-          (a.id==="dee"?"<p>Advisory only.</p>"+actions(special(a,"sprint","Sprint review")+compare):""));
+          (a.id==="dee"?"<p>Advisory only.</p>"+actions(special(a,"sprint","Sprint review")+replay+compare):""));
         if(local)body+=box("Recent activity",history(a,a.history.slice(0,2)));
         else body+=panel("Projects",projects.map(projectRow).join("")||empty("No projects yet."));
         break;
@@ -71,7 +122,7 @@ window.maestroNetwork = (() => {
         else body=box("Chat unavailable",text(a.runtime==="Host inventory"?"Host inventory supports system checks only.":"Chat requires an enabled agent with a compatible runtime."));
         break;
       case "Skills":
-        body=window.agentSkills.profile(local?{...a,enabled:true}:a);
+        body=(local||a.enabled&&a.runtime!=="Host inventory"?testPanel(a):"")+window.agentSkills.profile(local?{...a,enabled:true}:a);
         if(!local)body+=box("Skills and experience",text(a.skills||"No skills recorded.")+experience);
         break;
       case "Knowledge":

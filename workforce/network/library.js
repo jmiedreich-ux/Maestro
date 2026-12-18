@@ -233,7 +233,7 @@ window.experience=(()=>{
     if(target&&location.hash===key)target.innerHTML=cache;
   }
   function screen(){
-    if(routeKey!==location.hash){routeKey=location.hash;origin="";current=null;cache=empty("Loading…");load();}
+    if(routeKey!==location.hash){routeKey=location.hash;origin="";current=null;cache=window.githubDesk.loading();load();}
     return '<div id="exp-view">'+cache+'</div>';
   }
   window.addEventListener("hashchange",()=>{if(routeKey!==location.hash){routeKey="";ticket++;}});
@@ -343,7 +343,7 @@ window.mcl=(()=>{
     if(root&&location.hash===path){root.innerHTML=cache;filter();}
   }
   function screen(){
-    if(!cache){cache=empty("Loading components…");refreshCatalog();}
+    if(!cache){cache=window.githubDesk.loading();refreshCatalog();}
     queueMicrotask(filter);
     return '<div id="exp-view"><div id="mcl-page">'+cache+'</div></div>';
   }

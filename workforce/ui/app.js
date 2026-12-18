@@ -122,10 +122,11 @@ const badge = (j) =>
     { attention: "bad", done: "good", running: "run", queued: "warn" }[j.state],
   );
 function projectRow(p) {
+  const due=(state.talk?.deferred||[]).filter(x=>x.project===p.id&&x.attention).length;
   const n = vals(P).indexOf(p),
     jobs = J.filter((j) => j.project === p.id),
     pending = jobs.filter((j) => j.state === "queued").length;
-  return `<a class="line" href="#${p.id}">${square(["layers", "timer", "panels-top-left", "box", "orbit"][n % 5], n % 5)}<div class="grow"><h3 class="truncate">${esc(p.name)}</h3><small class="truncate">${esc(A[p.lead].name)} leads · ${pending ? pending + " queued" : jobs.length + " assignments"}</small></div><div class="stack">${p.team
+  return `<a class="line" href="#${p.id}">${square(["layers", "timer", "panels-top-left", "box", "orbit"][n % 5], n % 5)}<div class="grow"><h3 class="truncate">${esc(p.name)}</h3><small class="truncate">${esc(A[p.lead].name)} leads · ${due?due+" deferred due · ":""}${pending ? pending + " queued" : jobs.length + " assignments"}</small></div><div class="stack">${p.team
     .slice(0, 4)
     .map((x) => avatar(A[x]))
     .join(
@@ -400,6 +401,7 @@ function paint() {
   window.talk?.boot();
   window.talk?.remember();
   window.maestroNetwork?.account();
+  window.githubDesk?.redirect();
   const here =
     (window.talk
       ? location.hash.slice(1).split("/")[0]
@@ -418,15 +420,15 @@ function paint() {
     return '<a href="#'+id+'"'+(current===id?' class="active" aria-current="page"':'')+'>'+ico(icon)+(id==="messages"?"Chat":name)+'</a>';
   };
   if(window.maestroNetwork){
-    const primary=["home","messages","projects","team","issues","approvals"].filter(id=>pages[id]);
-    const extra=["deferred","work","library","github","activity","memory","machines"].filter(id=>pages[id]);
+    const primary=["home","messages","projects","team","approvals"].filter(id=>pages[id]);
+    const extra=["library","activity","memory","machines"].filter(id=>pages[id]);
     const openMore=$("#wf-more")?.open;
-    const due=window.talk.dueCount();
     $("#nav").innerHTML=primary.map(navLink).join("")+
       '<details id="wf-more"'+(openMore?' open':'')+'><summary'+(extra.includes(current)?' class="wf-active"':'')+'>'+ico("chevron-right")+
-      'More'+(due?'<span class="tc-count">'+due+'</span>':'')+'</summary>'+extra.map(navLink).join("")+'</details>';
+      'More</summary>'+extra.map(navLink).join("")+'</details>';
   }else $("#nav").innerHTML=Object.keys(pages).map(navLink).join("");
   window.leaderDesk?.nav();
+  if(window.talk?.dueCount())$('#nav a[href="#projects"]').insertAdjacentHTML("beforeend",'<span class="tc-count">'+window.talk.dueCount()+'</span>');
   $("#rail").innerHTML =
     '<div class="kicker">Projects</div>' +
     vals(P)

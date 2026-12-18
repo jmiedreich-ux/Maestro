@@ -227,7 +227,7 @@ window.talk = (() => {
       '<div class="tc-tabs mc-project-tabs">' +
       tabs
         .map(([id, name]) =>
-          link(id==="issues"?"issues/"+issueRepo[1]:p.id + (id === "conversation" ? "" : "/" + id), name, tab === id),
+          link(p.id + (id === "conversation" ? "" : "/" + id), name, tab === id),
         )
         .join("") +
       "</div>";
@@ -259,6 +259,7 @@ window.talk = (() => {
       case "roadmap":
         body = sprintNotice(p.id)+roadmap(p);
         break;
+      case "issues":body=issueRepo?window.githubDesk.screen(p,issueRepo[1]):empty("Link a repository in project settings.");break;
       case "assignments":
         body = panel(
           "Assignments",
@@ -714,13 +715,16 @@ window.talk = (() => {
     if(available)owners.push({id:lead,name:"Ask "+agentName(lead)+" to follow up"});
     const now=new Date();
     const times=[["today","Later today"],["tomorrow","Tomorrow at 9 AM"],["week","Next Monday at 9 AM"],["sprint","Next sprint"],["someday","Someday"],["custom","Custom date and time"]].map(([id,name])=>({id,name}));
-    show("Defer",'<div class="df-preview">'+esc(m.text)+'</div>'+select("owner","For",owners,old?.leader||"me")+
+    const folders=vals(P).filter(x=>x.status!=="archived");
+    if(!p&&!folders.length)throw Error("Create a project to file this reminder.");
+    const folder=p?"":select("folder","File privately under",[{id:"none",name:"Choose project"},...folders],old?.folder||"none");
+    show("Defer",'<div class="df-preview">'+esc(m.text)+'</div>'+folder+select("owner","For",owners,old?.leader||"me")+
       select("when","When",times,old?.due?"custom":old?.when||"tomorrow")+
       '<label id="df-date">Local date and time<input type="datetime-local" name="date"></label><small id="df-time"></small>'+
       '<div id="df-share">'+check("share","Share this message with "+agentName(lead)+" in private chat for a reply. No assignment will start.","yes",false)+'</div>',
       "Save",async d=>{
         const leader=d.owner==="me"?"":d.owner;
-        await saveLater({action:"save",id:old?.id||"",version:old?.version||0,room:r,message:m.id,leader,share:!!leader&&d.share==="yes",when:d.when,due:due()});
+        await saveLater({action:"save",id:old?.id||"",version:old?.version||0,room:r,message:m.id,folder:p?.id||d.folder,leader,share:!!leader&&d.share==="yes",when:d.when,due:due()});
       });
     const f=modal.querySelector("form").elements;
     if(old?.due){
@@ -1306,7 +1310,7 @@ window.talk = (() => {
     if (b)
       click(b.dataset.talk, b.dataset.value).catch((err) => toast(err.message));
   });
-  return { canChat, openReport, boot, restore, alerts, snapshot,clear(){try{localStorage.removeItem(cache)}catch{}cache=null;},
+  return { formatted,canChat, openReport, boot, restore, alerts, snapshot,clear(){try{localStorage.removeItem(cache)}catch{}cache=null;},
     savedFilter:()=>shelf.pages[location.hash]?.filter||"all",
     projectPage, activity, messages, feed, inbox, remember, after, refreshFocused, sprintNotice, deferredPage,dueCount };
 })();
@@ -1351,17 +1355,17 @@ window.chatView = (() => {
     const n=(window.leaderDesk?.pending()||0)+plans;
     const item=(key,name,symbol,badge="")=>'<a href="#'+key+'"'+(active===key?' aria-current="page"':'')+'>'+ico(symbol)+name+badge+'</a>';
     const unread=find('#nav a[href="#messages"] .tc-count')?.outerHTML||"";
-    const notices=(state.talk.alerts?.length||0)+window.talk.dueCount();
-    const html=item("messages","Chat","message-square",unread)+item("projects","Projects","folder-kanban")+
-      item("issues","Issues","circle-alert")+item("approvals","Approvals","list-checks",n?'<span class="tc-count">'+n+'</span>':"")+
-      '<button type="button" data-mc="menu" aria-haspopup="dialog"'+(!["messages","projects","issues","approvals"].includes(active)?' aria-current="page"':'')+'>'+icon("more")+'More'+(notices?'<span class="tc-count">'+notices+'</span>':"")+'</button>';
+    const notices=state.talk.alerts?.length||0;
+    const html=item("messages","Chat","message-square",unread)+item("projects","Projects","folder-kanban",window.talk.dueCount()?'<span class="tc-count">'+window.talk.dueCount()+'</span>':"")+
+      item("team","Workforce","users")+item("approvals","Approvals","list-checks",n?'<span class="tc-count">'+n+'</span>':"")+
+      '<button type="button" data-mc="menu" aria-haspopup="dialog"'+(!["messages","projects","team","approvals"].includes(active)?' aria-current="page"':'')+'>'+icon("more")+'More'+(notices?'<span class="tc-count">'+notices+'</span>':"")+'</button>';
     if(bar.innerHTML!==html)bar.innerHTML=html;
   }
   function primaryButton(){
     return workspaceLeaders().length>1?'<button data-mc="leaders">Primary Leader · '+esc(A[state.leadership.primary]?.name)+'</button>':"";
   }
   function more(){
-    const links=["team","deferred","work","library","github","home"].map(key=>find('#nav a[href="#'+key+'"]')?.outerHTML||"").join("");
+    const links=["library","home"].map(key=>find('#nav a[href="#'+key+'"]')?.outerHTML||"").join("");
     sheet("More",(state.talk.alerts?.length?'<button data-talk="alerts">Replies and mentions · '+state.talk.alerts.length+'</button>':"")+'<div class="mc-links">'+links+'</div>'+primaryButton()+
       '<button data-mc="theme-mode">'+(doc.dataset.theme==="dark"?"Use light mode":"Use dark mode")+'</button><button data-mc="logout">Sign out</button>');
   }

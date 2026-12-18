@@ -1097,6 +1097,7 @@ class Workspace(model.Store):
                 )
         if op == "state":
             out.pop("_specialists", None)
+            out["skillTests"] = specialists.test_summary(s)
             out["specialists"] = specialists.dashboard(
                 s, getattr(self, "library", None)
             )

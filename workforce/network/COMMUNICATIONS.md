@@ -37,13 +37,13 @@ Open ••• on a direct, group, project or thread message, or a project activ
 
 Under Defer, Remind me saves a private reminder. To request a Leader follow-up, confirm the named recipient and selected text. When due, the selected Leader receives that quotation in the corresponding private conversation on a running sync. A changed Leader requires review. A follow-up asks for advice and creates no assignment.
 
-Use More → Deferred on mobile, Deferred on desktop, or the project's Deferred view. Original returns to the message. Follow-up opens the reply when available. Change or clear unsent reminders there. Clearing a delivered reminder leaves the chat intact.
+Open the project and choose Deferred. For a general conversation, choose the project to file the private reminder under. The original chat and recipient stay unchanged. Original returns to the message. Follow-up opens the reply when available. Change or clear unsent reminders there. Clearing a delivered reminder leaves the chat intact.
 
 Timed reminders use device local time and show attention badges in Maestro. Later today adds up to two hours, capped at day end. Tomorrow and next Monday use 9 AM. Custom accepts a future time. Next sprint items surface for manual review on the project roadmap and Network sprint page. Someday stays parked. Use Bring forward or Ask now to activate either, or Change to schedule a date.
 
 ## Issues
 
-Issues reads open and closed GitHub issues directly. Select a repository or use Issues in a linked project. GitHub stores issue state. Creating, editing, closing and reopening use the existing review flow. Assign work starts a separate Maestro assignment flow.
+Issues reads open and closed GitHub issues directly. Choose Issues in a linked project. To link a repository, edit the project repository reference. GitHub stores issue state. Creating, editing, closing and reopening use the existing review flow. Assign work starts a separate Maestro assignment flow.
 
 ## Leader routing and GitHub drafts
 
