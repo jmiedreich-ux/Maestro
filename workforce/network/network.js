@@ -1,24 +1,108 @@
 window.maestroNetwork = (() => {
-  function specialists(){
-    if(!state.specialists?.length)return "";
-    const control=(x,op,label)=>'<button type="button" class="link" data-special="'+op+'" data-role="'+x.id+'">'+esc(label)+'</button>';
-    const card=x=>{
-      const pair=x.history.find(r=>r.comparison);
-      const history=x.history.map(row=>'<details id="sp-'+esc(row.id)+'"><summary>'+esc([P[row.project]?.name,row.kind,row.status].filter(Boolean).join(" · "))+'</summary><small>'+esc(new Date(row.at*1000).toLocaleString())+' · '+esc(row.model||x.model)+'</small>'+
-        (row.project&&row.answer?'<button type="button" class="link" data-read-report="'+esc(row.id)+'">View report</button></details>':
-        (row.question?'<p class="text">'+esc(row.question)+'</p>':"")+
-        '<div class="text">'+esc(row.answer||(row.status==="Failed"?"Review failed. Check local model settings.":""))+'</div></details>')).join("");
-      return '<section class="panel pad specialist"><div class="row"><h2 class="grow">'+esc(x.name)+'</h2>'+pill(x.status,x.status==="Needs attention"?"warn":"")+'</div>'+
-        '<small>'+esc(x.id==="dee"?x.role+" · Advisory only":x.id==="reviewer"?"Independent review":"Knowledge and cataloging")+'</small>'+
-        '<p>'+esc(x.runtime+" · "+x.model)+'</p><div class="actions">'+control(x,"ask","Consult")+control(x,"settings","Model & guidance")+
-        (pair?'<button type="button" class="link" data-read-report="'+esc(pair.id)+'">Compare reports</button>':"")+
-        (x.id==="dee"?control(x,"sprint","Sprint review"):"")+'</div>'+
-        '<details id="duties-'+x.id+'"><summary>Responsibilities</summary><p>'+esc(x.skills)+'</p><small>'+esc(x.memory||"")+'</small></details>'+
-        '<details id="guides-'+x.id+'"><summary>Library skills</summary>'+window.agentSkills.profile({...x,enabled:true})+'</details>'+
-        '<details id="history-'+x.id+'"><summary>Recent activity · '+x.history.length+'</summary>'+history+'</details></section>';
-    };
-    return '<h2 class="sp-heading">Workspace specialists</h2><div class="teamgrid">'+state.specialists.map(card).join("")+'</div>';
+  const phone=()=>matchMedia("(max-width:800px)").matches;
+  document.addEventListener("change",e=>{if(e.target.id==="wf-section")location.hash=e.target.value;});
+  const tabs=["Overview","Chat","Skills","Knowledge","Activity","Settings"];
+  const special=(a,op,label)=>'<button type="button" data-special="'+op+'" data-role="'+esc(a.id)+'">'+esc(label)+'</button>';
+  const read=(r,label)=>'<button type="button" data-read-report="'+esc(r.id)+'">'+esc(label)+'</button>';
+  const agentName=a=>a.id==="reviewer"?"Reviewer":a.name;
+  const roleName=a=>a.id==="librarian"?"Knowledge management":a.role;
+  const href=(a,section="overview")=>"#team/"+esc(a.id)+"/"+section;
+  function summary(a){
+    const local=!!a.history;
+    const model=local?a.model:a.runtime==="Host inventory"?"No model":a.model||a.control?.route?.model||a.runtime+" default";
+    const status=local?pill(a.status,({"Needs attention":"warn",Monitoring:"good",Evaluating:"run",Queued:"warn"})[a.status]):presence(a);
+    const jobs=local?a.history:J.filter(j=>j.agent===a.id);
+    const current=jobs.find(j=>j.state==="running"||j.status==="Running")||jobs.find(j=>j.state==="queued"||j.status==="Queued");
+    let activity=current?[current.kind||"Assignment",P[current.project]?.name].filter(Boolean).join(" · "):"No active work";
+    if(!current&&a.status==="Monitoring")activity="Watching project changes";
+    if(!current&&a.status==="Needs attention")activity="Check recent activity";
+    return {model,status,activity};
   }
+  function identity(a,profile=false){
+    const {status,model,activity}=summary(a);
+    const tag=profile?"h1":"h2";
+    return '<div class="wf-top">'+avatar(a)+status+'</div><div class="wf-identity"><'+tag+'>'+esc(agentName(a))+'</'+tag+'><div>'+esc(roleName(a))+'</div></div>'+
+      '<dl class="wf-info"><div><dt>Model</dt><dd>'+esc(model)+'</dd></div><div class="'+(activity==="No active work"?"wf-idle":"")+'"><dt>Activity</dt><dd>'+esc(activity)+'</dd></div></dl>';
+  }
+  function workforce(){
+    const agents=[...vals(A),...(state.specialists||[])];
+    const [,id,tab]=location.hash.slice(1).split("/");
+    const selected=agents.find(a=>a.id===id);
+    if(selected)return profile(selected,tab);
+    const cards=agents.sort((a,b)=>Number(b.id===state.leadership?.primary)-Number(a.id===state.leadership?.primary))
+      .map(a=>'<a class="panel wf-card" href="'+href(a)+'">'+identity(a)+'</a>').join("");
+    return title("Workforce",agents.length+(agents.length===1?" agent":" agents"),phone()?"":btn("agent","Add agent","user-plus","primary"))+
+      '<div class="wf-grid">'+(cards||empty("Add your first agent."))+'</div>';
+  }
+  function history(a,rows){
+    return rows.map(r=>'<details id="sp-'+esc(r.id)+'"><summary>'+esc([P[r.project]?.name,r.kind,r.status].filter(Boolean).join(" · "))+'<small>'+
+      esc(new Date(r.at*1000).toLocaleString()+" · "+(r.model||a.model))+'</small></summary>'+
+      (r.question?'<div class="text">'+esc(r.question)+'</div>':"")+
+      (r.project&&r.answer?read(r,r.kind==="Consultation"?"Read response":"View report"):'<div class="text">'+esc(r.answer||(r.status==="Failed"?"Review failed. Check local model settings.":""))+'</div>')+'</details>').join("")||empty("No activity yet.");
+  }
+  function profile(a,section){
+    const local=!!a.history,primary=state.leadership?.primary===a.id;
+    const available=tabs.filter(x=>x!=="Chat"||local||window.talk.canChat(a));
+    const tab=available.find(x=>x.toLowerCase()===section)||tabs[0];
+    const links=available.map(x=>'<a href="'+href(a,x.toLowerCase())+'"'+(tab===x?' aria-current="page"':"")+'>'+x+'</a>').join("");
+    const picker='<select id="wf-section" aria-label="Profile section">'+available.map(x=>'<option value="'+href(a,x.toLowerCase())+'"'+(x===tab?' selected':'')+'>'+x+'</option>').join("")+'</select>';
+    const box=(label,html)=>panel(label,'<div class="pad">'+html+'</div>');
+    const text=value=>'<div class="text">'+esc(value)+'</div>';
+    const actions=html=>'<div class="actions">'+html+'</div>';
+    const projects=vals(P).filter(p=>local?p.status==="active":p.team.includes(a.id));
+    const pair=a.history?.find(r=>r.comparison);
+    const compare=pair?read(pair,"Compare reports"):"";
+    const experience=window.experience?.link("library/experience/"+a.id,"Experience")||"";
+    let body="";
+    switch(tab){
+      case "Overview":{
+        const duties=({dee:"Monitors engineering quality across projects, reviews sprints and identifies opportunities to reuse components.",librarian:"Catalogs shared knowledge, checks sources and flags conflicting guidance.",reviewer:"Checks implementation evidence against requirements and reports code and design gaps."})[a.id]||a.skills||"No responsibilities recorded.";
+        body=box("Responsibilities",text(duties)+(primary?"<p>Primary Leader</p>":"")+
+          (a.id==="dee"?"<p>Advisory only.</p>"+actions(special(a,"sprint","Sprint review")+compare):""));
+        if(local)body+=box("Recent activity",history(a,a.history.slice(0,2)));
+        else body+=panel("Projects",projects.map(projectRow).join("")||empty("No projects yet."));
+        break;
+      }
+      case "Chat":
+        if(local)body=box("Private consultation",actions(special(a,"ask","Consult "+esc(agentName(a))))+
+          history(a,a.history.filter(r=>r.kind==="Consultation")));
+        else if(window.talk.canChat(a))body=box("Direct conversation",actions('<a class="link" href="#messages/'+a.id+'/all">Message '+esc(a.name)+'</a>')+
+          projects.map(p=>'<a class="line" href="#messages/'+a.id+'/'+p.id+'">'+esc(p.name)+'</a>').join(""));
+        else body=box("Chat unavailable",text(a.runtime==="Host inventory"?"Host inventory supports system checks only.":"Chat requires an enabled agent with a compatible runtime."));
+        break;
+      case "Skills":
+        body=window.agentSkills.profile(local?{...a,enabled:true}:a);
+        if(!local)body+=box("Skills and experience",text(a.skills||"No skills recorded.")+experience);
+        break;
+      case "Knowledge":
+        body=box(local?"Standing guidance":"Individual memory",text(a.memory||"No saved guidance yet.")+
+          (!local&&a.suggestion?text(a.suggestion)+btn("profile","Review suggestion","","link",a.id):""))+
+          box("Workspace handbook",text(state.handbook||"No handbook saved.")+actions('<a class="link" href="#library">Open Library</a>'));
+        break;
+      case "Activity":
+        body=local?box("Activity history",actions(compare)+history(a,a.history)):
+          panel("Work history",jobRows(J.filter(j=>j.agent===a.id)),experience)+sessions(a);
+        break;
+      case "Settings":
+        if(phone()&&!local){
+          const editable=a.runtime!=="Host inventory"&&Object.keys(a.control?.tools||{}).length&&state.now-a.control.seen<35;
+          body=box("Model and runtime",text(a.runtime==="Host inventory"?"Host inventory runs without a language model.":engineName(a))+
+            (editable?actions(btn("mobileModel","Model settings","","",a.id)):"")+
+            "<small>Pairing and access controls are available on desktop.</small>");
+          break;
+        }
+        body=box("Runtime",text(local?a.runtime+" · "+a.model+" · "+a.effort:[engineName(a),a.machine,a.os,a.seen?elapsed(a.seen):"No heartbeat yet",a.service].filter(Boolean).join(" · "))+
+          actions(local?special(a,"settings","Model & guidance"):btn("runtime","Runtime settings","plug","",a.id)+
+            (a.local||a.control?.route?"":btn("switch","Switch model","refresh-cw","",a.id))+btn("connect","Connect worker","plug","",a.id)));
+        if(local)body+=box("Access",text("Local reviews and consultations. Workspace skills only. No shell or publishing access."));
+        else body+=box("Profile and access",text("Agent ID · "+a.id)+actions(btn("profile","Edit profile","pencil","",a.id)+
+          (state.leadership&&a.enabled&&a.role==="Leader"&&!primary?'<button type="button" data-mc="primary" data-leader="'+a.id+'">Make primary</button>':"")+
+          (a.enabled?btn("disable","Revoke worker access","","danger",a.id):btn("connect","Enable agent","","",a.id))));
+    }
+    return '<div class="wf-profile"><a class="wf-back" href="#team">‹ Workforce</a><div class="panel wf-head">'+identity(a,true)+'</div>'+
+      '<div class="wf-tabs" role="navigation" aria-label="Agent profile">'+links+'</div>'+picker+'<div class="wf-content">'+body+'</div></div>';
+  }
+
   document.addEventListener("click",async e=>{
     const read=e.target.closest("[data-read-report]");
     if(read)return window.talk.openReport(state.specialists.flatMap(x=>x.history).find(x=>x.id===read.dataset.readReport));
@@ -34,7 +118,7 @@ window.maestroNetwork = (() => {
     try{
       if(op==="settings"){
         const names=await request("GET","specialists/models");
-        if(!names.length)throw Error("No local models available. Check Ollama.");
+        if(!names.length)throw Error("No local models available. Check the local inference services.");
         if(!names.includes(x.model))names.unshift(x.model);
         return show(esc(x.name),select("model","Local model",names,x.model)+select("effort","Review depth",["Standard","Thorough"],x.effort)+
           field("memory","Standing guidance",x.memory,true,true)+
@@ -278,5 +362,5 @@ window.maestroNetwork = (() => {
       if ($("#inviteCode")) modal.replaceChildren();
     });
   });
-  return {specialists, request, api, action, assign, machines, account };
+  return {workforce,profile, request, api, action, assign, machines, account };
 })();

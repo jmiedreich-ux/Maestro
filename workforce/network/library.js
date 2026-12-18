@@ -411,7 +411,7 @@ window.agentSkills=(()=>{
   function detail(x){
     if(x.kind!=="Skill"||x.status!=="Published")return "";
     const linked=vals(roster()).filter(a=>assigned(a.id).some(r=>r.id===x.id));
-    return window.experience.link("library/skills","Browse skills")+panel("Assigned agents",linked.map(a=>'<a class="line" href="#'+esc(A[a.id]?a.id:"team")+'"><b>'+esc(a.name)+'</b></a>').join("")||empty("No assignments yet."),button("add","Assign to agent","",x.id));
+    return window.experience.link("library/skills","Browse skills")+panel("Assigned agents",linked.map(a=>'<a class="line" href="#'+esc("team/"+a.id+"/skills")+'"><b>'+esc(a.name)+'</b></a>').join("")||empty("No assignments yet."),button("add","Assign to agent","",x.id));
   }
   const option=(value,label)=>'<option value="'+esc(value)+'">'+esc(label)+'</option>';
   function add(aid,id){

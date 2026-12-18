@@ -68,8 +68,8 @@ function toast(text) {
 }
 const vals = Object.values;
 const avatar = (a) =>
-  `<span class="avatar t${vals(A).indexOf(a) % 5}" title="${esc(a.name)}">${esc(
-    a.name
+  `<span class="avatar t${[...vals(A),...(state.specialists||[])].indexOf(a) % 5}" title="${esc(a.name)}">${esc(
+    (a.id==="reviewer"?"Reviewer":a.name)
       .split(/\s+/)
       .slice(0, 2)
       .map((w) => w[0])
@@ -377,6 +377,7 @@ function workspaceLeaders() {
     .sort((a,b)=>Number(b.id===primary)-Number(a.id===primary));
 }
 function person(a) {
+  if(window.maestroNetwork)return window.maestroNetwork.profile(a);
   const projects = vals(P).filter((p) => p.team.includes(a.id));
   return (
     title(
@@ -412,12 +413,19 @@ function paint() {
       : Object.hasOwn(pages, route)
         ? route
         : "home";
-  $("#nav").innerHTML = Object.entries(pages)
-    .map(
-      ([id, [n, i]]) =>
-        `<a href="#${id}" class="${current === id ? "active" : ""}">${ico(i)}${n}</a>`,
-    )
-    .join("");
+  const navLink=id=>{
+    const [name,icon]=pages[id];
+    return '<a href="#'+id+'"'+(current===id?' class="active" aria-current="page"':'')+'>'+ico(icon)+(id==="messages"?"Chat":name)+'</a>';
+  };
+  if(window.maestroNetwork){
+    const primary=["home","messages","projects","team","issues","approvals"].filter(id=>pages[id]);
+    const extra=["deferred","work","library","github","activity","memory","machines"].filter(id=>pages[id]);
+    const openMore=$("#wf-more")?.open;
+    const due=window.talk.dueCount();
+    $("#nav").innerHTML=primary.map(navLink).join("")+
+      '<details id="wf-more"'+(openMore?' open':'')+'><summary'+(extra.includes(current)?' class="wf-active"':'')+'>'+ico("chevron-right")+
+      'More'+(due?'<span class="tc-count">'+due+'</span>':'')+'</summary>'+extra.map(navLink).join("")+'</details>';
+  }else $("#nav").innerHTML=Object.keys(pages).map(navLink).join("");
   window.leaderDesk?.nav();
   $("#rail").innerHTML =
     '<div class="kicker">Projects</div>' +
@@ -428,9 +436,7 @@ function paint() {
           `<a href="#${p.id}" class="${route === p.id ? "active" : ""}">${ico("folder")}<span class="truncate">${esc(p.name)}</span></a>`,
       )
       .join("") +
-    '<a href="#projects">' +
-    ico("folder-plus") +
-    "Manage projects</a>";
+    (window.maestroNetwork?"":'<a href="#projects">'+ico("folder-plus")+"Manage projects</a>");
   $("#crumb").innerHTML =
     "Workspace " + ico("chevron-right") + "<b>" + pages[current][0] + "</b>";
   const open = [...view.querySelectorAll("details[open]")].map((x) => x.id);
@@ -456,7 +462,7 @@ function paint() {
         .map(projectRow)
         .join("") || empty("No projects in this view.")) +
       "</div>",
-    team: () =>
+    team: () => window.maestroNetwork ? window.maestroNetwork.workforce() :
       title(
         "Workforce",
         "Permanent identities across projects and machines.",
@@ -469,7 +475,7 @@ function paint() {
             `<a class="panel pad" href="#${a.id}"><div class="row">${avatar(a)}${presence(a)}</div><h2>${esc(a.name)}</h2><p>${esc(a.role)}</p><small>${esc(a.runtime)} · ${esc(a.os || "Awaiting worker")}</small><small class="truncate">${esc(a.skills || "No specialties listed")}</small></a>`,
         )
         .join("") || empty("Add your first agent.")) +
-      "</div>"+(window.maestroNetwork?.specialists()||""),
+      "</div>",
     work: () =>
       title("Assignments", "Expand any assignment to see its result.") +
       tabs(["all", "queued", "running", "attention", "done", "closed"]) +
@@ -555,7 +561,7 @@ function show(name, body, submit, fn) {
     }
   };
 }
-function runtimeSettings(a) {
+function runtimeSettings(a,compact=false) {
   const c = a.control || {},
     id = a.id;
   const tools = Object.keys(c.tools || {});
@@ -575,7 +581,7 @@ function runtimeSettings(a) {
     );
     return;
   }
-  body +=
+  const modelFields =
     select("runtime", "Provider CLI", tools, picked.runtime) +
     '<small id="toolPath"></small>' +
     field(
@@ -585,7 +591,8 @@ function runtimeSettings(a) {
       false,
       true,
     ) +
-    '<label>Reasoning effort<select name="level"></select></label><small id="policy"></small>' +
+    '<label>Reasoning effort<select name="level"></select></label><small id="policy"></small>';
+  body += modelFields +
     ' <div class="actions">' +
     btn("verifyAuth", "Check login") +
     btn("verifyLive", "Test connection") +
@@ -608,7 +615,10 @@ function runtimeSettings(a) {
       move +
       btn("restoreAgent", "Restore local configuration") +
       "</details>";
-  show("Runtime settings", body);
+  if(compact){
+    body=modelFields+"<small>Changes apply to future work. The provider receives the assignment context.</small>"+'<div class="actions">'+btn("saveRoute","Apply settings","","primary",id)+'</div><div id="rtResult" role="status"></div>';
+  }
+  show(compact?"Model settings":"Runtime settings", body);
   const form = modal.querySelector("form");
   const provider = form.elements.runtime;
   function update(first) {
@@ -630,7 +640,7 @@ function runtimeSettings(a) {
       form.elements.level.value = picked.level || "";
     else form.elements.model.value = "";
     form.elements.level.disabled = !levels.length;
-    $("#toolPath").textContent = c.tools[name];
+    $("#toolPath").textContent = compact?"":c.tools[name];
     $("#policy").textContent =
       {
         "Codex CLI": "Read-only sandbox",
@@ -737,6 +747,7 @@ async function save(op, d) {
 function action(op, id) {
   if (window.maestroNetwork?.action(op, id)) return;
   if (op === "dismiss") return modal.close();
+  if(op==="mobileModel")return runtimeSettings(A[id],true);
   if (op === "filter") {
     filter = id;
     return paint();
@@ -1039,6 +1050,7 @@ async function refresh(force = false) {
   try {
     const next = await api("state");
     if (current !== epoch) return;
+    if(!force&&document.activeElement?.id==="wf-section")return;
     const changed =
       !state ||
       JSON.stringify({ ...state, now: 0 }) !==

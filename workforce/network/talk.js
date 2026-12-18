@@ -1306,7 +1306,7 @@ window.talk = (() => {
     if (b)
       click(b.dataset.talk, b.dataset.value).catch((err) => toast(err.message));
   });
-  return { openReport, boot, restore, alerts, snapshot,clear(){try{localStorage.removeItem(cache)}catch{}cache=null;},
+  return { canChat, openReport, boot, restore, alerts, snapshot,clear(){try{localStorage.removeItem(cache)}catch{}cache=null;},
     savedFilter:()=>shelf.pages[location.hash]?.filter||"all",
     projectPage, activity, messages, feed, inbox, remember, after, refreshFocused, sprintNotice, deferredPage,dueCount };
 })();
@@ -1361,7 +1361,7 @@ window.chatView = (() => {
     return workspaceLeaders().length>1?'<button data-mc="leaders">Primary Leader · '+esc(A[state.leadership.primary]?.name)+'</button>':"";
   }
   function more(){
-    const links=["deferred","library","github","work","team","activity","memory","machines","home"].map(key=>find('#nav a[href="#'+key+'"]')?.outerHTML||"").join("");
+    const links=["team","deferred","work","library","github","home"].map(key=>find('#nav a[href="#'+key+'"]')?.outerHTML||"").join("");
     sheet("More",(state.talk.alerts?.length?'<button data-talk="alerts">Replies and mentions · '+state.talk.alerts.length+'</button>':"")+'<div class="mc-links">'+links+'</div>'+primaryButton()+
       '<button data-mc="theme-mode">'+(doc.dataset.theme==="dark"?"Use light mode":"Use dark mode")+'</button><button data-mc="logout">Sign out</button>');
   }

@@ -22,7 +22,7 @@ The hub stores the Library separately in library/catalog.db. Include the entire 
 
 ## Experience and review
 
-Open Library → Experience or choose an agent in Workforce → Experience. Assignment history uses recorded attempts, runtime, duration and available model settings. New supported assignments also capture the skill description, source revision and retrieved Library versions. An unidentified model is excluded from model and pairing ratings. Scores are descriptive and depend on the mix of work. They cannot isolate causal model effects.
+Open Library → Experience or open Workforce → an agent → Skills → Experience. Assignment history uses recorded attempts, runtime, duration and available model settings. New supported assignments also capture the skill description, source revision and retrieved Library versions. An unidentified model is excluded from model and pairing ratings. Scores are descriptive and depend on the mix of work. They cannot isolate causal model effects.
 
 Open a completed assignment → Review & feedback. Optional Captain observations tie a skill to a real outcome, evidence, complexity and optionally a component. Repeated assessments of a skill replace the current assessment for that attempt. Corrections remain in the local audit history. Repeated attempts count once per assignment. Blocked work is recorded separately. Completion, ownership, reading files and model opinions confer no proficiency by themselves. See How ratings work in Experience for the initial thresholds.
 
@@ -60,7 +60,7 @@ To record evidence open a completed assignment → Review & feedback → Skill e
 
 ## Workspace specialists
 
-Open Workforce → Workspace specialists for the Director of Engineering Excellence (DEE), Librarian and Code & Fidelity Reviewer. Consult sends a private question with the project goal. Read the response in Recent activity. Model & guidance selects a local model, response depth and standing guidance for future requests. Changing models retains history and skill assignments. Add published workspace guides under Library skills. Reviews include a handbook excerpt and up to four recent guide excerpts. Keep standing guidance appropriate for every project.
+Open Workforce and select the Director of Engineering Excellence (DEE), Librarian and Code & Fidelity Reviewer. Chat → Consult sends a private question with the project goal. Read the response under Chat or Activity. Settings → Model & guidance selects a local model, response depth and standing guidance for future requests. Changing models retains history and skill assignments. Add published workspace guides under Skills. Reviews include a handbook excerpt and up to four recent guide excerpts. Keep standing guidance appropriate for every project.
 
 The local specialist queue uses the server's Library and project records. These identities have advisory permissions and no shell, GitHub credentials or independent host pairing. The Librarian and Reviewer can accept a Leader referral. It consumes two delegation units including the return to the Leader. The Director accepts consultations and monitors project evidence independently.
 
@@ -70,6 +70,12 @@ A verified Maestro Network publication triggers a deeper review for linked activ
 
 ## Reading a specialist report
 
-Choose View report on a project update or in Workforce → Workspace specialists → Recent activity. The report reader formats headings, lists, inline code and tables as text. For paired evaluations, switch between the original and each comparison run with the model buttons. The same input can produce different findings. Verify any proposed change against the source.
+Choose View report on a project update or in Workforce → an agent → Activity. The report reader formats headings, lists, inline code and tables as text. For paired evaluations, switch between the original and each comparison run with the model buttons. The same input can produce different findings. Verify any proposed change against the source.
 
 Qwen4 35B-A3B uses the qwen4-local llama.cpp service over loopback on port 18080. Other local models use Ollama. A failed provider does not send the request elsewhere.
+
+## Workforce navigation
+
+Open Workforce from the sidebar or More on a phone. Each card opens a profile. Use tabs on desktop or the section picker on a phone. Overview summarizes responsibilities. Chat opens direct conversations or specialist consultations when supported. Skills lists assigned guides. Knowledge shows memory and the shared handbook. Activity holds assignments and reports. Settings contains model controls. Use a desktop for pairing, diagnostics, access changes and adding agents.
+
+The desktop sidebar keeps Overview, Chat, Projects, Workforce, Issues and Approvals visible. Expand More for Deferred, Assignments, Library, GitHub, Activity, Handbook and Machines.
