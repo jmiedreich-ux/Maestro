@@ -84,7 +84,7 @@ html.mc-active[data-theme] .tc-head .mc-title {max-width:calc(100% - 160px)}
   #mc-bar {
     position:fixed;bottom:0;left:0;right:0;z-index:10;background:var(--mc-page);
     height:var(--dock);padding:3px max(8px,env(safe-area-inset-right)) env(safe-area-inset-bottom) max(8px,env(safe-area-inset-left));
-    display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--border);
+    display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-top:1px solid var(--border);
   }
   html[data-theme] #mc-bar :is(a,button){
     display:flex;flex-direction:column;align-items:center;justify-content:center;
@@ -185,3 +185,33 @@ html.mc-active[data-theme] .tc-head .mc-title {max-width:calc(100% - 160px)}
 #sk-preview{overflow-wrap:anywhere;padding:10px 0}
 #sk-picker,#sk-rating{width:100%;min-width:0;max-width:100%}
 #sk-custom[hidden]{display:none}
+
+/* Lightweight menus on the message and activity surfaces. */
+.tc-feed .tc-event button.tc-quick,.tc-tools .tc-quick{min-width:42px;min-height:36px;letter-spacing:2px;color:var(--mc-faint,var(--muted));background:transparent;border:0}
+#mc-panel button[data-talk]{width:100%;min-height:44px;font-size:16px;text-align:left;justify-content:flex-start}
+.df-card{padding:16px 18px;border-top:1px solid var(--border);overflow-wrap:anywhere}
+.df-card b,.df-card small{display:block}
+.df-card b{margin-top:6px}
+.df-card p{white-space:pre-wrap;line-height:1.5;margin:8px 0}
+.df-card .actions{flex-wrap:wrap;justify-content:flex-start;gap:8px}
+.df-card .link{min-height:42px}
+.df-preview{white-space:pre-wrap;overflow-wrap:anywhere;max-height:20vh;overflow:auto;padding:12px;background:var(--mc-panel);border-radius:12px;margin:8px 0}
+#df-date[hidden],#df-share[hidden]{display:none}
+#df-date input{min-width:0;width:100%;max-width:100%}
+#df-share{margin-top:12px}
+.issue-picker{display:block;margin-bottom:12px}
+.issue-picker select{width:100%;max-width:100%;font-size:16px}
+#gh-content .gh-tools{flex-wrap:wrap}
+#gh-content .grow,#gh-content .text,#gh-content h2{overflow-wrap:anywhere;min-width:0}
+@media(max-width:800px){
+ .mc-active #tc-log .tc-tools:not(.shown){display:flex;justify-content:flex-end;position:relative;margin:-2px 0 -14px}
+ .mc-active #tc-log .tc-tools.shown [data-talk=quick],.mc-active #tc-log .tc-tools:not(.shown) [data-talk=quick]{display:inline-flex;justify-content:center;min-width:44px}
+ .mc-active #tc-log .tc-tools.shown{display:flex;align-items:center;justify-content:space-between}
+ .mc-active #tc-log .tc-tools:not(.shown) {height:28px}
+ .mc-active #tc-log .tc-tools:not(.shown) .tc-quick{font-size:11px}
+ .mc-active #tc-log .tc-tools:not(.shown){pointer-events:none}
+ .mc-active #tc-log .tc-tools .tc-quick{pointer-events:auto}
+ .mc-active #tc-log .tc-msg{margin-bottom:20px}
+ html[data-theme] #mc-bar :is(a,button){font-size:clamp(10px,2.9vw,12px)}
+ #mc-bar .tc-count{max-width:32px;overflow:hidden}
+}

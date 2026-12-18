@@ -30,3 +30,17 @@ Privacy is enforced by the hub at the application level. All paired consoles sha
 Open Project activity above the project conversation for routine assignment transitions, recorded decisions and confirmed milestone changes. The feed starts collapsed, shows the newest events first and loads older entries separately. The number counts activity records, not unread requests. The agent filter applies to both lists. Reply on an update quotes it in project chat.
 
 Discussion, blockers, mentions, reviews and existing thread roots stay in the conversation. Routine events do not increment chat unread counts. Original records, decisions, assignment history and Leader catch-up context are preserved. Private and group conversations are unchanged.
+
+## Message actions and Deferred
+
+Open ••• on a direct, group, project or thread message, or a project activity update. Reply stays in the conversation. Start or open a thread, create an assignment, propose a milestone, defer, or copy the text. Available actions depend on the conversation and active projects.
+
+Under Defer, Remind me saves a private reminder. To request a Leader follow-up, confirm the named recipient and selected text. When due, the selected Leader receives that quotation in the corresponding private conversation on a running sync. A changed Leader requires review. A follow-up asks for advice and creates no assignment.
+
+Use More → Deferred on mobile, Deferred on desktop, or the project's Deferred view. Original returns to the message. Follow-up opens the reply when available. Change or clear unsent reminders there. Clearing a delivered reminder leaves the chat intact.
+
+Timed reminders use device local time and show attention badges in Maestro. Later today adds up to two hours, capped at day end. Tomorrow and next Monday use 9 AM. Custom accepts a future time. Next sprint items surface for manual review on the project roadmap and Network sprint page. Someday stays parked. Use Bring forward or Ask now to activate either, or Change to schedule a date.
+
+## Issues
+
+Issues reads open and closed GitHub issues directly. Select a repository or use Issues in a linked project. GitHub stores issue state. Creating, editing, closing and reopening use the existing review flow. Assign work starts a separate Maestro assignment flow.

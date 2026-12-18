@@ -5,7 +5,7 @@ import secrets
 import time
 
 import model
-from . import leadership, context as memory, stewards, enrichment, components
+from . import deferred, leadership, context as memory, stewards, enrichment, components
 from model import check, event, field, require_entry, uid
 
 CHANNELS = (
@@ -245,6 +245,7 @@ def summary(s):
             key=lambda x: x["at"],
             reverse=True,
         )[:30],
+        deferred=deferred.summary(s),
         rooms=rooms,
         groups=data.get("groups", {}),
         plans=data["plans"],
@@ -770,6 +771,7 @@ def claim(s, actor, out):
     # Never expose private operating context to channels or unassigned Leaders.
     if (
         agent["role"] == "Leader"
+        and not m.get("system")
         and not m.get("catchup")
         and m["author"] == "captain"
         and kind in ("dm", "plan")
@@ -817,6 +819,8 @@ def answer(s, actor, d):
         m["parent"],
     )
     msg["reply_to"] = m["id"]
+    if m.get("followup"):
+        msg["mention"] = True
     if m["author"] == "captain" and not m.get("system"):
         msg["mention"] = True
         if kind in ("channel", "group"):
@@ -912,6 +916,14 @@ class Workspace(model.Store):
 
     def handle(self, s, actor, op, d):
         expire(s)
+        if not actor and op == "defer":
+            return deferred.change(s, d)
+        if not actor and op == "entry":
+            m = deferred.source(s, d["room"], d["message"])
+            return dict(
+                **visible(m),
+                activity=m["id"] in routine_ids(book(s)["rooms"][d["room"]]),
+            )
         if not actor and op in (
             "history",
             "group",
@@ -1001,6 +1013,8 @@ class Workspace(model.Store):
             out.pop("_leadership", None)
             out["leadership"] = leadership.dashboard(s)
         if actor and op == "sync":
+            if out.get("mode") == "running":
+                deferred.deliver(s, actor)
             claim(s, actor, out)
             if "conversation" in out and getattr(self, "library", None):
                 ctx = out["conversation"]["context"]

@@ -9,6 +9,18 @@ class Group(BaseModel):
     members: list[str] = Field(min_length=2, max_length=24)
 
 
+class Reminder(BaseModel):
+    action: Literal["save", "now", "done"]
+    id: str = ""
+    version: int = 0
+    room: str = ""
+    message: str = ""
+    leader: str = ""
+    when: str = ""
+    due: float = 0
+    share: bool = False
+
+
 class Post(BaseModel):
     text: str
     parent: str = ""
@@ -53,6 +65,14 @@ def mount(api, store):
     @api.post("/projects/{project}/catchup/{leader}", status_code=201)
     def catchup(project: str, leader: str):
         return change("catchup", project=project, leader=leader)
+
+    @api.post("/deferred")
+    def reminder(d: Reminder):
+        return change("defer", **d.model_dump())
+
+    @api.get("/conversations/{room}/entry/{message}")
+    def entry(room: str, message: str):
+        return change("entry", room=room, message=message)
 
     @api.post("/conversations/groups", status_code=201)
     def group(d: Group):

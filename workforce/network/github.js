@@ -4,7 +4,8 @@ window.githubDesk=(()=>{
   const get=path=>window.maestroNetwork.request("GET","github/repos"+path);
   const action=(name,text,cls="")=>'<button type="button" class="'+cls+'" data-gh="'+name+'">'+esc(text)+'</button>';
   const hash=()=>location.hash.slice(1);
-  const link=(to,text)=>'<a href="#github/'+esc(to)+'" class="link">'+esc(text)+'</a>';
+  const inIssues=()=>hash().split("/")[0]==="issues";
+  const link=(to,text)=>'<a href="#'+(inIssues()?'issues/':'github/')+esc(to)+'" class="link">'+esc(text)+'</a>';
   function draw(html){
     content=html;
     const el=document.getElementById('gh-content');
@@ -12,7 +13,9 @@ window.githubDesk=(()=>{
   }
   async function load(path){
     const turn=++generation;
-    const [,name,tab="open",id="1"]=path.split('/');
+    const focus=inIssues();
+    const [,requested,tab="open",id="1"]=path.split('/');
+    const name=requested||(focus?"Maestro":"");
     issue=null;repo=null;
     try{
       if(!name){
@@ -23,22 +26,25 @@ window.githubDesk=(()=>{
       }
       if(!/^[a-zA-Z0-9_.-]+$/.test(name)||!["open","closed","issue","sprint"].includes(tab)||!/^\d+$/.test(id))throw Error("Select a repository or issue.");
       const base='/'+encodeURIComponent(name);
-      const meta=await get(base);
+      const choices=focus?(await get("")).filter(r=>r.issues):[];
+      if(turn!==generation)return;
+      const meta=choices.find(x=>x.name===name)||await get(base);
+      if(focus&&!choices.some(x=>x.name===name))choices.unshift(meta);
       if(turn!==generation)return;
       repo=meta;
       const writable=repo.issues&&!repo.archived;
       const commit=meta.commit;
-      const head='<div class="gh-tools"><a class="link" href="#github">Repositories</a>'+action("link","Link to project","link")+'</div>'+
+      const head=focus?'<label class="issue-picker">Repository<select id="issue-repo">'+choices.map(x=>'<option value="'+esc(x.name)+'" '+(x.name===meta.name?"selected":"")+'>'+esc(x.name)+(x.private?" · Private":"")+'</option>').join("")+'</select></label>':'<div class="gh-tools"><a class="link" href="#github">Repositories</a>'+action("link","Link to project","link")+'</div>'+
         '<section class="panel pad"><h2>'+esc(meta.name)+'</h2><small>'+esc(meta.branch)+' · '+(meta.private?"Private":"Public")+'</small>'+
         (commit?'<p>'+esc(commit.title)+'</p><small>'+esc(commit.sha.slice(0,8))+' · '+esc(new Date(commit.at).toLocaleString())+'</small>':'<p>Latest commit unavailable.</p>')+'</section>';
       const network=meta.name==="Maestro";
-      if(network&&tab==="sprint"){
+      if(!focus&&network&&tab==="sprint"){
         const plan=await sprintPlan();
         if(turn!==generation)return;
         const rows=plan.history.map((c,i)=>'<div class="line"><div class="grow"><b>'+esc(c.title)+'</b><small>'+esc(c.sha.slice(0,10))+(i?"":" · current")+'</small></div>'+(i?action("restore-"+c.sha,"Restore","link"):"")+'</div>').join("");
-        draw('<div class="gh-tools">'+link(name,"Maestro issues")+'</div><section class="panel pad"><h2>Network sprint</h2><small>feature/maestro-network · Public</small><p>Publish reviewed source to GitHub. Your running service and workspace remain unchanged.</p><pre class="gh-patch">'+esc(plan.changes||"Source matches GitHub.")+'</pre>'+(plan.changes?action("publish","Review sprint","primary"):"")+'</section>'+panel("Network version history",rows));return;
+        draw((window.talk?.sprintNotice()||"")+'<div class="gh-tools">'+link(name,"Maestro issues")+'</div><section class="panel pad"><h2>Network sprint</h2><small>feature/maestro-network · Public</small><p>Publish reviewed source to GitHub. Your running service and workspace remain unchanged.</p><pre class="gh-patch">'+esc(plan.changes||"Source matches GitHub.")+'</pre>'+(plan.changes?action("publish","Review sprint","primary"):"")+'</section>'+panel("Network version history",rows));return;
       }
-      const tabs='<div class="gh-tools">'+link(name+'/open','Open')+link(name+'/closed','Closed')+(network?link(name+"/sprint","Network sprint"):"")+(writable?action('create','New issue','primary'):'')+'</div>';
+      const tabs='<div class="gh-tools">'+link(name+'/open','Open')+link(name+'/closed','Closed')+(!focus&&network?link(name+"/sprint","Network sprint"):"")+(writable?action('create','New issue','primary'):'')+'</div>';
       if(!repo.issues){draw(head+empty("GitHub Issues is disabled."));return;}
       if(tab==="issue"){
         const x=await get(base+'/issues/'+id);
@@ -53,9 +59,9 @@ window.githubDesk=(()=>{
       const data=await get(base+'/issues/'+tab+'/'+id);
       if(turn!==generation)return;
       draw(head+tabs+panel(tab==="open"?"Open issues":"Closed issues",data.items.map(x=>
-        '<a class="line" href="#github/'+esc(name)+'/issue/'+x.number+'"><div class="grow"><b>'+esc(x.title)+'</b><small>#'+x.number+' · '+esc(new Date(x.updated).toLocaleDateString())+' '+esc(x.labels.join(' · '))+'</small></div>'+ico("chevron-right")+'</a>').join("")||empty("No issues on this page."))+
+        '<a class="line" href="#'+(focus?"issues/":"github/")+esc(name)+'/issue/'+x.number+'"><div class="grow"><b>'+esc(x.title)+'</b><small>#'+x.number+' · '+esc(new Date(x.updated).toLocaleDateString())+' '+esc(x.labels.join(' · '))+'</small></div>'+ico("chevron-right")+'</a>').join("")||empty("No issues on this page."))+
         '<div class="actions">'+(Number(id)>1?link(name+'/'+tab+'/'+(Number(id)-1),"Previous"):"")+(data.more?link(name+'/'+tab+'/'+(Number(id)+1),"Next"):"")+'</div>');
-    }catch(err){if(turn===generation)draw(empty(esc(err.message)));}
+    }catch(err){if(turn===generation)draw(empty(esc(err.message))+action("refresh","Retry"));}
   }
   const sprintPlan=(restore="")=>window.maestroNetwork.request("GET","github/network/"+(restore?"restore/"+restore:"plan"));
   async function prepare(restore,leaders){
@@ -69,9 +75,12 @@ window.githubDesk=(()=>{
   }
   function screen(){
     if(key!==hash()){key=hash();content=empty("Reading GitHub…");load(key);}
-    return title("GitHub","Repositories and issues from GitHub.",action("refresh","Refresh"))+'<div id="gh-content">'+content+'</div>';
+    return title(inIssues()?"Issues":"GitHub",inIssues()?"":"Repositories and issues from GitHub.",action("refresh","Refresh"))+'<div id="gh-content">'+content+'</div>';
   }
-  window.addEventListener("hashchange",()=>{if(!hash().startsWith("github")){key="";generation++;}});
+  window.addEventListener("hashchange",()=>{if(!inIssues()&&!hash().startsWith("github")){key="";generation++;}});
+  document.addEventListener("change",e=>{
+    if(e.target.id==="issue-repo")location.hash="issues/"+e.target.value+"/open";
+  });
   document.addEventListener("click",e=>{
     if(e.target.closest(".lp-body a")?.hash===location.hash && hash().startsWith("github/")){load(hash());return;}
     const op=e.target.closest("[data-gh]")?.dataset.gh;

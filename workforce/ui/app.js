@@ -37,6 +37,8 @@ let state,
   epoch = 0;
 if (window.maestroNetwork) pages.machines = ["Machines", "plug"];
 if(window.libraryDesk)pages.library=["Library","layers"];
+if (window.talk) pages.deferred=["Deferred","timer"];
+if (window.githubDesk) pages.issues=["Issues","circle-alert"];
 if (window.githubDesk) pages.github = ["GitHub","folder"];
 if (window.leaderDesk) pages.approvals = ["Approvals", "list-checks"];
 if (!window.maestroNetwork && /^#[A-Za-z0-9_-]{43}$/.test(location.hash)) {
@@ -436,6 +438,8 @@ function paint() {
     machines: () => window.maestroNetwork.machines(),
     library: () => window.libraryDesk.screen(),
     github: () => window.githubDesk.screen(),
+    issues: () => window.githubDesk.screen(),
+    deferred: () => window.talk.deferredPage(),
     approvals: () => window.leaderDesk.screen(),
     home,
     messages: () => window.talk.messages(),

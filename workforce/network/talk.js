@@ -205,14 +205,17 @@ window.talk = (() => {
       route="messages";
       return messages();
     }
+    const issueRepo=(p.repo||"").trim().replace(/\/$/,"").replace(/\.git$/i,"").match(/^(?:(?:https:\/\/github\.com\/)?jmiedreich-ux\/)?([a-z0-9_.-]+)$/i);
     const jobs = J.filter((j) => j.project === p.id);
     const tabs = [
       ["conversation","Conversation"+count(total("channel."+p.id+"."))],
       ["overview","Overview"],
       ["roadmap", "Roadmap" + count(plansPending(p).length)],
       ["assignments", "Assignments"],
+      ...(issueRepo?[["issues","Issues"]]:[]),
       ["decisions", "Decisions"],
       ["team", "Team"],
+      ["deferred","Deferred"+count(later().filter(x=>x.project===p.id&&x.attention).length)],
       ["architecture","Architecture"],
       ["files", "Files"],
       ["activity", "Activity"],
@@ -224,7 +227,7 @@ window.talk = (() => {
       '<div class="tc-tabs mc-project-tabs">' +
       tabs
         .map(([id, name]) =>
-          link(p.id + (id === "conversation" ? "" : "/" + id), name, tab === id),
+          link(id==="issues"?"issues/"+issueRepo[1]:p.id + (id === "conversation" ? "" : "/" + id), name, tab === id),
         )
         .join("") +
       "</div>";
@@ -254,7 +257,7 @@ window.talk = (() => {
         break;
       }
       case "roadmap":
-        body = roadmap(p);
+        body = sprintNotice(p.id)+roadmap(p);
         break;
       case "assignments":
         body = panel(
@@ -293,6 +296,7 @@ window.talk = (() => {
       case "decisions":
         body = decisions(p);
         break;
+      case "deferred":body=deferredPage(p.id);break;
       case "architecture":
         body=window.experience.screen();break;
       case "files":
@@ -517,6 +521,7 @@ window.talk = (() => {
     path=location.hash;
     const saved=shelf.pages[path];
     if(changed&&saved) view.querySelectorAll("details").forEach((el,i)=>el.open=saved.open.includes(i));
+    if(jump?.activity&&jump.room===room&&$(".tc-activity"))$(".tc-activity").open=true;
     if(changed)window.scrollTo(0,saved?.y||0);
     if(initial&&saved?.review)window.leaderDesk?.resume(saved.review);
     persist();
@@ -525,7 +530,7 @@ window.talk = (() => {
     if(!loaded)return;
     const pos=positions.get(key());
     const rows=Array.from(log.querySelectorAll("[data-msg]"));
-    const target=jump?.room===room?jump:null;
+    const target=jump?.room===room&&!jump.activity?jump:null;
     const row=rows.find(x=>x.dataset.msg===(target?.id||pos?.id));
     const fresh=pos?.last&&pos.last!==rows.at(-1)?.dataset.msg;
     notify=!!(pos?.notify||fresh&&(paused||!pos?.bottom));
@@ -546,7 +551,7 @@ window.talk = (() => {
   function replyBar(){
     const bar=$("#tc-reply");
     if(!bar)return;
-    const ref=history.find(x=>x.id===reply)||(activityState.room===room&&activityState.rows.find(x=>x.id===reply));
+    const ref=findMessage(reply);
     bar.innerHTML=reply?action("cancelReply","↩ "+(ref?esc((ref.system?"Project update":agentName(ref.author))+" · "+ref.text.slice(0,45)):"Reply to message")+" ×"):"";
   }
   function suggest(area){
@@ -602,6 +607,107 @@ window.talk = (() => {
     :before?"before/"+before:"messages");
 
   let activityState={room:"",rows:[],more:false,top:0,sequence:0};
+  const later=()=>data().deferred||[];
+  const dueCount=()=>later().filter(x=>x.attention).length;
+  const laterName=x=>x.when==="sprint"?"Next sprint":x.when==="someday"?"Someday":new Date(x.due*1000).toLocaleString();
+  const moreActions=id=>'<button type="button" class="link tc-quick" aria-label="Message actions" aria-haspopup="dialog" data-talk="quick" data-value="'+esc(id)+'">•••</button>';
+  const findMessage=id=>history.find(x=>x.id===id)||(activityState.room===room&&activityState.rows.find(x=>x.id===id))||(threadSource?.room===room&&threadSource.message.id===id?threadSource.message:null);
+  let threadSource=null;
+  function quick(m){
+    if(!m)return;
+    const activity=activityState.room===room&&activityState.rows.some(x=>x.id===m.id)&&!thread;
+    const replies=history.some(x=>x.parent===m.id);
+    const active=vals(P).some(p=>p.status==="active");
+    const controls=($("#tc-form")?action(activity?"discuss":"reply","Reply",m.id,""):"")+
+      (!thread? action("thread",replies||m.parent?"Open thread":"Start thread",m.parent||m.id,""):"")+
+      (active?action("convert","Create assignment",m.id,"")+action("draft","Propose milestone",m.id,""):"")+
+      action("defer","Defer",m.id,"")+action("copyMessage","Copy text",m.id,"");
+    window.chatView.sheet("Message actions",controls);
+  }
+  function sprintNotice(project=""){
+    const n=later().filter(x=>!x.sent&&x.when==="sprint"&&(!project||x.project===project)).length;
+    return n?'<a class="line" href="#'+(project?esc(project)+'/':'')+'deferred"><b>Review for next sprint</b>'+count(n)+'</a>':"";
+  }
+  function deferredPage(project=""){
+    const rows=later().filter(x=>!project||x.project===project);
+    const groups=[["Needs attention",x=>x.attention],["With Leader",x=>!x.attention&&x.sent],
+       ["Scheduled",x=>!x.attention&&!x.sent&&x.due],["Next sprint",x=>!x.attention&&!x.sent&&x.when==="sprint"],
+       ["Someday",x=>!x.attention&&!x.sent&&x.when==="someday"]];
+    function card(x){
+      const [kind,,who]=x.room.split(".");
+      const where=[P[x.project]?.name,kind==="group"?data().groups[who]?.name:kind==="dm"?"Direct · "+agentName(who):"Project",x.parent?"Thread":""].filter(Boolean).join(" · ");
+      const owner=x.leader?agentName(x.leader):"Me";
+      return '<article class="df-card"><small>'+esc(where)+'</small><b>'+esc(owner+" · "+(x.status==="Saved"?laterName(x):x.status))+'</b>'+
+        '<p>'+esc((x.system?"Update":agentName(x.author))+" · "+x.preview)+'</p><small>'+esc(day(x.at)+" · "+stamp(x.at))+'</small>'+
+        '<div class="actions">'+action("dfOpen","Original",x.id)+
+        (x.sent?action("dfReply","Follow-up",x.id):action("dfEdit","Change",x.id)+
+         (!x.attention?action("dfNow",x.leader?"Ask now":"Bring forward",x.id):""))+
+        action("dfDone",x.sent?"Clear":"Done",x.id)+'</div></article>';
+    }
+    return (project?"":title("Deferred","Reminders and private Leader follow-ups."))+
+      (rows.length?groups.map(([label,test])=>{const items=rows.filter(test);
+        return items.length?panel(label+(label==="Next sprint"?" · Review at planning":""),items.map(card).join("")):"";}).join(""):empty("Nothing deferred here. Choose Defer from a message’s ••• menu."));
+  }
+  async function saveLater(d){
+    await request("POST","deferred",d);
+    modal.close();await refresh(true);
+    toast(d.action==="done"?"Cleared from Deferred.":"Saved in Deferred.");
+  }
+  function deferForm(r,m,old){
+    const pid=r.split(".")[1],p=P[pid];
+    const lead=p?.lead||state.leadership.primary;
+    const available=lead&&A[lead]?.enabled&&canChat(A[lead])&&(!p||p.status==="active");
+    const owners=[{id:"me",name:"Remind me"}];
+    if(available)owners.push({id:lead,name:"Ask "+agentName(lead)+" to follow up"});
+    const now=new Date();
+    const times=[["today","Later today"],["tomorrow","Tomorrow at 9 AM"],["week","Next Monday at 9 AM"],["sprint","Next sprint"],["someday","Someday"],["custom","Custom date and time"]].map(([id,name])=>({id,name}));
+    show("Defer",'<div class="df-preview">'+esc(m.text)+'</div>'+select("owner","For",owners,old?.leader||"me")+
+      select("when","When",times,old?.due?"custom":old?.when||"tomorrow")+
+      '<label id="df-date">Local date and time<input type="datetime-local" name="date"></label><small id="df-time"></small>'+
+      '<div id="df-share">'+check("share","Share this message with "+agentName(lead)+" in private chat for a reply. No assignment will start.","yes",false)+'</div>',
+      "Save",async d=>{
+        const leader=d.owner==="me"?"":d.owner;
+        await saveLater({action:"save",id:old?.id||"",version:old?.version||0,room:r,message:m.id,leader,share:!!leader&&d.share==="yes",when:d.when,due:due()});
+      });
+    const f=modal.querySelector("form").elements;
+    if(old?.due){
+      const t=new Date(old.due*1000);
+      f.date.value=new Date(t.getTime()-t.getTimezoneOffset()*60000).toISOString().slice(0,16);
+    }
+    function due(){
+      const t=new Date(now);
+      switch(f.when.value){
+        case "custom":return Date.parse(f.date.value)/1000||0;
+        case "today":return Math.floor(Math.min(t.getTime()+7200000,t.setHours(23,59,59,0))/1000);
+        case "tomorrow":t.setDate(t.getDate()+1);break;
+        case "week":t.setDate(t.getDate()+((8-t.getDay())%7||7));break;
+        default:return 0;
+      }
+      return t.setHours(9,0,0,0)/1000;
+    }
+    function update(){
+      const share=f.owner.value!=="me",custom=f.when.value==="custom";
+      $("#df-date").hidden=!custom;f.date.required=custom;
+      $("#df-share").hidden=!share;f.share.required=share;
+      const at=due();
+      $("#df-time").textContent=at?new Date(at*1000).toLocaleString():custom?"Uses this device’s local time.":f.when.value==="sprint"?"Review in Deferred at sprint planning.":"Keep for later until you bring it forward.";
+    }
+    f.when.onchange=f.owner.onchange=f.date.oninput=update;update();
+  }
+  async function deferredAction(op,id){
+    const x=later().find(x=>x.id===id);
+    if(!x)throw Error("Reminder changed. Reopen Deferred.");
+    if(op==="dfDone"||op==="dfNow"){
+      const done=op==="dfDone";
+      return show(done?"Clear reminder":"Bring forward",'<p>'+esc(done?(x.sent?"Clear this reminder? A follow-up already sent stays in chat.":"Remove this reminder and cancel any scheduled follow-up?"):x.leader?"Send the selected message to "+agentName(x.leader)+" now?":"Mark this reminder due now?")+'</p>',done?"Clear":"Continue",()=>saveLater({id,version:x.version,action:done?"done":"now"}));
+    }
+    const r=op==="dfReply"?x.dest:x.room;
+    const entry=await request("GET",apiPath(r,"entry/"+(op==="dfReply"?(x.response||x.sent):x.message)));
+    if(op==="dfEdit")return deferForm(r,entry,x);
+    jump={room:r,id:entry.id,parent:entry.parent,activity:entry.activity};
+    const [kind,pid,who]=r.split(".");
+    location.hash=kind==="channel"?pid:kind==="group"?"messages/group/"+who:"messages/"+who+"/"+pid;
+  }
   function activityPanel(r){
     if(!r.startsWith("channel.")||thread)return "";
     const n=info(r).activity||0;
@@ -616,11 +722,18 @@ window.talk = (() => {
     if(!list||activityState.room!==room)return;
     const rows=activityState.rows.filter(x=>!members().length||members().includes(x.author));
     list.innerHTML=(rows.map(x=>
-      '<div class="tc-event"><div class="grow"><small>'+esc(day(x.at)+" · "+stamp(x.at))+'</small><div>'+
-      mark(x.text)+'</div></div>'+($("#tc-form")?action("discuss","Reply",x.id):"")+'</div>'
+      '<div class="tc-event" data-activity="'+esc(x.id)+'"><div class="grow"><small>'+esc(day(x.at)+" · "+stamp(x.at))+'</small><div>'+
+      mark(x.text)+'</div></div>'+(moreActions(x.id))+'</div>'
     ).join("")||empty("No activity matches the current filter."))+
       (activityState.more?action("olderActivity","Earlier activity"):"");
     list.scrollTop=activityState.top;
+    if(activityState.mark)list.querySelector('[data-activity="'+CSS.escape(activityState.mark)+'"]')?.classList.add("tc-highlight");
+    if(jump?.activity&&jump.room===room){
+      const node=list.querySelector('[data-activity="'+CSS.escape(jump.id)+'"]');
+      if(node){activityState.mark=jump.id;node.classList.add("tc-highlight");list.scrollTop+=node.getBoundingClientRect().top-list.getBoundingClientRect().top;jump=null;}
+      else if(activityState.more)loadActivity(true);
+      else jump=null;
+    }
     list.onscroll=()=>{if(list.isConnected)activityState.top=list.scrollTop;};
   }
   async function loadActivity(older=false){
@@ -651,10 +764,11 @@ window.talk = (() => {
   function bindActivity(){
     const box=$(".tc-activity");
     if(!box)return;
+    if(jump?.room===room&&jump.activity)box.open=true;
     box.ontoggle=()=>{
       if(!box.isConnected)return;
       if(box.open){
-        if(activityState.rows.length)drawActivity();
+        if(activityState.rows.length&&!jump?.activity)drawActivity();
         loadActivity();
       }
       snapshot();
@@ -702,7 +816,7 @@ window.talk = (() => {
   function drawLog() {
     const log = $("#tc-log");
     if (!log) return;
-    const root = history.find((x) => x.id === thread);
+    const root = thread&&findMessage(thread);
     $("#tc-thread").innerHTML = thread ? action("back", "← All messages") : "";
     const selected=members();
     const inside=history.filter(x=>{
@@ -710,6 +824,7 @@ window.talk = (() => {
       if(selected.length)return selected.includes(x.author);
       return !x.parent||!history.some(y=>y.id===x.parent);
     });
+    if(root&&!inside.some(x=>x.id===root.id))inside.unshift(root);
     let prev;
     log.innerHTML =
       (more ? action("older", "Load earlier messages") : "") +
@@ -742,24 +857,10 @@ window.talk = (() => {
               "</span>"
             : avatar(A[m.author]);
           const ref=m.reply_to&&history.find(x=>x.id===m.reply_to);
-          const controls = ($("#tc-form")?action("reply","Reply",m.id):"")+
-            (thread
-              ? ""
-              : action(
-                  "thread",
-                  replies.length
-                    ? replies.length +
-                        " " +
-                        (replies.length === 1 ? "reply" : "replies") +
-                        count(replies.filter((x) => !x.seen).length)
-                    : "Start thread",
-                  m.parent || m.id,
-                )) +
-            (vals(P).some(p=>p.status==="active") ? action("convert","Create assignment",m.id) : "") +
-            (projectId && !room.startsWith("group.") ? action("draft", "Propose", m.id) : "");
+          const controls=(!thread&&replies.length?action("thread",replies.length+(replies.length===1?" reply":" replies")+count(replies.filter(x=>!x.seen).length),m.id):"")+moreActions(m.id);
           return (
             head +
-            `<article class="tc-msg ${m.system?"tc-update":""} ${captain ? "from-owner" : "from-agent"} ${grouped ? "grouped" : ""}" data-msg="${m.id}">${grouped ? "<time>" + stamp(m.at) + "</time>" : who}<div class="grow">${m.system ? '<div class="tc-author"><b>Project update</b><time>'+stamp(m.at)+'</time></div>' : grouped ? "" : '<div class="tc-author"><b>' + esc(agentName(m.author)) + "</b><small>" + esc(captain ? "Captain" : A[m.author].role) + "</small><time>" + stamp(m.at) + "</time>" + (m.intent === "Suggest" ? pill("Suggestion") : "") + "</div>"}${m.activity_quote?'<div class="tc-quote">↩ Project update · '+esc(m.activity_quote)+"</div>":ref&&(captain||!adjacent)?'<div class="tc-quote">↩ '+esc(agentName(ref.author)+" · "+ref.text.slice(0,65))+"</div>":""}<p>${mark(m.text)}</p>${window.leaderDesk?.inline(m.review) || ""}${status ? '<div class="tc-status">' + esc(status) + (m.status === "failed" ? action("retry", "Retry", m.id) + action("cancel", "Dismiss", m.id) : m.status === "cancelled" ? "" : action("cancel", "Cancel reply", m.id)) + "</div>" : ""}<div class="tc-tools ${replies.length ? "shown" : ""}">${controls}</div></div></article>`
+            `<article class="tc-msg ${m.system?"tc-update":""} ${captain ? "from-owner" : "from-agent"} ${grouped ? "grouped" : ""}" data-msg="${m.id}">${grouped ? "<time>" + stamp(m.at) + "</time>" : who}<div class="grow">${m.system ? '<div class="tc-author"><b>'+(m.followup?"Deferred follow-up":"Project update")+'</b><time>'+stamp(m.at)+'</time></div>' : grouped ? "" : '<div class="tc-author"><b>' + esc(agentName(m.author)) + "</b><small>" + esc(captain ? "Captain" : A[m.author].role) + "</small><time>" + stamp(m.at) + "</time>" + (m.intent === "Suggest" ? pill("Suggestion") : "") + "</div>"}${m.activity_quote?'<div class="tc-quote">↩ Project update · '+esc(m.activity_quote)+"</div>":ref&&(captain||!adjacent)?'<div class="tc-quote">↩ '+esc(agentName(ref.author)+" · "+ref.text.slice(0,65))+"</div>":""}<p>${mark(m.text)}</p>${window.leaderDesk?.inline(m.review) || ""}${status ? '<div class="tc-status">' + esc(status) + (m.status === "failed" ? action("retry", "Retry", m.id) + action("cancel", "Dismiss", m.id) : m.status === "cancelled" ? "" : action("cancel", "Cancel reply", m.id)) + "</div>" : ""}<div class="tc-tools ${replies.length ? "shown" : ""}">${controls}</div></div></article>`
           );
         })
         .join("") || empty(loaded ? (selected.length?"No matching messages in this view.":"No messages yet.") : "Loading messages…"));
@@ -864,7 +965,12 @@ window.talk = (() => {
       history = page.messages;
       more = page.more;
     }
-    const wanted=[jump?.room===room?jump.id:positions.get(key())?.id,thread,activityState.room===room&&activityState.rows.some(x=>x.id===reply)?"":reply].filter(Boolean);
+    if(thread&&!history.some(x=>x.id===thread)){
+      const entry=await request("GET",apiPath(room,"entry/"+thread));
+      if(token!==generation)return;
+      if(entry.activity)threadSource={room,message:entry};
+    }
+    const wanted=[jump?.room===room&&!jump.activity?jump.id:positions.get(key())?.id,threadSource?.room===room&&threadSource.message.id===thread?"":thread,activityState.room===room&&activityState.rows.some(x=>x.id===reply)?"":reply].filter(Boolean);
     while(more&&history.length&&wanted.some(id=>!history.some(m=>m.id===id))){
       const older=await request("GET",timeline(room,history[0].id));
       if(token!==generation)return;
@@ -895,6 +1001,7 @@ window.talk = (() => {
     projectId = Object.hasOwn(P, route) ? route : "";
     if (route === "messages" && room && P[room.split(".")[1]])
       projectId = room.split(".")[1];
+    $('nav a[href="#deferred"]')?.insertAdjacentHTML("beforeend",count(dueCount()));
     const nav = $('nav a[href="#messages"]');
     if(data().alerts?.length)nav?.insertAdjacentHTML("afterend",action("alerts","Replies · "+data().alerts.length));
     if (nav) nav.insertAdjacentHTML("beforeend", count(total("dm.")+total("group.")));
@@ -953,9 +1060,17 @@ window.talk = (() => {
   }
   async function click(op, id) {
     const p = P[projectId],
-      m = history.find((x) => x.id === id),
+      m = findMessage(id),
       item = p && currentPlan(p).find((x) => x.id === id);
     const path = (s) => docPath(projectId, s);
+    if(op.startsWith("df"))return deferredAction(op,id);
+    if(op==="quick")return quick(m);
+    if(op==="defer")return deferForm(room,m);
+    if(op==="copyMessage"){
+      try{await navigator.clipboard.writeText(m.text);toast("Copied.");}
+      catch{show("Copy text",'<textarea readonly>'+esc(m.text)+'</textarea>',"");modal.querySelector("textarea").select();}
+      return;
+    }
     if(op==="olderActivity"||op==="refreshActivity")return loadActivity(op==="olderActivity");
     if(op==="discuss"){
       const panel=$(".tc-activity");
@@ -1054,7 +1169,16 @@ window.talk = (() => {
       revision = "";
       return refresh(true);
     }
-    if (op === "propose" || op === "draft")
+    if(op==="draft"){
+      const choices=vals(P).filter(x=>x.status==="active");
+      return show("Propose milestone",select("project","Project",choices,p?.status==="active"?p.id:choices[0].id)+
+        field("text","What should be true when this is complete?",m.text,true)+
+        "<small>Only this text will be shared with the selected project for roadmap review.</small>","Save proposal",async d=>{
+          await request("POST",docPath(d.project,"milestones"),{text:d.text});
+          modal.close();await refresh(true);toast("Milestone proposed.");
+        });
+    }
+    if (op === "propose")
       return show(
         "Propose milestone",
         field(
@@ -1142,12 +1266,13 @@ window.talk = (() => {
   }
   document.addEventListener("click", (e) => {
     const b = e.target.closest("[data-talk]");
+    if(b?.closest("#mc-panel"))$("#mc-panel").close();
     if (b)
       click(b.dataset.talk, b.dataset.value).catch((err) => toast(err.message));
   });
   return { boot, restore, alerts, snapshot,clear(){try{localStorage.removeItem(cache)}catch{}cache=null;},
     savedFilter:()=>shelf.pages[location.hash]?.filter||"all",
-    projectPage, activity, messages, feed, inbox, remember, after, refreshFocused };
+    projectPage, activity, messages, feed, inbox, remember, after, refreshFocused, sprintNotice, deferredPage,dueCount };
 })();
 
 // Direct messages on small screens use the same conversation, draft and send logic.
@@ -1190,16 +1315,17 @@ window.chatView = (() => {
     const n=(window.leaderDesk?.pending()||0)+plans;
     const item=(key,name,symbol,badge="")=>'<a href="#'+key+'"'+(active===key?' aria-current="page"':'')+'>'+ico(symbol)+name+badge+'</a>';
     const unread=find('#nav a[href="#messages"] .tc-count')?.outerHTML||"";
+    const notices=(state.talk.alerts?.length||0)+window.talk.dueCount();
     const html=item("messages","Chat","message-square",unread)+item("projects","Projects","folder-kanban")+
-      item("approvals","Approvals","list-checks",n?'<span class="tc-count">'+n+'</span>':"")+
-      '<button type="button" data-mc="menu" aria-haspopup="dialog"'+(!["messages","projects","approvals"].includes(active)?' aria-current="page"':'')+'>'+icon("more")+'More'+(state.talk.alerts?.length?'<span class="tc-count">'+state.talk.alerts.length+'</span>':"")+'</button>';
+      item("issues","Issues","circle-alert")+item("approvals","Approvals","list-checks",n?'<span class="tc-count">'+n+'</span>':"")+
+      '<button type="button" data-mc="menu" aria-haspopup="dialog"'+(!["messages","projects","issues","approvals"].includes(active)?' aria-current="page"':'')+'>'+icon("more")+'More'+(notices?'<span class="tc-count">'+notices+'</span>':"")+'</button>';
     if(bar.innerHTML!==html)bar.innerHTML=html;
   }
   function primaryButton(){
     return workspaceLeaders().length>1?'<button data-mc="leaders">Primary Leader · '+esc(A[state.leadership.primary]?.name)+'</button>':"";
   }
   function more(){
-    const links=["library","github","work","team","activity","memory","machines","home"].map(key=>find('#nav a[href="#'+key+'"]')?.outerHTML||"").join("");
+    const links=["deferred","library","github","work","team","activity","memory","machines","home"].map(key=>find('#nav a[href="#'+key+'"]')?.outerHTML||"").join("");
     sheet("More",(state.talk.alerts?.length?'<button data-talk="alerts">Replies and mentions · '+state.talk.alerts.length+'</button>':"")+'<div class="mc-links">'+links+'</div>'+primaryButton()+
       '<button data-mc="theme-mode">'+(doc.dataset.theme==="dark"?"Use light mode":"Use dark mode")+'</button><button data-mc="logout">Sign out</button>');
   }
@@ -1296,9 +1422,7 @@ window.chatView = (() => {
       text.setAttribute("aria-description","Open message actions");
       const open=()=>{
         if(window.getSelection()?.toString())return;
-        actionMessage=row.dataset.msg;
-        const actions=Array.from(tools.querySelectorAll("[data-talk]"));
-        sheet("Message actions",actions.map((a,i)=>'<button data-mc="choose" data-index="'+i+'">'+esc(a.textContent)+'</button>').join(""));
+        tools.querySelector(".tc-quick")?.click();
       };
       text.onclick=open;
       text.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();open();}};
@@ -1315,7 +1439,7 @@ window.chatView = (() => {
     find("#mc-project").value=scope.value;
     find("#mc-intent").value=intent.value;
   }
-  let actionMessage;
+
   document.addEventListener("click",e => {
     if (e.target===panel) {
       const r=panel.getBoundingClientRect();
@@ -1334,10 +1458,7 @@ window.chatView = (() => {
         break;
       case "menu": more();break;
       case "sections":{
-        const repo=(P[route]?.repo||"").trim().replace(/\/$/,"").replace(/\.git$/i,"");
-        const match=repo.match(/^(?:https:\/\/github\.com\/)?jmiedreich-ux\/([a-z0-9_.-]+)$/i);
-        const github=match?'<a href="#github/'+esc(match[1])+'">GitHub issues</a>':"";
-        sheet("Project",'<div class="mc-links">'+find(".mc-project-tabs").innerHTML+github+
+        sheet("Project",'<div class="mc-links">'+find(".mc-project-tabs").innerHTML+
           '</div><div class="mc-manage">'+find("#view > .heading .actions").innerHTML+'</div>');
         break;
       }
@@ -1403,17 +1524,11 @@ window.chatView = (() => {
         break;
       }
 
-      case "choose": {
-        panel.close();
-        const row=find('[data-msg="'+CSS.escape(actionMessage)+'"]');
-        row?.querySelectorAll(".tc-tools [data-talk]")[Number(b.dataset.index)]?.click();
-        break;
-      }
     }
   });
   window.addEventListener("hashchange",()=>{
     panel.close();
     if(narrow.matches&&!location.hash){history.replaceState(null,"","#messages");if(state)paint();}
   });
-  return {setup, decorate, dock, isChat:()=>doc.classList.contains("mc-active")};
+  return {setup, decorate, dock, sheet, isChat:()=>doc.classList.contains("mc-active")};
 })();
