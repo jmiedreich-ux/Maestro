@@ -453,7 +453,8 @@ def run(s, lib, op, d):
         book = s.get("_specialists", {})
         info = d["catalog"]
         allowed = book.get("allowed", info["local"])
-        info["enabled"] = [m for m in info["models"] if m in allowed]
+        resolved = {info.get("aliases", {}).get(m, m) for m in allowed}
+        info["enabled"] = [m for m in info["models"] if m in resolved]
         info["usage"] = book.get("usage", {})
         info["version"] = book.get("version", 0)
         return info

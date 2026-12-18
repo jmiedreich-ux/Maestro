@@ -100,12 +100,83 @@ def codex_meta(path, cwd):
             proc.wait()
 
 
+def claude_meta(path, cwd):
+    """Ask the installed CLI for its picker. No user turn is sent."""
+    request = dict(
+        type="control_request", request_id="catalog", request=dict(subtype="initialize")
+    )
+    result = subprocess.run(
+        [
+            path,
+            "-p",
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--tools",
+            "",
+            "--no-session-persistence",
+            "--strict-mcp-config",
+            "--mcp-config",
+            '{"mcpServers":{}}',
+            "--setting-sources",
+            "",
+            "--disable-slash-commands",
+        ],
+        input=(json.dumps(request) + "\n").encode(),
+        capture_output=True,
+        cwd=cwd,
+        timeout=12,
+    )
+    levels, ids, aliases = {}, {}, {}
+    for line in result.stdout.splitlines():
+        msg = json.loads(line)
+        if msg.get("type") != "control_response":
+            continue
+        data = msg.get("response", {}).get("response", {})
+        for item in data.get("models", []):
+            value = item.get("value", "")
+            label = item.get("displayName", "")
+            match = re.fullmatch(
+                r"(Opus|Sonnet|Haiku|Fable) (\d+(?:\.\d+){0,2})", label
+            )
+            if not match:
+                continue
+            family = match[1].lower()
+            model_id = "claude-" + family + "-" + match[2].replace(".", "-")
+            name = "Claude / " + label
+            if value == family:
+                aliases["Claude / " + family] = name
+            elif value == model_id or re.fullmatch(
+                re.escape(model_id) + r"-\d{8}", value
+            ):
+                model_id = value
+            else:
+                continue
+            ids[name] = model_id
+            levels[name] = [
+                v
+                for v in (item.get("supportedEffortLevels") or [])
+                if v in ("low", "medium", "high", "xhigh", "max")
+            ]
+    ordered = {}
+    for family in ("Fable", "Opus", "Sonnet", "Haiku"):
+        names = [k for k in levels if k.startswith("Claude / " + family + " ")]
+        for name in sorted(
+            names, key=lambda k: tuple(map(int, k.split()[-1].split("."))), reverse=True
+        ):
+            ordered[name] = levels[name]
+    return ordered, ids, aliases
+
+
 def metadata(refresh=False):
     with LOCK:
         if not refresh and CACHE.get("at", 0) > time.time() - 300:
             return CACHE.copy()
         tools = engines.discover()
         levels = {}
+        ids, aliases = {}, {}
         windows = []
         status = {"Claude": "CLI not installed", "Codex": "CLI not installed"}
         with tempfile.TemporaryDirectory() as cwd:
@@ -126,14 +197,29 @@ def metadata(refresh=False):
                         timeout=5,
                     )
                     if res.returncode == 0 and json.loads(res.stdout).get("loggedIn"):
-                        status["Claude"] = "Signed in · model aliases"
-                        for alias in ("opus", "sonnet", "haiku"):
-                            levels["Claude / " + alias] = (
-                                ["low", "medium", "high"] if alias != "haiku" else []
+                        status["Claude"] = "Signed in · catalog unavailable"
+                        rows, ids, aliases = claude_meta(tools["Claude Code CLI"], cwd)
+                        if rows:
+                            levels.update(rows)
+                            status["Claude"] = (
+                                "Signed in · " + str(len(rows)) + " versions"
                             )
-                except (OSError, ValueError, subprocess.SubprocessError):
+                except (
+                    OSError,
+                    ValueError,
+                    subprocess.SubprocessError,
+                    AttributeError,
+                    TypeError,
+                ):
                     pass
-        CACHE.update(at=time.time(), status=status, levels=levels, windows=windows)
+        CACHE.update(
+            ids=ids,
+            aliases=aliases,
+            at=time.time(),
+            status=status,
+            levels=levels,
+            windows=windows,
+        )
         return CACHE.copy()
 
 
@@ -161,7 +247,12 @@ def validate(policy, models, efforts, consent):
 
 def invoke(name, effort, prompt, source):
     provider, model = name.split(" / ", 1)
-    levels = metadata()["levels"]
+    info = metadata()
+    name = info["aliases"].get(name, name)
+    levels = info["levels"]
+    if provider == "Claude":
+        model = info["ids"].get(name)
+        check(model, "Claude model unavailable.")
     check(
         name in levels and (not effort or effort in levels[name]), "Model unavailable."
     )

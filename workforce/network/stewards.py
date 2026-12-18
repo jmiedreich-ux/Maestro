@@ -143,6 +143,10 @@ class Team:
                 if enabled is not None:
                     self.models = [m for m in self.models if m in enabled]
                     if any(providers.cloud(m) for m in enabled):
+                        aliases = providers.metadata().get("aliases", {})
+                        enabled = enabled + [
+                            aliases[m] for m in enabled if m in aliases
+                        ]
                         self.models.extend(
                             m for m in providers.metadata()["levels"] if m in enabled
                         )
@@ -224,6 +228,11 @@ class Team:
                                 )
                     allowed = store.run("special_policy", {}) if store else None
                     selected = cfg.get("model", MODEL)
+                    if allowed and selected.startswith("Claude / "):
+                        aliases = providers.metadata().get("aliases", {})
+                        allowed = allowed + [
+                            aliases[m] for m in allowed if m in aliases
+                        ]
                     if (
                         allowed is not None
                         and selected not in allowed

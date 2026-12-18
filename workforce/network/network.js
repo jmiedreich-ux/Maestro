@@ -16,7 +16,7 @@ window.maestroNetwork = (() => {
     const d=providerInfo;
     const groups=["llama.cpp","Ollama","Codex","Claude"].map(name=>{
       const choices=d.models.map((m,i)=>provider(m)===name?check("allowed",m.split(" / ").pop(),String(i),chosenModels.has(m)):"").join("");
-      return '<fieldset class="wf-models"><legend>'+esc(name)+'</legend><small>'+esc(d.status[name]||"Local")+'</small>'+choices+'</fieldset>';
+      return '<fieldset class="wf-models"><legend>'+esc(name)+'</legend><small>'+esc(d.status[name]||"Local")+(name==="Claude"&&choices?" · Fable may use paid usage credits.":"")+'</small>'+choices+'</fieldset>';
     }).join("");
     const quota=d.windows.map(w=>{
       const mins=Number(w.windowDurationMins),pct=Number(w.usedPercent);
