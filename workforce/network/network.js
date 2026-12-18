@@ -56,7 +56,7 @@ window.maestroNetwork = (() => {
     }catch(err){toast(err.message);}finally{b.disabled=false;}
   });
   const levels=(info,m,value="")=>'<option value="">Provider default</option>'+(info.levels[m]||[]).map(x=>'<option '+(x===value?"selected":"")+' value="'+esc(x)+'">'+esc(x)+'</option>').join("");
-  const consent=(ongoing=false)=>'<div id="cloud-ok" hidden>'+check("consent",ongoing?"Allow future reviews and consultations for this specialist to send evidence, code and guidance to the selected cloud providers. Usage may be billed.":"Send this test input, including any code and guidance, to the selected cloud providers. Usage may be billed.","yes",false)+'</div>';
+  const consent=(ongoing=false)=>'<div id="cloud-ok" hidden>'+check("consent",ongoing?"Allow this specialist to send evidence, code, guidance and linked review screenshots to selected cloud providers for automatic reviews and consultations. Usage may be billed.":"Send this test input, including any code and guidance, to the selected cloud providers. Usage may be billed.","yes",false)+'</div>';
   function requireConsent(show){
     const box=modal.querySelector("#cloud-ok"),input=box.querySelector("input");
     box.hidden=!show;input.checked=false;input.required=show;
@@ -244,7 +244,7 @@ window.maestroNetwork = (() => {
     let body="";
     switch(tab){
       case "Overview":{
-        const duties=({dee:"Monitors engineering quality across projects, reviews sprints and identifies opportunities to reuse components.",librarian:"Catalogs shared knowledge, checks sources and flags conflicting guidance.",reviewer:"Checks implementation evidence against requirements and reports code and design gaps."})[a.id]||a.skills||"No responsibilities recorded.";
+        const duties=({dee:"Checks engineering standards and MCL reuse as projects change. Combines independent reviews into a sprint report in project chat.",librarian:"Reviews shared text revisions and completed work, checks assigned skills weekly and identifies knowledge gaps before sprint reviews.",reviewer:"Reviews completed development work and each sprint against requirements, code and linked screenshots. Reports fidelity gaps independently."})[a.id]||a.skills||"No responsibilities recorded.";
         body=box("Responsibilities",text(duties)+(primary?"<p>Primary Leader</p>":"")+
           (a.id==="dee"?"<p>Advisory only.</p>"+actions(special(a,"sprint","Sprint review")+replay+compare):a.id==="reviewer"?actions(special(a,"sprint","Review code")):""));
         if(local)body+=box("Recent activity",history(a,a.history.slice(0,2)));
@@ -306,13 +306,15 @@ window.maestroNetwork = (() => {
     try{
       if(op==="settings")return await modelForm(x,send);
       const projects=vals(P).filter(p=>p.status==="active"),sprint=op==="sprint",target=(sprint&&x.sprint_model)||x.model;
+      const participants=sprint&&x.id==="dee"?[target,...state.specialists.filter(a=>["reviewer","librarian"].includes(a.id)).map(a=>a.model)]:[target];
+      const cloud=[...new Set(participants.filter(isCloud))];
       if(!projects.length)return toast("Open an active project first.");
       show(sprint?(x.id==="dee"?"Sprint review":"Review code"):"Consult "+esc(x.name),select("project","Project",projects,projects[0].id)+
         field("text",sprint?"Sprint scope or evidence (optional)":"Question and evidence","",true,sprint)+
-        (sprint?'<details><summary>Commit range (optional)</summary>'+field("base","Base commit SHA","",false,true)+field("head","Head commit SHA","",false,true)+'</details><small>Defaults to the latest project commit and its parent. The selected agent receives scoped code excerpts and posts findings in the project.</small>':"<small>Private advice in Workforce. No assignment is created.</small>")+
-        (isCloud(target)?"<b>"+esc(target)+"</b>"+consent().replace("test input","review input"):""),
+        (sprint?'<details><summary>Commit range (optional)</summary>'+field("base","Base commit SHA","",false,true)+field("head","Head commit SHA","",false,true)+'</details><small>Defaults to the latest commit and its parent. For visual checks, name a published project file such as review-login.png. Claude can receive up to two linked screenshots. Sprint Review includes the Librarian and Reviewer.</small>':"<small>Private advice in Workforce. No assignment is created.</small>")+
+        (cloud.length?"<b>"+esc(cloud.join(" · "))+"</b>"+consent().replace("test input","review input"):""),
         sprint?"Run review":"Ask",d=>send("ask",{...d,sprint,consent:d.consent==="yes",expected:target}));
-      if(isCloud(target))requireConsent(true);
+      if(cloud.length)requireConsent(true);
     }catch(err){toast(err.message);}
   });
   async function request(method, path, data) {

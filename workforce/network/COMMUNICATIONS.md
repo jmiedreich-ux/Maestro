@@ -56,3 +56,5 @@ Desktop message actions open next to the selected message. Use the arrow keys to
 ### Project report feedback
 
 Close the menu without changing anything, or choose **No action needed** to acknowledge a linked specialist report. Find it in Project activity unless it has an active discussion. **Undo dismissal** restores its previous attention state. **Correct record** adds a project-visible Captain correction. Edit or clear it later. Original evidence and earlier corrections are retained. Future project context uses the correction and omits dismissed findings. Neither action approves work, creates an assignment or changes a GitHub issue.
+
+Sprint reviews always appear in main project chat with a summary and **View report**. Expand the Librarian and Code & Fidelity Reviewer sections for independent evidence. Routine background checks stay in Project activity. Choosing **No action needed** can move a sprint report there too.

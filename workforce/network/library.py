@@ -35,6 +35,10 @@ class Library:
             CREATE TABLE IF NOT EXISTS ownership(project TEXT,component TEXT,agent TEXT,paths TEXT,PRIMARY KEY(project,component));
             CREATE INDEX IF NOT EXISTS names ON items(scope,name,version);
             """)
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS stewardship(id INTEGER PRIMARY KEY,started REAL)"
+            )
+            db.execute("INSERT OR IGNORE INTO stewardship VALUES(1,?)", (time.time(),))
             db.execute("UPDATE reviews SET status='Queued' WHERE status='Running'")
             db.executescript(enrichment.SCHEMA)
             db.executescript(components.SCHEMA)
@@ -270,6 +274,20 @@ class Library:
             (text, time.time(), x["id"]),
         )
         self.event(db, x["creator"], "Verified", x["id"])
+        if (
+            text.strip()
+            and (x["scope"] == "workspace" or x["scope"].startswith("project/"))
+            and not db.execute(
+                "SELECT 1 FROM reviews WHERE item=? AND role=?",
+                (x["id"], stewards.LIBRARIAN),
+            ).fetchone()
+        ):
+            db.execute(
+                "INSERT INTO reviews VALUES(?,?,?,?,?,?)",
+                (uid(), x["id"], stewards.LIBRARIAN, "Queued", "", time.time()),
+            )
+            if self.team:
+                self.team.wake.set()
         return dict(id=x["id"], status="Pending")
 
     def call(self, s, a, op, d):
@@ -535,6 +553,39 @@ class Library:
             self.event(db, a, status, item)
             return dict(status=status)
 
+    def screenshots(self, pid, reference):
+        """Only explicit links to approved project review evidence, never arbitrary paths."""
+        result = []
+        names = re.findall(
+            r"(?<![\w./-])review-[A-Za-z0-9_-]{1,90}\.(?:png|jpg|jpeg)\b", reference
+        )
+        with self.tx() as db:
+            for name in list(dict.fromkeys(names))[:2]:
+                row = db.execute(
+                    """SELECT id,sha,bytes FROM items WHERE scope=? AND name=? AND status='Published' AND kind='File' AND bytes<=2000000 ORDER BY version DESC LIMIT 1""",
+                    ("project/" + pid, name),
+                ).fetchone()
+                if not row:
+                    continue
+                raw = b"".join(
+                    r[0]
+                    for r in db.execute(
+                        "SELECT body FROM chunks WHERE item=? ORDER BY idx",
+                        (row["id"],),
+                    )
+                )
+                mime = "image/png" if name.endswith(".png") else "image/jpeg"
+                if (
+                    len(raw) != row["bytes"]
+                    or digest(raw) != row["sha"]
+                    or not raw.startswith(
+                        b"\x89PNG\r\n\x1a\n" if mime == "image/png" else b"\xff\xd8\xff"
+                    )
+                ):
+                    continue
+                result.append((name, mime, base64.b64encode(raw).decode("ascii")))
+        return result
+
     def claim(self):
         with self.tx(True) as db:
             self.expire(db)
@@ -559,7 +610,7 @@ class Library:
                 "UPDATE reviews SET status='Cancelled' WHERE status='Queued' AND item IN (SELECT id FROM items WHERE status='Archived')"
             )
             row = db.execute(
-                "SELECT r.id,r.role,i.extract,i.name FROM reviews r JOIN items i ON i.id=r.item WHERE r.status='Queued' AND i.status IN ('Pending','Published') ORDER BY r.at LIMIT 1"
+                "SELECT r.id,r.item,r.role,i.extract,i.name FROM reviews r JOIN items i ON i.id=r.item WHERE r.status='Queued' AND i.status IN ('Pending','Published') ORDER BY r.at LIMIT 1"
             ).fetchone()
             if row:
                 db.execute(
@@ -573,6 +624,16 @@ class Library:
                     if criteria and criteria[0]
                     else ""
                 )
+                if row["role"] == stewards.LIBRARIAN:
+                    related = db.execute(
+                        """SELECT name,version,substr(extract,1,210) FROM items WHERE status='Published' AND id!=? AND scope IN ('workspace', (SELECT scope FROM items WHERE id=?)) ORDER BY (name=?) DESC, updated DESC LIMIT 4""",
+                        (row["item"], row["item"], row["name"]),
+                    ).fetchall()
+                    goal += (
+                        "Compare with these published excerpts for conflicts, duplicates or obsolete instructions: "
+                        + json.dumps([tuple(r) for r in related])[:1050]
+                        + "\n"
+                    )
                 if row["role"] in (
                     stewards.DIRECTOR,
                     stewards.REVIEWER,

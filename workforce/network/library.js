@@ -29,8 +29,8 @@ window.libraryDesk=(()=>{
     return '<a class="link" href="#library">‹ Library</a>'+title(x.name,summary(x))+
       '<section class="panel pad"><b>'+esc(x.status+" · "+bytes(x.bytes))+'</b><p>'+esc(x.source||"No source note")+'</p><small>Submitted by '+esc(x.creator?A[x.creator]?.name:"Captain")+'</small><div class="actions">'+controls+'</div></section>'+
       window.agentSkills.detail(x)+
-      (x.extract?panel("Local reviews",x.reviews.map(role).join("")+
-      (valid?'<div class="lib-note"><small>Only the first 6,500 characters go to the local model. Check suggestions against the source.</small><div class="actions">'+button("curate","Ask Librarian",x.id)+button("evaluate","Ask Director",x.id)+button("fidelity","Code & fidelity",x.id)+'</div></div>':""),button("refresh","Refresh")):"")+
+      (x.extract?panel("Specialist reviews",x.reviews.map(role).join("")+
+      (valid?'<div class="lib-note"><small>New shared text revisions go to the Librarian. Reviews use excerpts and may use cloud models. Verify findings against the source.</small><div class="actions">'+button("curate","Ask Librarian",x.id)+button("evaluate","Ask Director",x.id)+button("fidelity","Code & fidelity",x.id)+'</div></div>':""),button("refresh","Refresh")):"")+
       (x.extract?'<details class="panel pad"><summary>Source preview</summary><pre class="gh-patch">'+esc(x.extract)+'</pre></details>':"")+
       '<details class="panel pad"><summary>Version and activity</summary><p>SHA-256 · '+esc(x.sha)+'</p>'+x.events.map(e=>'<small>'+esc(when(e.at)+" · "+e.action+" · "+(e.actor?A[e.actor]?.name:"Captain"))+'</small>').join("")+'</details>';
   }
@@ -261,7 +261,7 @@ window.experience=(()=>{
     if(op==="check")return show("Code & fidelity review",
       select("item","Project artifact",[{id:"none",name:"Use pasted evidence"},...current.files.map(x=>({id:x.id,name:x.name+" v"+x.version}))],"none")+
       field("source","Relevant code, diff or design criteria","",true,true)+
-      body("Local "+current.model+" compares assignment and result excerpts with up to 3,600 characters of evidence. Omit secrets. Text only."),"Review",d=>save("checkwork",{...ref,...d,item:d.item==="none"?"":d.item}));
+      body(current.model+" compares assignment and result excerpts with up to 3,600 characters of evidence. Omit secrets. Text only."),"Review",d=>save("checkwork",{...ref,...d,item:d.item==="none"?"":d.item}));
     if(op==="lesson"){
       const personal=k==="personal";
       const r=personal?{id:"suggestion",answer:current.suggestion}:current.checks[Number(k)];

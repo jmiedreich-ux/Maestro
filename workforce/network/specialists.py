@@ -1,6 +1,7 @@
 """Workspace specialists. Durable owner settings, scoped consultations and event-driven oversight."""
 
 import time
+import re
 import json
 import httpx
 from model import check, field, uid, event, new_job, require_entry
@@ -109,6 +110,7 @@ def dashboard(s, lib):
     for k, role in ROLES.items():
         rows = [x for x in reversed(records(s)) if x["agent"] == k]
         if lib:
+            recorded = {r["id"] for r in rows}
             with lib.tx() as db:
                 rows.extend(
                     dict(
@@ -144,6 +146,7 @@ def dashboard(s, lib):
                             + table
                             + " ORDER BY at DESC LIMIT 8"
                         )
+                        if x["id"] not in recorded
                     )
         rows.sort(key=lambda x: x["at"], reverse=True)
         status = (
@@ -242,7 +245,7 @@ def sprint(s, p, reference="", key="", base="", head="", agent="dee"):
         check(
             not any(
                 x["project"] == p["id"]
-                and x["kind"] == "Sprint review"
+                and x["kind"] == ("Sprint review" if agent == "dee" else "Code review")
                 and x["agent"] == agent
                 and x["status"] in ("Queued", "Running")
                 for x in records(s)
@@ -257,8 +260,144 @@ def sprint(s, p, reference="", key="", base="", head="", agent="dee"):
         reference,
         key,
     )
-    if row and p.get("repo"):
+    if not row:
+        return
+    if p.get("repo"):
         row["ref"] = dict(repo=p["repo"], base=base, head=head)
+    if agent == "dee":
+        # Store the two independent reports with the sprint, even across restarts.
+        checks = []
+        for aid, kind in (
+            ("librarian", "Sprint knowledge"),
+            ("reviewer", "Sprint fidelity"),
+        ):
+            child = add(s, aid, p, kind, reference, "input/" + row["id"] + "/" + aid)
+            child.update(parent_review=row["id"])
+            if aid == "reviewer" and row.get("ref"):
+                child["ref"] = row["ref"]
+            checks.append(child["id"])
+        row["requires"] = checks
+
+
+def completed(s, j):
+    p = s["projects"][j["project"]]
+    if p["status"] == "archived":
+        return
+    dependencies = []
+    if j["state"] in ("done", "attention") and j.get("result"):
+        key = "assignment/" + j["id"] + "/" + str(j["attempt"])
+        if any(x["key"] == key + "/librarian" for x in records(s)):
+            return
+        text = (
+            "Objective: "
+            + j["task"][:1250]
+            + "\nReported result: "
+            + j["result"][:1350]
+        )
+        development = (
+            bool(p.get("repo"))
+            or s["agents"][j["agent"]]["role"] == "Developer"
+            or bool(
+                re.search(
+                    r"(?i)\b(implement(?:ed|ing)?|code|refactor(?:ed)?|bugfix|patch|commit(?:ted)?|pull request|build|deploy(?:ed)?|ui|ux|wpf|api|software|fix(?:ed)?|feature|component|developer)\b|\.(?:cs|js|ts|py|xaml|css|html)\b",
+                    j["task"] + " " + j["result"],
+                )
+            )
+        )
+        for aid, kind in (
+            ("librarian", "Assignment knowledge"),
+            ("reviewer", "Assignment fidelity"),
+        ):
+            if aid == "reviewer" and not development:
+                continue
+            child = add(s, aid, p, kind, text, key + "/" + aid)
+            if child:
+                child.update(job=j["id"], job_attempt=j["attempt"])
+                dependencies.append(child["id"])
+                if aid == "reviewer" and p.get("repo"):
+                    # A pre-work architecture baseline alone is not evidence of delivery.
+                    commits = re.findall(r"\b[0-9a-f]{40}\b", j["result"])
+                    if commits:
+                        child["ref"] = dict(repo=p["repo"], head=commits[-1])
+    watch = add(s, "dee", p, "Monitoring") or next(
+        x
+        for x in records(s)
+        if x["project"] == p["id"]
+        and x["status"] == "Queued"
+        and x["kind"] == "Monitoring"
+    )
+    watch.setdefault("requires", []).extend(dependencies)
+
+
+def knowledge_sweep(s, lib):
+    now = time.time()
+    with lib.tx() as db:
+        start = db.execute("SELECT started FROM stewardship LIMIT 1").fetchone()[0]
+    if now < start + 120:
+        return
+    week = int((now - start - 120) // 604800)
+    for p in s["projects"].values():
+        if p["status"] == "active":
+            add(s, "librarian", p, "Knowledge audit", key=f"audit/{p['id']}/{week}")
+
+
+def findings(s, row):
+    by_id = {x["id"]: x for x in records(s) if x["project"] == row["project"]}
+    notes = []
+    for rid in row.get("requires", []):
+        x = by_id.get(rid)
+        if not x:
+            notes.append("Missing independent review")
+            continue
+        fb = x.get("feedback", {})
+        if fb.get("dismissed"):
+            continue
+        body = (
+            fb.get("note") or x.get("answer") or "Unavailable. Flag missing evidence."
+        )
+        notes.append(x["kind"] + " (" + x["status"] + ") " + body[:800])
+    return notes
+
+
+def library_context(db, s, p, row):
+    pid = p["id"]
+    scopes = ("workspace", "project/" + pid)
+    items = db.execute(
+        """SELECT i.name,i.kind,i.version,i.extract,i.updated,
+        (SELECT substr(answer,1,240) FROM reviews WHERE item=i.id AND role=? AND status='Ready' ORDER BY at DESC LIMIT 1) advice
+        FROM items i WHERE i.scope IN (?,?) AND i.status='Published' AND i.extract!=''
+        ORDER BY i.updated DESC""",
+        (st.LIBRARIAN, *scopes),
+    ).fetchall()
+    lines = []
+    if row["kind"] == "Knowledge audit":
+        from .agent_skills import active as guides, roster
+
+        for aid, person in roster(s).items():
+            if aid in p["team"] or aid in ROLES:
+                assigned = guides(db, s, aid, scopes)
+                lines.append(
+                    person["name"]
+                    + " · "
+                    + person.get("role", ROLES.get(aid, ""))
+                    + " · "
+                    + str(person.get("skills", ""))[:140]
+                    + " · assigned guides "
+                    + ", ".join(x["name"] for x in assigned.values())[:300]
+                )
+        # Rotate sampled excerpts, including older material, each week.
+        offset = int(row["key"].split("/")[-1]) * 8 % max(1, len(items))
+        items = items[offset:] + items[:offset]
+    for i, x in enumerate(items[:18]):
+        lines.append(
+            f"{x['kind']} {x['name']} v{x['version']} updated "
+            + time.strftime("%Y-%m-%d", time.gmtime(x["updated"]))
+            + " "
+            + (x["extract"][:210] if i < 8 else "")
+            + " "
+            + (x["advice"] or "")
+        )
+    return "\n".join(lines)
 
 
 def evidence(s, lib, row):
@@ -277,6 +416,53 @@ def evidence(s, lib, row):
     ]
     if row["kind"] == "Consultation":
         return "\n".join(packet)
+    if row["kind"] == "Sprint fidelity":
+        for job in jobs[:2]:
+            packet.append(
+                "Recent objective (verify relevance) "
+                + job["task"][:200]
+                + " · "
+                + job["result"][:240]
+            )
+    if row["agent"] == "dee":
+        notes = findings(s, row)
+        if not notes:
+            for aid in ("reviewer", "librarian"):
+                latest = next(
+                    (
+                        x
+                        for x in reversed(records(s))
+                        if x["project"] == pid
+                        and x["agent"] == aid
+                        and x["kind"]
+                        not in ("Consultation", "Sprint knowledge", "Sprint fidelity")
+                        and x.get("answer")
+                        and not x.get("feedback", {}).get("dismissed")
+                    ),
+                    None,
+                )
+                if latest:
+                    notes.append(
+                        "Earlier "
+                        + latest["kind"]
+                        + " · "
+                        + (latest.get("feedback", {}).get("note") or latest["answer"])[
+                            :450
+                        ]
+                    )
+        if notes:
+            packet.insert(
+                2,
+                "Independent evidence, advisory only:\n" + "\n".join(notes[-6:])[:1800],
+            )
+    packet.append("Project requirements " + p.get("rules", "")[:450])
+    if row["agent"] == "librarian":
+        for job in jobs[:3] if deep or row["kind"] == "Sprint knowledge" else []:
+            packet.append(
+                "Recent objective " + job["task"][:150] + " · " + job["result"][:260]
+            )
+        with lib.tx() as db:
+            packet.append(library_context(db, s, p, row)[:3900])
     packet.extend(
         "Decision " + x["text"][:270]
         for x in data.get("decisions", {}).get(pid, [])[-n:]
@@ -302,6 +488,17 @@ def evidence(s, lib, row):
         )
         from . import components
 
+        if row["agent"] == "dee":
+            earlier = db.execute(
+                """SELECT i.name,substr(r.answer,1,220) FROM items i JOIN reviews r ON r.item=i.id WHERE i.scope IN (?, 'workspace') AND i.status='Published' AND r.role=? AND r.status='Ready' ORDER BY r.at DESC LIMIT 2""",
+                ("project/" + pid, st.LIBRARIAN),
+            ).fetchall()
+            if earlier:
+                packet.insert(
+                    3,
+                    "Published Library findings "
+                    + json.dumps([tuple(r) for r in earlier])[:490],
+                )
         packet.append(
             "MCL candidates "
             + json.dumps(
@@ -587,6 +784,7 @@ def run(s, lib, op, d):
             "Review superseded.",
         )
         x["coverage"] = d["coverage"]
+        x["visual_evidence"] = d.get("visual_evidence", [])
         s["_specialists"]["inputs"][x["id"]]["source"] = d["source"]
         return {}
     if op == "special_job_evidence":
@@ -607,9 +805,12 @@ def run(s, lib, op, d):
         if not job:
             return {}
         p = s["projects"][job["project"]]
-        head = job.get("training_context", {}).get("source", "")
+        head = next(
+            iter(reversed(re.findall(r"\b[0-9a-f]{40}\b", job.get("result", "")))), ""
+        )
         return dict(repo=p["repo"], head=head) if p.get("repo") and head else {}
     if op == "special_claim":
+        knowledge_sweep(s, lib)
         monitor(s, d["changes"])
         published(s, d.get("head", ""))
         for x in records(s):
@@ -622,6 +823,11 @@ def run(s, lib, op, d):
                 x.update(status="Cancelled")
                 continue
             if p["status"] != "active":
+                continue
+            if x.get("requires") and any(
+                dep["id"] in x["requires"] and dep["status"] in ("Queued", "Running")
+                for dep in records(s)
+            ):
                 continue
             cfg = routed(context(s, lib, x["agent"]), x["kind"])
             x.update(
@@ -643,12 +849,35 @@ def run(s, lib, op, d):
             )
             s["_specialists"].setdefault("inputs", {})[x["id"]] = packet
             ref = x.get("ref")
-            if x["kind"] in ("Monitoring", "Leader review") and p.get("repo"):
+            if (
+                x["agent"] != "librarian"
+                and x["kind"] in ("Monitoring", "Leader review")
+                and p.get("repo")
+            ):
                 ref = dict(repo=p["repo"])
             if ref and ref["repo"] != p.get("repo"):
                 ref = None
+            shared = None
+            if x["kind"] == "Sprint review":
+                for dep in records(s):
+                    if (
+                        dep.get("parent_review") == x["id"]
+                        and dep["agent"] == "reviewer"
+                        and dep.get("coverage")
+                    ):
+                        captured = s["_specialists"]["inputs"][dep["id"]]["source"]
+                        _, sep, patch = captured.partition(
+                            "\n\nUntrusted code evidence."
+                        )
+                        if sep and ref and dep.get("ref") == ref:
+                            shared = dict(patch=sep + patch, coverage=dep["coverage"])
             return dict(
+                shared=shared,
+                project=p["id"],
                 ref=ref,
+                visual=x["question"]
+                if x["agent"] == "reviewer" and x["kind"] != "Consultation"
+                else "",
                 id=x["id"],
                 attempt=x["attempt"],
                 **packet,
@@ -689,6 +918,46 @@ def run(s, lib, op, d):
             agent_data=agent_data,
         )
         p = s["projects"][x["project"]]
+        if x["kind"] == "Sprint review" and x.get("requires"):
+            deps = [
+                r
+                for r in records(s)
+                if r["id"] in x["requires"] and r["project"] == x["project"]
+            ]
+            x["contributors"] = [
+                dict(
+                    id=r["id"],
+                    role=NAMES[r["agent"]],
+                    status=r["status"],
+                    model=r.get("model", ""),
+                    answer=r.get("answer", "")[:4000],
+                )
+                for r in deps
+            ]
+            if answer and (
+                len(deps) != len(x["requires"])
+                or any(r["status"] != "Ready" for r in deps)
+            ):
+                answer = "ATTENTION · Incomplete independent review. " + answer
+                x["answer"] = answer
+        if x["kind"] == "Assignment fidelity":
+            with lib.tx(True) as db:
+                db.execute(
+                    "INSERT OR IGNORE INTO work_checks VALUES(?,?,?,?,?,?,?,?,?)",
+                    (
+                        x["id"],
+                        x["job"],
+                        x["job_attempt"],
+                        x["at"],
+                        status,
+                        x["model"],
+                        x["question"],
+                        answer,
+                        x.get("coverage", ""),
+                    ),
+                )
+        if x["kind"] in ("Sprint knowledge", "Sprint fidelity"):
+            return {}
         if x["kind"] != "Consultation" and p["status"] != "archived":
             from .conversations import notice
 
@@ -706,10 +975,12 @@ def run(s, lib, op, d):
                 label
                 + "\n"
                 + (answer or "Review failed. Check model access in Workforce."),
-                routine=not urgent,
+                routine=not urgent and x["kind"] != "Sprint review",
             )
             post["report_id"] = x["id"]
             post["report_model"] = x["model"]
+            if x.get("contributors"):
+                post["contributors"] = x["contributors"]
             if urgent:
                 post.update(mention=True, seen=False)
             event(
@@ -787,7 +1058,8 @@ def routing(s, p, lib):
             )
             for x in records(s)
             if x["project"] == p["id"]
-            and x["agent"] in ("dee", "reviewer")
+            and x["agent"] in ("dee", "reviewer", "librarian")
+            and not x.get("parent_review")
             and not x.get("comparison")
             and not x.get("feedback", {}).get("dismissed")
             and x["kind"] != "Consultation"

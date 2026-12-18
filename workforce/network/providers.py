@@ -325,7 +325,7 @@ def validate(policy, models, efforts, consent):
             )
 
 
-def invoke(name, effort, prompt, source):
+def invoke(name, effort, prompt, source, images=()):
     provider, model = name.split(" / ", 1)
     info = metadata(True)
     name = info["aliases"].get(name, name)
@@ -374,10 +374,30 @@ def invoke(name, effort, prompt, source):
         ]
         if effort:
             cmd += ["--effort", effort]
+    payload = prompt + "\n\n" + source
+    if images:
+        check(provider == "Claude", "Visual review requires a compatible provider.")
+        blocks = [dict(type="text", text=payload)]
+        for filename, mime, data in images:
+            blocks.extend(
+                [
+                    dict(type="text", text=filename),
+                    dict(
+                        type="image",
+                        source=dict(type="base64", media_type=mime, data=data),
+                    ),
+                ]
+            )
+        cmd[cmd.index("--output-format") + 1] = "stream-json"
+        cmd += ["--input-format", "stream-json", "--verbose"]
+        payload = (
+            json.dumps(dict(type="user", message=dict(role="user", content=blocks)))
+            + "\n"
+        )
     with tempfile.TemporaryDirectory() as cwd:
         res = subprocess.run(
             cmd,
-            input=(prompt + "\n\n" + source).encode(),
+            input=payload.encode(),
             capture_output=True,
             cwd=cwd,
             timeout=300,
@@ -397,7 +417,18 @@ def invoke(name, effort, prompt, source):
             ):
                 text = item["text"]
     else:
-        result = json.loads(res.stdout)
+        result = (
+            next(
+                (
+                    obj
+                    for obj in map(json.loads, res.stdout.splitlines())
+                    if obj.get("type") == "result"
+                ),
+                {},
+            )
+            if images
+            else json.loads(res.stdout)
+        )
         check(not result.get("is_error"), "Claude failed.")
         text = result["result"]
         usage = result.get("usage") or {}

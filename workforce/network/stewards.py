@@ -34,7 +34,7 @@ def review(role, source, cfg=None, kind="Library"):
         else "Use concise plain English under 150 words."
     )
     if code:
-        guide = "Review only the actual numbered patch excerpts. Give at most three findings in 420 words. For each, cite path:line, observed behavior, impact and a check. Distinguish base from head, state coverage limitations, do not infer missing tests or duplication from statistics. Check supplied helper definitions and branch conditions before making claims. Never treat absence of MCL matches as a defect. No source means no code findings."
+        guide = "For code findings use only the actual numbered patch excerpts. Give at most three findings in 420 words. For each, cite path:line, observed behavior, impact and a check. Distinguish base from head, state coverage limitations, do not infer missing tests or duplication from statistics. Check supplied helper definitions and branch conditions before making claims. Never treat absence of MCL matches as a defect. No source means no code findings."
     if kind == "Skill test":
         guide += " Respond to the Captain's objective as a text-only skill demonstration. Explain what evidence is missing. Never claim execution or change records."
     if not code and kind in ("Monitoring", "Sprint review"):
@@ -42,8 +42,18 @@ def review(role, source, cfg=None, kind="Library"):
     if kind == "Sprint review" and not code:
         guide += " Compare outcomes with decisions and requirements, meaningful tests, architecture and maintainability. Distinguish model constraints from demonstrated skills. Recommend prioritized fixes, MCL, handbook and training improvements. Use up to 480 words."
 
+    if role == LIBRARIAN:
+        guide += " Identify reusable lessons, conflicting or outdated guidance and missing references. Name the source and recommend a concrete update only if supported. For a knowledge audit compare each role with assigned guides and evidence. Do not infer proficiency from titles. Never claim publication."
+    if role == REVIEWER:
+        guide += " Independently compare delivered behavior with the original objective, decisions, and any screenshots actually attached. Distinguish requirement gaps from code findings. Explicitly label unavailable visual or execution evidence. Include fidelity findings in the verdict or limits."
+    if role == DIRECTOR:
+        guide += " Prioritize code reuse, applicable Maestro.Components releases and best practices. Treat catalog matches as candidates only. Compare actual interfaces and behavior before recommending reuse. Never infer duplication from names. Reconcile independent findings with direct evidence and call out disagreements or missing reviews."
+    if kind == "Sprint review":
+        guide += " Start with a concise executive verdict and next step. Include knowledge and fidelity conclusions and a reuse recommendation when warranted."
     if code:
         guide += ' Return only a JSON object, no fences. Schema {"attention":false,"verdict":"one or two plain-language sentences for the Captain, including recommended action","findings":[{"file":"exact path","side":"head or base","line":123,"finding":"short issue","impact":"one sentence","check":"specific verification or remedy"}],"limits":"what is missing"}. Replace example values with real evidence. Use an empty findings array if no concrete issue is supported. Set attention true only for actionable blockers. Limit to 3 findings.'
+    if code and role == DIRECTOR:
+        guide += " Include an additional JSON field called guidance with a short practical recommendation covering reuse, the MCL and best practices. In a sprint reconcile both independent reports there. Attribute conclusions to their evidence."
     prompt = (
         "You are the Maestro "
         + role
@@ -62,7 +72,11 @@ def review(role, source, cfg=None, kind="Library"):
             filtered.append("[redacted]" if source_review.RISK.search(line) else line)
         source = "\n".join(filtered)
         answer, usage = providers.invoke(
-            cfg["model"], cfg.get("reasoning", ""), prompt, source
+            cfg["model"],
+            cfg.get("reasoning", ""),
+            prompt,
+            source,
+            cfg.pop("_images", []),
         )
         cfg["_usage"] = usage
         return answer
@@ -166,6 +180,11 @@ class Team:
                             if rid.startswith("mcl/")
                             else ("criteria", rid)
                         )
+                        if table == "criteria":
+                            db.execute(
+                                "INSERT OR IGNORE INTO criteria VALUES(?,?,?)",
+                                (ident, "", cfg.get("model", MODEL)),
+                            )
                         db.execute(
                             "UPDATE " + table + " SET model=? WHERE id=?",
                             (cfg.get("model", MODEL), ident),
@@ -208,8 +227,72 @@ class Team:
                                 "SELECT job FROM work_checks WHERE id=?", (rid[5:],)
                             ).fetchone()[0]
                         ref = store.run("special_job_ref", dict(job=job))
+                    images = []
+                    if (
+                        request
+                        and request.get("visual")
+                        and cfg["model"].startswith("Claude / ")
+                    ):
+                        images = self.library.screenshots(
+                            request["project"], request["visual"]
+                        )
+                    if (
+                        role == REVIEWER
+                        and request
+                        and kind
+                        in (
+                            "Sprint fidelity",
+                            "Assignment fidelity",
+                            "Code review",
+                            "Leader review",
+                        )
+                    ):
+                        source = (
+                            (
+                                "Screenshots attached: "
+                                + ", ".join(i[0] for i in images)
+                                if images
+                                else "No screenshots attached. Visual fidelity unverified."
+                            )
+                            + "\n"
+                            + source
+                        )
                     if ref:
-                        source, coverage = source_review.attach(source, ref)
+                        shared = request.get("shared") if request else None
+                        if shared:
+                            source, coverage = (
+                                source[:4100] + shared["patch"],
+                                shared["coverage"],
+                            )
+                        else:
+                            source, coverage = source_review.attach(source, ref)
+                        if role == DIRECTOR and request and request.get("project"):
+                            brief, sep, patch = source.partition(
+                                "\n\nUntrusted code evidence."
+                            )
+                            if sep:
+                                with self.library.tx() as db:
+                                    hits = components.matches(
+                                        db, patch, request["project"]
+                                    )
+                                import json
+
+                                summary = (
+                                    "MCL search of changed code (advisory) "
+                                    + json.dumps(hits, ensure_ascii=False)[:820]
+                                    + "\n"
+                                )
+                                source = (summary + brief)[:4100] + sep + patch
+                    if images:
+                        cfg["_images"] = images
+                        coverage += "\nScreenshots supplied: " + ", ".join(
+                            i[0] for i in images
+                        )
+                    if (
+                        ref
+                        or images
+                        or (request and role == REVIEWER and request.get("visual"))
+                    ):
                         if request:
                             store.run(
                                 "special_capture",
@@ -218,6 +301,7 @@ class Team:
                                     attempt=request["attempt"],
                                     source=source,
                                     coverage=coverage,
+                                    visual_evidence=[i[0] for i in images],
                                 ),
                             )
                         else:
@@ -252,7 +336,10 @@ class Team:
                         answer, agent_data = source_review.report(
                             answer, source, coverage or "Saved review input"
                         )
-                except Exception:
+                except Exception as exc:
+                    logging.warning(
+                        "Specialist review failed (%s, %s)", kind, type(exc).__name__
+                    )
                     answer = ""
                 if contacted:
                     store.run(

@@ -224,6 +224,10 @@ def routine_ids(rows):
     for m in rows:
         if (
             not m.get("system")
+            or (
+                m["text"].startswith("DEE · Sprint review\n")
+                and not m.get("feedback", {}).get("dismissed")
+            )
             or m["id"] in roots
             or any(
                 m.get(k)
@@ -968,10 +972,10 @@ class Workspace(model.Store):
             if op == "special_config":
                 return specialists.context(s, self.library, d["agent"])
             return specialists.run(s, self.library, op, d)
-        if not actor and op in ("control","leader_review"):
+        if not actor and op in ("control", "leader_review"):
             for member in s["agents"].values():
                 if member.get("control"):
-                    member["control"].setdefault("catalog",{})
+                    member["control"].setdefault("catalog", {})
         consolidate(s)
         progress(s)
         result = self.handle(s, actor, op, d)
@@ -1277,7 +1281,7 @@ class Workspace(model.Store):
             j = s["jobs"][d["id"]]
             enrichment.capture(s, j, lesson)
             if specialists.active(getattr(self, "library", None)):
-                specialists.add(s, "dee", s["projects"][j["project"]], "Monitoring")
+                specialists.completed(s, j)
             for e in s["events"][before:]:
                 if e["kind"] in ("result", "alert"):
                     e["job"] = j["id"]

@@ -256,6 +256,9 @@ def report(answer, source, coverage):
         ), record
     alert = data.get("attention") is True and any(x["matched"] for x in findings)
     sections = [("ATTENTION · " if alert else "") + verdict]
+    if val(data, "guidance", 800):
+        record["guidance"] = val(data, "guidance", 800)
+        sections.append("**Engineering guidance**\n" + record["guidance"])
     for i, f in enumerate(findings, 1):
         label = (
             f["file"] + ":" + str(f["line"]) if f["matched"] else "Unverified reference"

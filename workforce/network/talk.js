@@ -650,7 +650,7 @@ window.talk = (() => {
   }
   function reportCard(m){
     if(!m.system)return "";
-    const parts=m.text.match(/^(DEE|Librarian|Code & Fidelity Reviewer) · (Sprint review|Code review|Engineering Oversight|Monitoring|Leader review)\n([\s\S]+)/);
+    const parts=m.text.match(/^(DEE|Librarian|Code & Fidelity Reviewer) · (Sprint review|Code review|Engineering Oversight|Monitoring|Leader review|Knowledge audit|Assignment knowledge|Assignment fidelity)\n([\s\S]+)/);
     if(!parts)return "";
     const row=reports().find(x=>m.report_id?x.id===m.report_id:x.answer===parts[3]);
     const model=m.report_model||row?.model||"";
@@ -665,7 +665,7 @@ window.talk = (() => {
     const options=reports().filter(x=>x.id===group||x.comparison===group);
     const switcher=options.length>1?'<div class="sr-tabs">'+options.map(x=>'<button type="button" data-sr="'+esc(x.id)+'" aria-pressed="'+(x.id===row.id)+'">'+esc(x.model+(x.id===group?" · Original":""))+'</button>').join("")+'</div>':"";
     show(esc(jobName(row.kind)),'<div class="sr-body">'+switcher+'<small>'+esc([P[row.project]?.name,row.model,row.reasoning,new Date(row.at*1000).toLocaleString()].filter(Boolean).join(" · "))+'</small>'+
-      (row.comparison?'<small>Same sprint evidence · comparison run</small>':"")+feedbackNote(row.feedback)+(row.feedback?.note?"<b>Original report</b>":"")+formatted(row.answer)+(row.coverage?'<details><summary>Evidence coverage</summary><p>'+esc(row.coverage)+'</p><small>Matched line references do not confirm a defect.</small></details>':"")+'</div>',"");
+      (row.comparison?'<small>Same sprint evidence · comparison run</small>':"")+feedbackNote(row.feedback)+(row.feedback?.note?"<b>Original report</b>":"")+formatted(row.answer)+(row.contributors||[]).map(c=>'<details><summary>'+esc(c.role+" · "+c.status)+'</summary><small>'+esc(c.model)+'</small>'+formatted(c.answer||"No independent report available.")+'</details>').join("")+(row.coverage?'<details><summary>Evidence coverage</summary><p>'+esc(row.coverage)+'</p><small>Matched line references do not confirm a defect.</small></details>':"")+'</div>',"");
     modal.querySelectorAll("[data-sr]").forEach(b=>b.onclick=()=>openReport(options.find(x=>x.id===b.dataset.sr)));
   }
   const moreActions=id=>'<button type="button" class="link tc-quick" aria-label="Message actions" aria-haspopup="dialog" data-talk="quick" data-value="'+esc(id)+'">•••</button>';
@@ -1131,7 +1131,7 @@ window.talk = (() => {
     if(op.startsWith("df"))return deferredAction(op,id);
     if(op==="report"&&m){
       const [label,...lines]=m.text.split("\n"),answer=lines.join("\n");
-      return openReport(reports().find(x=>m.report_id?x.id===m.report_id:x.answer===answer)||{id:m.id,feedback:m.feedback,kind:label,model:m.report_model,at:m.at,project:room.split(".")[1],answer});
+      return openReport(reports().find(x=>m.report_id?x.id===m.report_id:x.answer===answer)||{id:m.id,contributors:m.contributors,feedback:m.feedback,kind:label,model:m.report_model,at:m.at,project:room.split(".")[1],answer});
     }
     if(m?.report_id&&["dismiss","restore","correct"].includes(op)){
       const source=room;

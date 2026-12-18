@@ -68,6 +68,16 @@ Completed assignments, project decisions, milestone updates and architecture map
 
 A verified Maestro Network publication triggers a deeper review for linked active projects. For other sprint boundaries use Workforce → DEE → Sprint review. Supply the relevant goals and evidence. The review uses bounded recent project records, assessment excerpts, map changes and MCL matches. Check missing evidence before acting. A text review cannot certify unseen source, screenshots or test results.
 
+### Proactive specialist reviews
+
+The Librarian reviews verified new and revised workspace and project text, including pending revisions. Personal files stay outside automatic review. Each week it compares active project teams and assigned guides with a rotating sample of published knowledge. It recommends updates, leaving publication and skill changes to the Captain.
+
+Finished assignment attempts, including those needing attention, trigger a knowledge review. Work in linked repositories, developer assignments and tasks with implementation indicators also trigger independent fidelity review. Include the full delivered commit SHA in the result to attach the patch. Without a delivery reference, the Reviewer can assess the objective and reported outcome but cannot verify code changes. A linked review uses excerpts, never a full checkout.
+
+For visual evidence publish a project File named review-login.png or similar, then include its exact filename in the objective, reported outcome or review scope. Use review- followed by letters, numbers, hyphens or underscores and a lowercase .png, .jpg or .jpeg extension. The Claude Reviewer receives at most two matching published files up to 2 MB each. Only publish screenshots suitable for the configured cloud provider. Text replays omit image bytes.
+
+For each sprint the Librarian and Reviewer work independently. DEE waits for both, receives bounded summaries, searches the MCL using changed code and reuses the captured patch when available. Read each independent report inside the main sprint report. A failed check is called out. No findings grant permission to change code or delegate work. DEE communicates through project posts and the Leader's assignment context. It cannot initiate private chats.
+
 ## Reading a specialist report
 
 Choose View report on a project update or in Workforce → an agent → Activity. The report reader formats headings, lists, inline code and tables as text. For paired evaluations, switch between the original and each comparison run with the model buttons. The same input can produce different findings. Verify any proposed change against the source.
