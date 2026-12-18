@@ -1186,6 +1186,27 @@ class Workspace(model.Store):
                 and d.get("ok") is True
             ):
                 d = dict(d)
+                if j.get("review_of"):
+                    check(
+                        not any(
+                            d.get(k)
+                            for k in (
+                                "assignments",
+                                "rules",
+                                "reassign",
+                                "lesson",
+                                "artifact",
+                            )
+                        ),
+                        "Leader review must be read-only.",
+                    )
+                    if (
+                        d.get("result", "")
+                        .lstrip("*# ")
+                        .upper()
+                        .startswith("ATTENTION")
+                    ):
+                        d["ok"] = False
                 assignments = d.get("assignments", [])
                 if isinstance(assignments, list) and assignments:
                     problem = specialists.invalid_delegation(

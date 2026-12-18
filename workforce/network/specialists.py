@@ -288,6 +288,8 @@ def sprint(s, p, reference="", key="", base="", head="", agent="dee"):
 
 
 def completed(s, j):
+    if j.get("review_of"):
+        return  # Disposition is consumed directly by the sprint gate.
     p = s["projects"][j["project"]]
     if p["status"] == "archived":
         return
@@ -431,7 +433,7 @@ def evidence(s, lib, row):
         packet.append(
             "Sprint scope: "
             + (
-                question[:900]
+                (question[:6000] if row.get("managed_scope") else question[:900])
                 or "No separate brief. Assess the selected change range and identify any missing criteria."
             )
         )
