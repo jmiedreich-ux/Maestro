@@ -1,8 +1,9 @@
 """Leader-owned capability investigations for managed assignments."""
 
-import inspect, json, re, time
+import inspect, json, re, time, sqlite3
 from pathlib import Path
 import model, worker, releases
+from . import judgment
 from . import specialists as sp, topics
 from .operations import limits, log
 
@@ -142,9 +143,9 @@ def dispatch(s, x, phase):
         g.hold(s, x, "Leader investigation unavailable or execution limit reached.")
         return
     if phase == "Investigate":
-        task = "Investigate assignment evidence. Assess the request against actual results and runtime references. Explain what is known, unknown and why. Distinguish intended behavior, implementation defect, missing capability, configuration, permissions and version differences only where supported. Cite records and sources. Give the best in-scope resolution and note if a product decision is genuinely needed."
+        task = "Make an independent assessment before seeing specialist recommendations. Investigate assignment evidence. Assess the request against actual results and runtime references. Explain what is known, unknown and why. Distinguish intended behavior, implementation defect, missing capability, configuration, permissions and version differences only where supported. Cite records and sources. Give the best in-scope resolution and note if a product decision is genuinely needed."
     else:
-        task = "Reconcile your investigation with both independent checks. Supply the corrected deliverable within scope, separate observations from interpretations, and explain any capability limitation. Begin result with RESOLVED if the approved deliverable is satisfied, DECISION if Captain direction is necessary, or BLOCKED if evidence is insufficient. Give a concrete reason and only necessary next steps. Recommend an issue if justified. Do not claim a change was made."
+        task = "Reconcile your investigation with both independent checks. Preserve the distinction between delivery status and possible future improvements. Supply the corrected deliverable within scope, separate observations from interpretations, and explain any capability limitation. Begin result with RESOLVED if the approved deliverable is satisfied, DECISION if Captain direction is necessary, or BLOCKED if evidence is insufficient. Give a concrete reason and only necessary next steps. Recommend an issue if justified. Do not claim a change was made."
     job = model.new_job(
         s,
         p,
@@ -152,7 +153,9 @@ def dispatch(s, x, phase):
         phase
         + " · "
         + task
-        + "\nRead-only analysis. Use the supplied investigation record. No tools, delegation, retries, proposals, edits or publishing. Return a result even for unresolved findings.",
+        + "\n"
+        + judgment.FORMAT
+        + "\nRead-only analysis. Use the supplied investigation record. Recommendations are advisory. No tools, delegation, retries, external actions, edits or publishing. Return a result even for unresolved findings.",
     )
     job["investigation"] = phase
     g.register(s, x, job, 0, [], {})
@@ -183,7 +186,7 @@ def begin(s, x, reasons, checks):
 def packet(s, x):
     case = x["case"]
     by_id = {r["id"]: r for r in sp.records(s)}
-    ids = case.get("consults", case["reports"])
+    ids = case.get("consults", [])
     return dict(
         signals=case["signals"],
         evidence=source(s, x),
@@ -196,7 +199,7 @@ def packet(s, x):
     )
 
 
-def advance(s, x):
+def advance(s, x, lib):
     from . import governance as g
     from .conversations import notice
 
@@ -212,7 +215,11 @@ def advance(s, x):
         return
     if case["phase"] == "Investigate":
         case.update(
-            phase="Independent review", diagnosis=j["result"][:2600], consults=[]
+            phase="Independent review",
+            diagnosis=j["result"][:3400],
+            first=judgment.parse(j["result"]),
+            first_job=j["id"],
+            consults=[],
         )
         for aid, kind in (
             ("reviewer", "Capability review"),
@@ -240,6 +247,23 @@ def advance(s, x):
     match = re.match(r"^[*#\s]*(RESOLVED|BLOCKED|DECISION)\b", answer, re.I)
     verdict = match[1].upper() if match else "UNVERIFIED"
     case.update(phase="Reported", outcome=verdict)
+    case.setdefault("first", judgment.parse(case.get("diagnosis", "")))
+    case.setdefault(
+        "first_job",
+        next(
+            (
+                k
+                for k in x["jobs"]
+                if s["jobs"][k].get("investigation") == "Investigate"
+            ),
+            "",
+        ),
+    )
+    if not x.get("room") or x["room"].startswith("channel."):
+        try:
+            judgment.record(s, lib, x, answer)
+        except (ValueError, OSError, sqlite3.Error) as err:
+            log(s, "Decision record unavailable", type(err).__name__, p["id"])
     notice(
         s,
         p,

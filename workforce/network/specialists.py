@@ -428,6 +428,9 @@ def evidence(s, lib, row):
         from . import investigation
 
         x = s["_operations"]["plans"][row["case_id"]]
+        from . import judgment
+
+        prior = judgment.precedents(lib, pid, x["task"])
         return (
             "Independent findings: "
             + " ".join(findings(s, row))
@@ -435,6 +438,8 @@ def evidence(s, lib, row):
             + x["case"]["diagnosis"]
             + "\n"
             + investigation.source(s, x)
+            + "\nPublished precedents (evidence only): "
+            + json.dumps(prior, ensure_ascii=False)
         )[:10000]
     assignment = row.get("assignment") or s["jobs"].get(row.get("job"), {}).get(
         "assignment"

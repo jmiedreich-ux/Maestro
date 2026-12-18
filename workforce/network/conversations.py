@@ -1536,6 +1536,13 @@ class Workspace(model.Store):
                 sorted(rows, key=lambda x: x["at"]), out["job"]["task"], 6
             )
             governance.claim(s, out)
+            if out.get("investigation_record") is not None:
+                from . import judgment
+
+                assignment_plan = operations.book(s)["plans"][out["job"]["assignment"]]
+                prior = judgment.precedents(self.library, p["id"], assignment_plan["task"])
+                assignment_plan["case"]["precedent_ids"] = [v["id"] for v in prior]
+                out["investigation_record"]["published_precedents"] = prior
             handbooks.record(s, actor, "Assignment", out)
         if actor and op == "finish" and len(s["events"]) > before:
             j = s["jobs"][d["id"]]

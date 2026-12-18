@@ -129,7 +129,21 @@ def visible(s):
     return {
         k: {
             i: (
-                {key: v[key] for key in ("phase", "outcome") if key in v}
+                {
+                    key: v[key]
+                    for key in (
+                        "phase",
+                        "outcome",
+                        "judgment",
+                        "first",
+                        "issue_status",
+                        "record",
+                        "related",
+                        "first_job",
+                        "evaluation",
+                    )
+                    if key in v
+                }
                 if i == "case"
                 else v
             )
@@ -720,7 +734,7 @@ def reconcile(s, lib, x):
         return
     tasks = [s["jobs"][i] for i in x["jobs"]]
     if x.get("case") and x["case"]["phase"] != "Reported":
-        investigation.advance(s, x)
+        investigation.advance(s, x, lib)
         return
     if any(j["state"] == "attention" for j in tasks):
         if not x.get("case") and not any(j.get("review_of") for j in tasks):
@@ -974,6 +988,26 @@ def action(s, lib, d):
     pid = d["project"]
     p = s["projects"][pid]
     check(p["status"] != "archived", "Archived project.")
+    if act == "evaluation":
+        x = b["plans"].get(d.get("id"))
+        check(
+            x and x["project"] == pid and x.get("case", {}).get("judgment"),
+            "Select a reviewed investigation.",
+        )
+        status = d.get("status")
+        check(
+            status
+            in ("Useful", "False positive", "Missed opportunity", "Inconclusive"),
+            "Select a supported outcome.",
+        )
+        case = x["case"]
+        if case.get("evaluation"):
+            case.setdefault("evaluations", []).append(case["evaluation"])
+        case["evaluation"] = dict(
+            status=status, note=field(d, "note", 900), at=time.time()
+        )
+        log(s, "Judgment feedback", x["id"] + " · " + status, pid)
+        return {}
     if act == "plan":
         x = plan(
             s,

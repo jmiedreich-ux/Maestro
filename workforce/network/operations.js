@@ -84,8 +84,18 @@ window.workforceOps=(()=>{
   }
   function board(p){
     const o=ops(),list=values(o.plans).filter(x=>x.project===p.id),ss=o.sprints?.[p.id]||{};
+    const decision=x=>{
+      const c=x.case,d=c?.judgment;
+      if(!d)return "";
+      return summary("Engineering judgment",text((d.labels.join(" · ")||"Unclassified"))+
+        note("First assessment · "+(c.first?.choice||"Unclassified")+" → Final · "+d.choice)+text(d.title)+
+        (d.revisit?text("Revisit · "+d.revisit):"")+note(c.issue_status||"")+
+        (c.evaluation?text(c.evaluation.status+" · "+c.evaluation.note):"")+button("evaluation","Evaluate recommendation",x.id)+
+        (c.record?'<p><a href="#library/'+esc(c.record)+'">Decision record</a></p>':"")+
+        (c.issue_status==="Draft available"?button("draftIssue","Review issue draft",x.id):""));
+    };
     const rows=items=>items.map(x=>'<details class="op-fold"><summary>'+esc(x.task.slice(0,110))+' '+note(x.state+" · "+name(x.agent))+'</summary>'+
-      text(x.task)+(x.case?note("Leader investigation · "+(x.case.outcome||x.case.phase)):"")+text(x.reason||x.receipt)+note(x.jobs.length+" tasks · "+x.cycles+" corrections · "+x.calls+" cloud task calls")+
+      text(x.task)+decision(x)+(x.case?note("Leader investigation · "+(x.case.outcome||x.case.phase)):"")+text(x.reason||x.receipt)+note(x.jobs.length+" tasks · "+x.cycles+" corrections · "+x.calls+" cloud task calls")+
       (x.paths.length?text("Write scope · "+x.paths.join(", ")):p.repo&&["Active","Next sprint","Backlog","Attention","Reviewing"].includes(x.state)?button("scope","Approve write paths",x.id):note("Read-only"))+
       (x.room?'<p><a href="#'+p.id+'/conversation/'+esc(x.room.split(".")[2])+'">Open conversation</a></p>':"")+
       (!x.jobs.length?'<div class="actions">'+["Now","Next sprint","Backlog"].filter(w=>w!==x.state).map(w=>button("move",w==="Now"?"Start now":w,x.id)).join("")+'</div>':"")+
@@ -138,6 +148,16 @@ window.workforceOps=(()=>{
     const el=e.target.closest("[data-ops]");if(!el)return;
     const {ops:act,id}=el.dataset,o=ops(),p=P[route];
     try{
+      if(act==="evaluation"){
+        const x=o.plans[id],ev=x.case.evaluation;
+        return show("Engineering judgment",select("status","Outcome",["Inconclusive","Useful","False positive","Missed opportunity"],ev?.status||"Inconclusive")+field("note","Evidence",ev?.note||"",true,true),"Save",d=>call({action:act,id,project:x.project,status:d.status,note:d.note}));
+      }
+      if(act==="draftIssue"){
+        const x=o.plans[id];
+        if(!x||x.project!==p.id||x.case?.issue_status!=="Draft available")return;
+        const d=x.case.judgment;
+        return window.githubDesk.fromMessage([d.title||"Engineering follow-up",d.revisit,"Source assignment "+id].join("\n\n"),p);
+      }
       if(act==="policy")return policy(id);
       if(act==="schedule")return show("Recurring checks",number("hours","Engineering review interval in hours",o.review_hours,720)+note("Zero turns off recurring engineering review. Event-driven checks continue. Scheduled reviews use the configured model and may be billed."),"Save",d=>call({action:act,hours:Number(d.hours)}));
       if(act==="start")return show("Start next sprint",select("count","After this sprint",[{id:"1",name:"Stop and report"},{id:"2",name:"Continue for one more sprint"},{id:"-1",name:"Continue until scheduled work runs out"}],"1")+check("publish","Publish verified source to a new GitHub sprint branch on completion","yes",false)+note("Only scheduled work is included. Backlog remains untouched."),"Start",d=>call({action:act,project:id,count:Number(d.count),publish:!!d.publish}));

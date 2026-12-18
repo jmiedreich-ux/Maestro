@@ -61,6 +61,8 @@ def review(role, source, cfg=None, kind="Library"):
         guide += " Only a specific, consequential blocker, conflict or decision requiring the Captain merits a conversation. Start its first line with ATTENTION, identify the risk, evidence and impact, then ask one precise question there. Never do this for routine updates or missing optional evidence."
     if kind in ("Capability review", "Capability oversight"):
         guide = "Independently test the Leader's diagnosis against the supplied runtime sources and job evidence. Separate requested deliverables from optional improvements. Distinguish verified behavior, intended boundaries, defects, missing features, permissions and version uncertainty. Report to the Leader, cite evidence, no action. Under 180 words."
+    if kind == "Capability oversight":
+        guide += " Independently compare the cost of retaining the design with the value and risks of a change. Challenge unnecessary work and missed improvements alike. State what would change your recommendation. Keep optional improvements separate from acceptance."
     if kind == "Project conversation":
         guide = "Reply directly in this shared project discussion. Focus on the current message and its conversation. You may ask one other agent a necessary question with @name only if may_consult is true. Use @Captain for decisions. Never initiate work, claim tool use or expose private information. Keep it under 120 words."
     if kind == "Skill test":
@@ -70,6 +72,8 @@ def review(role, source, cfg=None, kind="Library"):
     if kind == "Sprint review" and not code:
         guide += " Compare outcomes with decisions and requirements, meaningful tests, architecture and maintainability. Distinguish model constraints from demonstrated skills. Recommend prioritized fixes, MCL, handbook and training improvements. Use up to 480 words."
 
+    if role == LIBRARIAN and kind == "Library" and "Engineering decision" in source:
+        guide += " Check the problem, decision, alternatives, evidence, dissent, outcome and revisit criteria. Separate pending recommendations from verified decisions. Identify actual earlier precedents and flag potential false positives."
     if role == LIBRARIAN and kind != "Project conversation":
         guide += " Identify reusable lessons, conflicting or outdated guidance and missing references. Name the source and recommend a concrete update only if supported. For a knowledge audit compare each role with assigned guides and evidence. Do not infer proficiency from titles. Never claim publication."
     if role == REVIEWER and kind != "Project conversation":
