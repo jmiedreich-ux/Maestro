@@ -38,6 +38,23 @@ def verify(path, ident):
     ]
     check(delegated, "Choose an assignment with a completed delegated return.")
     packet = g.review_packet(s, [x])
+    if x.get("planning_job"):
+        planner = s["jobs"][x["planning_job"]]
+        criteria = x["criteria"]
+        check(
+            ev.accepted(planner)
+            and planner["state"] == "done"
+            and planner["agent"] == criteria["leader"]
+            and planner["ended"] == criteria["at"]
+            and planner["id"] == criteria["job"],
+            "Missing Leader plan receipt.",
+        )
+        check(
+            all(j["started"] >= criteria["at"] for j in tasks if not j.get("planning")),
+            "Work started before planning.",
+        )
+        print("Leader criteria accepted before execution.")
+
     if (
         x["state"] == "Attention"
         and tasks[-1].get("review_of")
@@ -70,9 +87,18 @@ def verify(path, ident):
 
     def verify_text(text, jobs):
         check(ev.safe(x["task"]) in text, "Objective missing.")
+        if x.get("criteria"):
+            check(
+                all(
+                    ev.safe(x["criteria"][key]) in text
+                    for key in ("purpose", "required", "limitations")
+                ),
+                "Pre-work plan incomplete.",
+            )
         for j in jobs:
             check(
-                ev.safe(j["task"]) in text and ev.safe(j["result"]) in text,
+                (j.get("planning") or ev.safe(j["task"]) in text)
+                and ev.safe(j["result"]) in text,
                 "Missing full task or returned result.",
             )
             check(
@@ -179,6 +205,7 @@ def verify(path, ident):
         j
         for j in tasks
         if j.get("state") == "done"
+        and not j.get("planning")
         and not j.get("investigation")
         and not j.get("review_of")
     ]

@@ -1190,6 +1190,31 @@ class Workspace(model.Store):
             p = s["projects"][j["project"]] if j else None
             if (
                 j
+                and j.get("planning")
+                and j["state"] == "running"
+                and d.get("ok") is True
+            ):
+                check(actor == p["lead"], "The project Leader changed.")
+                check(
+                    not any(
+                        d.get(k)
+                        for k in (
+                            "assignments",
+                            "rules",
+                            "lesson",
+                            "reassign",
+                            "artifact",
+                            "edits",
+                        )
+                    ),
+                    "Planning cannot initiate work.",
+                )
+                check(
+                    governance.acceptance.parse_plan(d.get("result", "")),
+                    "Purpose, required evidence and limitations must be stated before work.",
+                )
+            if (
+                j
                 and j["state"] == "running"
                 and p["lead"] == actor
                 and d.get("ok") is True

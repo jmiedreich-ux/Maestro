@@ -61,3 +61,9 @@ See [knowledge fidelity and code review](FIDELITY.md) for control paths, known l
 Judge delivery against the approved objective. ACCEPTED means the required outcome is supported. LIMITED means the outcome is usable with an explicit qualification. BLOCKED identifies an unmet essential condition, missing required proof or a decision outside authority. A future enhancement does not itself prevent completion.
 
 The Leader reconciles investigation findings and the independent reviewers assess the latest deliverable. Missing or ambiguous required verdicts cannot clear a managed gate. A Leader response to a flagged report must return through independent review. Required receipts, source controls, budgets, reviewer availability and publication checks still apply. Successful work remains in Completed with its qualifications visible on the assignment and in the sprint history.
+
+### Planning before execution
+
+For new managed work the project Leader first records the purpose, required outcomes and observable evidence, and the distinction between acceptable unknowns and blockers. This read-only planning turn starts when work is launched. The server holds execution until it accepts the Leader's response. Missing or invalid plans require attention. Planning cannot delegate, change rules, or submit work products. Existing work is not retroactively replanned.
+
+Expand Purpose and acceptance criteria on the assignment to compare the dated plan with the original request. Execution and review share that same plan. Independent reviewers and the Leader must check every criterion against evidence and flag omissions or scope changes. The Captain's approved objective controls. A plan is never evidence of delivery. A documented limitation is acceptable only if all mandatory outcomes are supported.

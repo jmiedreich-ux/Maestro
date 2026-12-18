@@ -72,7 +72,7 @@ def fields(j):
 def signals(s, x, tasks):
     prior = [v for v in s["jobs"].values() if linked(s, x, v)]
     for j in tasks:
-        if j.get("investigation"):
+        if j.get("investigation") or j.get("planning"):
             continue
         if j["state"] == "attention":
             yield "Execution stopped: " + j["id"]

@@ -43,3 +43,33 @@ def remember(target, status, text):
     notes = target.setdefault("limitations", [])
     if line and line not in notes:
         notes.append(line)
+
+
+PLANNING = """Establish purpose and acceptance criteria before work. Planning only. Read the Captain's original objective in planning_objective and applicable project constraints. Do not execute, delegate, edit, consult tools, or report a verdict. Identify the outcome and who needs it. Distinguish required deliverables and their verification from optional improvements. Preserve every explicit requirement and restriction. Do not invent stronger requirements or excuse a mandatory one. If a material ambiguity prevents safe planning, return ok=false with the question. Otherwise return a result string with exactly these three labeled sections, under 2500 characters:
+Purpose: the intended use and decision this supports
+Required: numbered, observable criteria with evidence needed to verify each, including constraints
+Limitations: what may remain unknown without defeating that purpose and what would actually block acceptance
+Only the plan is due on this turn. No assignments or actions."""
+REVIEW = """Use the Leader's pre-work plan and the original objective together. Check the plan for omissions, extra conditions and weakened requirements. The Captain's objective controls. For each required criterion cite the evidence and state met, unmet or pending. Use pending only during work in progress. Distinguish the plan from proof of execution. Never change criteria after seeing results."""
+
+
+def parse_plan(text):
+    if not isinstance(text, str) or len(text) > 4500:
+        return None
+    cleaned = text.replace("**", "").strip()
+    headings = list(
+        re.finditer(
+            r"(?im)^[ \t#>*-]*(Purpose|Required|Limitations)[ \t]*:[ \t]*", cleaned
+        )
+    )
+    if [m[1].lower() for m in headings] != ["purpose", "required", "limitations"]:
+        return None
+    parts = {
+        m[1].lower(): cleaned[
+            m.end() : headings[i + 1].start() if i + 1 < len(headings) else None
+        ].strip()
+        for i, m in enumerate(headings)
+    }
+    if any(len(v) < 10 or not re.search(r"[a-zA-Z]", v) for v in parts.values()):
+        return None
+    return parts

@@ -100,7 +100,11 @@ def render_job(s, j, label):
             rows.append(f"{key}={j[key]}")
     if j.get("paths"):
         rows.append("Approved paths " + json.dumps(j["paths"]))
-    rows.append("Full task\n" + j["task"])
+    rows.append(
+        "Completed planning request (historical)"
+        if j.get("planning")
+        else "Full task\n" + j["task"]
+    )
     for n, v in attempts(s, j):
         engine = v.get("engine", {})
         agent = v["agent"]
@@ -142,6 +146,22 @@ def packet(s, cohort):
                 "Approved objective\n" + x["task"],
             ]
         )
+        if x.get("criteria"):
+            plan = x["criteria"]
+            rows.append(
+                "Pre-work criteria established by "
+                + plan["leader"]
+                + " · "
+                + plan["job"]
+                + " · "
+                + utc(plan["at"])
+                + "\nPurpose: "
+                + plan["purpose"]
+                + "\nRequired: "
+                + plan["required"]
+                + "\nLimitations: "
+                + plan["limitations"]
+            )
         refs = re.findall(r"\b[0-9a-f]{12}\b", x["task"])
         for key in dict.fromkeys(refs):
             j = s["jobs"].get(key)

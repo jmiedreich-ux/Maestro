@@ -226,6 +226,19 @@ def plan(s, p, task, when="Now", room="", paths=None, agent="", route=None):
     return x
 
 
+def queue_plan(s, x):
+    p = s["projects"][x["project"]]
+    leader = p["lead"]
+    check(
+        topics.capable(s, leader) and s["agents"][leader]["role"] == "Leader",
+        "Enable the project Leader before work.",
+    )
+    j = model.new_job(s, p, leader, acceptance.PLANNING)
+    j["planning"] = True
+    x["planning_job"] = j["id"]
+    register(s, x, j, 0, [], {})
+
+
 def launch(s, x):
     pid = x["project"]
     p = s["projects"][pid]
@@ -238,6 +251,8 @@ def launch(s, x):
     )
     check(not x["jobs"], "This assignment has started.")
     x.update(state="Active", sprint=ss["current"], progress=time.time())
+    x["agent"] = p["lead"]
+    queue_plan(s, x)
     j = model.new_job(s, p, x["agent"], x["task"])
     register(s, x, j, 0, x["paths"], x["route"])
     if x.get("room"):
@@ -368,6 +383,20 @@ def eligible(s, j):
         return True
     if x["state"] != "Active":
         return False
+    if x.get("planning_job"):
+        planner = s["jobs"][x["planning_job"]]
+        if planner["agent"] != s["projects"][x["project"]]["lead"]:
+            hold(s, x, "Project Leader changed after planning was queued.")
+            return False
+        if j.get("planning"):
+            if x.get("criteria") or j["id"] != planner["id"]:
+                return False
+        elif (
+            not x.get("criteria")
+            or planner["state"] != "done"
+            or not receipts.accepted(planner)
+        ):
+            return False
     if (
         x.get("case")
         and x["case"]["phase"] != "Reported"
@@ -473,6 +502,23 @@ def claim(s, out):
     spec = allowed_route(s, s["agents"][j["agent"]], j.get("temporary"), pol)
     j["engine"] = spec
     receipts.capture(s, j)
+    if j.get("planning"):
+        out["planning_objective"] = x["task"]
+        out["leader_instructions"] = acceptance.PLANNING
+        for key in (
+            "routing",
+            "queued",
+            "messages",
+            "project_discussion",
+            "conversation_rules",
+        ):
+            out.pop(key, None)
+        out["session"] = {
+            k: v for k, v in out["session"].items() if k in ("id", "thread")
+        }
+    elif x.get("criteria"):
+        out["acceptance_plan"] = x["criteria"]
+        out["approved_objective"] = x["task"]
     if j.get("review_of") and receipts.HEADER not in j.get("review_evidence", ""):
         report_id = j["review_of"]
         cohort = [
@@ -492,6 +538,7 @@ def claim(s, out):
         j["agent"] == s["projects"][x["project"]]["lead"]
         and not j.get("investigation")
         and not j.get("review_of")
+        and not j.get("planning")
     ):
         out["assignment_evidence"] = review_packet(s, [x])
     if j.get("investigation"):
@@ -529,7 +576,7 @@ def claim(s, out):
         assignment=x["id"],
         ownership=book(s)["owners"].get(x["project"], {}),
     )
-    if j.get("investigation"):
+    if j.get("investigation") or j.get("planning"):
         return
     out["leader_instructions"] = (
         out.get("leader_instructions", "")
@@ -553,6 +600,28 @@ def attach(s, j, children, d):
     if not x:
         return
     receipts.capture(s, j)
+    if j.get("planning"):
+        parts = acceptance.parse_plan(j.get("result", ""))
+        if j["state"] != "done" or not parts or children or not receipts.accepted(j):
+            hold(s, x, "Planning stopped · " + j.get("result", "")[:260])
+            return
+        check(
+            not x.get("criteria") and j["id"] == x["planning_job"], "Plan already set."
+        )
+        x["criteria"] = dict(**parts, leader=j["agent"], job=j["id"], at=j["ended"])
+        x["progress"] = time.time()
+        log(s, "Acceptance criteria", parts["purpose"][:170], x["project"])
+        from .conversations import notice
+
+        notice(
+            s,
+            s["projects"][x["project"]],
+            "Pre-work plan · " + j["result"],
+            j["agent"],
+            room=x.get("room") or None,
+            routine=True,
+        )
+        return
     if j.get("paths") and d.get("assignments"):
         paths = [
             path
@@ -778,6 +847,11 @@ def reconcile(s, lib, x):
     ):
         return
     tasks = [s["jobs"][i] for i in x["jobs"]]
+    if x.get("planning_job") and not x.get("criteria"):
+        planner = s["jobs"][x["planning_job"]]
+        if planner["state"] not in ("queued", "running"):
+            hold(s, x, "Pre-work criteria unavailable.")
+        return
     if x.get("case") and x["case"]["phase"] != "Reported":
         investigation.advance(s, x, lib)
         return
@@ -869,7 +943,9 @@ def reconcile(s, lib, x):
     if any(
         (j["id"], j["attempt"]) not in covered
         for j in tasks
-        if not j.get("review_of") and not j.get("investigation")
+        if not j.get("review_of")
+        and not j.get("investigation")
+        and not j.get("planning")
     ):
         if not x.get("case"):
             investigation.begin(s, x, ["Missing task review coverage"], checks)
@@ -1206,8 +1282,11 @@ def action(s, lib, d):
                     len(x["jobs"]) <= limits(s, pid)["tasks"] + x["extra"],
                     "Delegation limit reached.",
                 )
-                first = s["jobs"][x["jobs"][0]]
-                if len(x["jobs"]) == 1 and first["state"] in ("queued", "attention"):
+                work = [
+                    s["jobs"][i] for i in x["jobs"] if not s["jobs"][i].get("planning")
+                ]
+                first = work[0]
+                if len(work) == 1 and first["state"] in ("queued", "attention"):
                     if first["state"] == "attention":
                         receipts.capture(s, first)
                         model.dispatch(s, None, "retry", dict(id=first["id"]))
@@ -1280,6 +1359,10 @@ def action(s, lib, d):
                 not (j.get("investigation") or j.get("review_of"))
                 or target == p["lead"],
                 "Leader reviews stay with the project Leader.",
+            )
+            check(
+                not j.get("planning") or target == p["lead"],
+                "Only the Leader can plan work.",
             )
             if j["agent"] != target:
                 if j["state"] == "attention":
@@ -1402,5 +1485,6 @@ def adopt(s, j):
         reason="",
     )
     b["plans"][x["id"]] = x
+    queue_plan(s, x)
     register(s, x, j, 0, [], {})
     log(s, "Immediate assignment", j["task"][:160], pid)

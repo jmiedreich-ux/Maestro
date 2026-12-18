@@ -95,12 +95,12 @@ window.workforceOps=(()=>{
         (c.issue_status==="Draft available"?button("draftIssue","Review issue draft",x.id):""));
     };
     const rows=items=>items.map(x=>'<details class="op-fold"><summary>'+esc(x.task.slice(0,110))+' '+note((x.disposition==="LIMITED"?"Completed with limitations":x.state)+" · "+name(x.agent))+'</summary>'+
-      text(x.task)+(x.limitations?.length?summary("Documented limitations",x.limitations.map(text).join("")):"")+decision(x)+(x.case?note("Leader investigation · "+(x.case.outcome||x.case.phase)):"")+text(x.reason||x.receipt)+note(x.jobs.length+" tasks · "+x.cycles+" corrections · "+x.calls+" cloud task calls")+
+      text(x.task)+(x.criteria?summary("Purpose and acceptance criteria",note(name(x.criteria.leader)+" · "+date(x.criteria.at))+text(x.criteria.purpose)+"<b>Required</b>"+text(x.criteria.required)+"<b>Limitations and blockers</b>"+text(x.criteria.limitations)):x.planning_job?note("Awaiting Leader plan"):"")+(x.limitations?.length?summary("Documented limitations",x.limitations.map(text).join("")):"")+decision(x)+(x.case?note("Leader investigation · "+(x.case.outcome||x.case.phase)):"")+text(x.reason||x.receipt)+note(x.jobs.length+" tasks · "+x.cycles+" corrections · "+x.calls+" cloud task calls")+
       (x.paths.length?text("Write scope · "+x.paths.join(", ")):p.repo&&["Active","Next sprint","Backlog","Attention","Reviewing"].includes(x.state)?button("scope","Approve write paths",x.id):note("Read-only"))+
       (x.room?'<p><a href="#'+p.id+'/conversation/'+esc(x.room.split(".")[2])+'">Open conversation</a></p>':"")+
       (!x.jobs.length?'<div class="actions">'+["Now","Next sprint","Backlog"].filter(w=>w!==x.state).map(w=>button("move",w==="Now"?"Start now":w,x.id)).join("")+'</div>':"")+
       lines(x.jobs.map(i=>state.jobs[i]).filter(Boolean).map(j=>esc(name(j.agent)+" · "+j.state+" · "+j.task.slice(0,90))+note([j.engine?.model,j.engine?.level,j.artifact?.commit?.slice(0,10)].filter(Boolean).join(" · "))+
-        (["queued","attention"].includes(j.state)?button("delegate","Task settings",j.id):"")))+
+        (!j.planning&&["queued","attention"].includes(j.state)?button("delegate","Task settings",j.id):"")))+
       (x.state==="Attention"&&(x.case?.phase!=="Reported"||x.jobs.some(i=>state.jobs[i]?.review_of&&state.jobs[i].state==="attention"))?button("extend",x.case?.phase==="Reported"?"Review again":"Allow more attempts",x.id):"")+'</details>').join("");
     const sections=[["Current work",list.filter(x=>x.jobs.length&&x.state!=="Completed")],["Next sprint",list.filter(x=>x.state==="Next sprint")],["Backlog",list.filter(x=>x.state==="Backlog")]];
     const owners=Object.entries(o.owners?.[p.id]||{});

@@ -295,7 +295,7 @@ def sprint(s, p, reference="", key="", base="", head="", agent="dee"):
 
 
 def completed(s, j):
-    if j.get("review_of") or j.get("investigation"):
+    if j.get("planning") or j.get("review_of") or j.get("investigation"):
         return  # Disposition is consumed directly by the sprint gate.
     p = s["projects"][j["project"]]
     if p["status"] == "archived":
