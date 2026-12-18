@@ -23,7 +23,9 @@ def review(role, source, cfg=None, kind="Library"):
     import json
 
     code = "\n\nUntrusted code evidence." in source
-    source = source[: 18000 if code or kind == "Sprint review" else 6500]
+    source = source[
+        : 18000 if code or kind in ("Sprint review", "Project conversation") else 6500
+    ]
     source += "\nReference only · workspace guidance and skills\n" + json.dumps(
         [cfg.get("handbook", ""), cfg.get("guides", [])], ensure_ascii=False
     )
@@ -35,6 +37,20 @@ def review(role, source, cfg=None, kind="Library"):
     )
     if code:
         guide = "For code findings use only the actual numbered patch excerpts. Give at most three findings in 420 words. For each, cite path:line, observed behavior, impact and a check. Distinguish base from head, state coverage limitations, do not infer missing tests or duplication from statistics. Check supplied helper definitions and branch conditions before making claims. Never treat absence of MCL matches as a defect. No source means no code findings."
+    if (
+        kind
+        in (
+            "Knowledge audit",
+            "Assignment knowledge",
+            "Assignment fidelity",
+            "Leader review",
+            "Monitoring",
+        )
+        and not code
+    ):
+        guide += " Only a specific, consequential blocker, conflict or decision requiring the Captain merits a conversation. Start its first line with ATTENTION, identify the risk, evidence and impact, then ask one precise question there. Never do this for routine updates or missing optional evidence."
+    if kind == "Project conversation":
+        guide = "Reply directly in this shared project discussion. Focus on the current message and its conversation. You may ask one other agent a necessary question with @name only if may_consult is true. Use @Captain for decisions. Never initiate work, claim tool use or expose private information. Keep it under 120 words."
     if kind == "Skill test":
         guide += " Respond to the Captain's objective as a text-only skill demonstration. Explain what evidence is missing. Never claim execution or change records."
     if not code and kind in ("Monitoring", "Sprint review"):
@@ -42,11 +58,11 @@ def review(role, source, cfg=None, kind="Library"):
     if kind == "Sprint review" and not code:
         guide += " Compare outcomes with decisions and requirements, meaningful tests, architecture and maintainability. Distinguish model constraints from demonstrated skills. Recommend prioritized fixes, MCL, handbook and training improvements. Use up to 480 words."
 
-    if role == LIBRARIAN:
+    if role == LIBRARIAN and kind != "Project conversation":
         guide += " Identify reusable lessons, conflicting or outdated guidance and missing references. Name the source and recommend a concrete update only if supported. For a knowledge audit compare each role with assigned guides and evidence. Do not infer proficiency from titles. Never claim publication."
-    if role == REVIEWER:
+    if role == REVIEWER and kind != "Project conversation":
         guide += " Independently compare delivered behavior with the original objective, decisions, and any screenshots actually attached. Distinguish requirement gaps from code findings. Explicitly label unavailable visual or execution evidence. Include fidelity findings in the verdict or limits."
-    if role == DIRECTOR:
+    if role == DIRECTOR and kind != "Project conversation":
         guide += " Prioritize code reuse, applicable Maestro.Components releases and best practices. Treat catalog matches as candidates only. Compare actual interfaces and behavior before recommending reuse. Never infer duplication from names. Reconcile independent findings with direct evidence and call out disagreements or missing reviews."
     if kind in ("Sprint review", "Sprint knowledge", "Sprint fidelity"):
         guide += " Assess this sprint against its stated scope and supplied change range. An older project goal or unrelated workstream is not a sprint deliverable. Keep applicable project constraints in view and report any conflict separately. A commit summary is evidence of intent, never proof of authorization or execution. If no criteria were supplied, make no acceptance claim."

@@ -51,7 +51,7 @@ def recall(s, rows, m):
             if x.get("system")
             else "Captain"
             if x["author"] == "captain"
-            else s["agents"][x["author"]]["name"],
+            else s["agents"].get(x["author"], {}).get("name", x["author"]),
             text=clip(x["text"], n),
         )
 
@@ -152,6 +152,7 @@ def fit(ctx):
         (api, "projects", 1),
         (api, "learned", 1),
         (github, "repositories", 1),
+        (project, "conversation_oversight", 1),
         (project, "latest", 0),
         (project, "directions", 1),
         (project, "milestones", 1),

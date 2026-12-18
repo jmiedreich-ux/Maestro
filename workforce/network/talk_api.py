@@ -3,6 +3,19 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 
+class Topic(BaseModel):
+    action: Literal["create", "edit", "summary", "state", "flag", "resolve", "decision"]
+    project: str
+    id: str = ""
+    message: str = ""
+    state: str = ""
+    text: str = ""
+    title: str = ""
+    objective: str = ""
+    members: list[str] = Field(default_factory=list, max_length=24)
+    version: int = 0
+
+
 class Group(BaseModel):
     name: str
     project: str = "all"
@@ -86,6 +99,10 @@ def mount(api, store):
     @api.get("/conversations/{room}/entry/{message}")
     def entry(room: str, message: str):
         return change("entry", room=room, message=message)
+
+    @api.post("/conversations/topics")
+    def topic(d: Topic):
+        return change("topic", **d.model_dump())
 
     @api.post("/conversations/groups", status_code=201)
     def group(d: Group):

@@ -526,7 +526,7 @@ const select = (key, label, items, value) =>
   `<label>${label}<select name="${key}" required>${items.map((x) => `<option value="${esc(x.id || x)}" ${value === (x.id || x) ? "selected" : ""}>${esc(x.name || x)}</option>`).join("")}</select></label>`;
 const check = (key, label, v, yes) =>
   `<label class="check"><input type="checkbox" name="${key}" value="${v}" ${yes ? "checked" : ""}>${esc(label)}</label>`;
-function createAssignment(project,objective="",choices=vals(P),review){
+function createAssignment(project,objective="",choices=vals(P),review,origin={}){
   const projects=choices.filter(p=>p.status==="active");
   if(!projects.length)return toast("Open an active project first.");
   const current=projects.find(p=>p.id===project)||projects[0];
@@ -537,7 +537,7 @@ function createAssignment(project,objective="",choices=vals(P),review){
       const agent=leads.get(d.project);
       if(!agent||!A[agent]?.enabled||P[d.project]?.lead!==agent)throw Error("Check the project Leader and reopen this form.");
       if(review)return review({...d,agent});
-      return save("task",{...d,agent});
+      return save("task",{...d,agent,...(project===d.project?origin:{})});
     });
   const pick=modal.querySelector("[name=project]");
   const update=()=>{

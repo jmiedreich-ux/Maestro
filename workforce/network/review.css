@@ -397,3 +397,36 @@ html #mc-panel.quick-menu button[data-talk]:is(:hover,:focus-visible) {backgroun
  #modal:has(.trial-grid) form>.actions button {min-height:44px;padding:8px 10px;white-space:nowrap}
  #modal:has(.trial-grid) h2 {font-size:18px}
 }
+
+/* The project conversation switcher is shared by the desktop rail and phone drawer. */
+.topic-list{display:flex;flex-direction:column;gap:4px;min-width:0;padding:10px 0}
+.topic-list .topic-new{justify-content:center;margin:0 0 8px;color:var(--purple);font-weight:600}
+.topic-list h3,.topic-list summary{font-size:12px;font-weight:600;color:var(--muted);margin:14px 9px 5px;cursor:pointer}
+.topic-list a{display:flex;align-items:center;justify-content:space-between;gap:8px;border-radius:9px;padding:10px;text-decoration:none;color:var(--ink);font-size:14px;min-width:0}
+.topic-list a.selected{background:var(--light);color:var(--purple)}
+.topic-caption{min-width:0;flex:1}
+.topic-caption b,.topic-caption small{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.topic-caption b{font-weight:550}
+.topic-caption small{font-size:12px;color:var(--muted);margin-top:4px}
+.topic-pick{border:1px solid var(--border);border-radius:12px;padding:12px;max-height:32dvh;overflow:auto}
+.topic-pick summary{cursor:pointer}
+.topic-pick label{margin-top:12px}
+.topic-summary{overflow-wrap:anywhere;line-height:1.5}
+.topic-summary h3{margin:18px 0 6px}
+.topic-summary p{margin:6px 0}
+#topic-live:empty{display:none}
+#topic-live{color:var(--muted);padding:7px 16px;font-size:12px;overflow-wrap:anywhere}
+#topic-live:before{content:"";display:inline-block;width:7px;height:7px;background:#20ad88;border-radius:50%;margin-right:7px}
+.tc-shell[data-kind=channel] .tc-head .grow{min-width:0}
+@media(min-width:801px){
+ .tc-shell[data-kind=channel] .tc-side{width:clamp(230px,24%,320px)}
+ .tc-shell[data-kind=channel] .tc-head h2{font-size:17px}
+}
+@media(max-width:800px){
+ #mc-panel .topic-list a,#mc-panel .topic-list summary{min-height:44px;font-size:15px}
+ #mc-panel .topic-list summary{padding:10px 0;margin:4px 9px}
+ #mc-panel .topic-list h3{font-size:13px}
+ #mc-panel .topic-list a.selected{background:var(--light)}
+ #mc-panel .topic-list{max-height:64dvh;overflow:auto}
+}
+

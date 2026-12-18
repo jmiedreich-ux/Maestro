@@ -7,6 +7,7 @@ import time
 import model
 from . import (
     specialists,
+    topics,
     deferred,
     leadership,
     context as memory,
@@ -66,7 +67,7 @@ def scope(s, room, write=False):
                 "Membership changed. Start a new group.",
             )
     elif kind == "channel":
-        check(key in CHANNELS, "Unknown channel")
+        check(key in CHANNELS or room in topics.index(s), "Unknown conversation")
     else:
         require_entry(s["agents"], key)
         if write and p:
@@ -84,7 +85,7 @@ def canonical(room):
     kind, pid, key = room.split(".")
     if kind == "plan":
         return "dm." + pid + "." + key
-    return project_room(pid) if kind == "channel" else room
+    return project_room(pid) if kind == "channel" and key in CHANNELS else room
 
 
 def consolidate(s):
@@ -142,8 +143,23 @@ def mentions(s, p, text):
 def team_post(s, job, actor, tag, text):
 
     p = s["projects"][job["project"]]
-    post = append(s, project_room(p["id"]), actor, text)
-    question(s, p, actor, text, post)
+    signal = (
+        "job/" + job["id"]
+        if tag == "topic"
+        and re.search(
+            r"(?i)\b(blocked|blocker|risk|conflict|decision|regression|cannot|failure|dependency)\b",
+            text,
+        )
+        else ""
+    )
+    r = (
+        topics.route(s, p, actor, text, job, signal)
+        if signal or job.get("room")
+        else project_room(p["id"])
+    )
+    post = append(s, r, actor, text)
+    post.update(mention=bool(signal) or post["mention"], attention=bool(signal))
+    topics.after_reply(s, r, {}, post, p, work_update=True)
 
 
 def question(s, p, actor, text, post, members=None):
@@ -174,7 +190,7 @@ def report_feedback(s, d):
         (
             x
             for x in specialists.records(s)
-            if x["id"] == msg["report_id"] and project_room(x["project"]) == d["room"]
+            if x["id"] == msg["report_id"] and x["project"] == d["room"].split(".")[1]
         ),
         None,
     )
@@ -275,13 +291,16 @@ def summary(s):
         unseen = [m for m in rows if not m["seen"] and m["id"] not in routine]
         rooms[room] = dict(
             last=rows[-1]["at"],
+            version=topics.index(s).get(room, {}).get("version", 0),
             feedback=sum(m.get("feedback", {}).get("version", 0) for m in rows),
             activity=len(routine),
             answering=sum(m.get("status") == "answering" for m in rows),
             unread=len(unseen),
             mentions=sum(m["mention"] for m in unseen),
             pending=sum(m.get("status") in ("waiting", "answering") for m in rows),
-            failed=sum(m.get("status") == "failed" for m in rows),
+            failed=sum(
+                m.get("status") == "failed" and not m.get("resolved") for m in rows
+            ),
         )
     return dict(
         alerts=sorted(
@@ -303,6 +322,7 @@ def summary(s):
         deferred=deferred.summary(s),
         rooms=rooms,
         groups=data.get("groups", {}),
+        topics={r: topics.overview(s, r, item) for r, item in topics.index(s).items()},
         plans=data["plans"],
         decisions=data["decisions"],
         files={
@@ -389,7 +409,7 @@ def owner(s, op, d):
         members = (
             data["groups"][key]["members"]
             if kind == "group"
-            else (p["team"] if p else [])
+            else (topics.roster(s, p) if kind == "channel" else p["team"] if p else [])
         )
         shared = kind in ("channel", "group")
         if op == "history":
@@ -436,14 +456,18 @@ def owner(s, op, d):
                     "This reply is no longer pending",
                 )
                 m["status"] = "cancelled"
+                m.pop("remaining", None)
             else:
                 check(m.get("status") == "failed", "This request is not awaiting retry")
                 scope(s, room, True)
                 check(
                     not shared or m["target"] in members, "Agent left this conversation"
                 )
-                check(not p or m["target"] in p["team"], "Agent left this project")
-                check(s["agents"][m["target"]]["enabled"], "Enable the agent first")
+                check(
+                    not p or m["target"] in topics.roster(s, p),
+                    "Agent left this project",
+                )
+                check(topics.capable(s, m["target"]), "Enable the agent first")
                 check(
                     sum(x["target"] == m["target"] for _, x in pending(s)) < 12,
                     "This agent has twelve pending replies",
@@ -460,8 +484,16 @@ def owner(s, op, d):
                 and (quoted["parent"] == d.get("parent", "") or ref == d.get("parent")),
                 "Reply in the original conversation",
             )
+        if kind == "channel" and (
+            room in topics.index(s)
+            or topics.names(s, p, text)
+            or (quoted and quoted["author"] in specialists.ROLES)
+        ):
+            return topics.post(s, p, room, d, quoted)
         target = d.get("target", "") if shared else key
         if shared:
+            if kind == "channel":
+                members = p["team"]
             names = mentions(s, dict(team=members), text)
             check(not target or target in members, "Choose a participant")
             check(target or len(names) <= 1, "Choose one participant to answer")
@@ -660,6 +692,15 @@ def expire(s):
             _, p, _ = scope(s, room, True)
             if m.get("catchup") and m["target"] != p["lead"]:
                 raise ValueError
+            if m["target"] in specialists.ROLES:
+                limit = (
+                    m.get("deadline", 0)
+                    if m["status"] == "answering"
+                    else m["queued"] + 3600
+                )
+                if time.time() > limit:
+                    raise ValueError
+                continue
             if p and m["target"] not in p["team"]:
                 raise ValueError
             a = s["agents"][m["target"]]
@@ -728,7 +769,7 @@ def claim(s, actor, out):
             recalled["reply_to"] = dict(
                 author="Captain"
                 if ref["author"] == "captain"
-                else s["agents"][ref["author"]]["name"],
+                else topics.label(s, ref["author"]),
                 text=memory.clip(memory.effective(ref), 1000),
             )
     agent = s["agents"][actor]
@@ -742,6 +783,9 @@ def claim(s, actor, out):
             and s["agents"][i]["runtime"] in model.engines.TOOLS
         ]
         project["you_lead"] = p["lead"] == actor
+    if kind == "channel":
+        project = topics.scoped_project(s, p, room, m)
+        project.update(leader=topics.label(s, p["lead"]), you_lead=p["lead"] == actor)
     if kind == "group":
         group_ids = book(s)["groups"][key]["members"]
         project["can_reply"] = [
@@ -759,11 +803,23 @@ def claim(s, actor, out):
             for x in book(s)["rooms"].get(project_room(p["id"]), [])
             if not x.get("feedback", {}).get("dismissed")
         ]
+        project["conversation_oversight"] = [
+            dict(
+                title=v["title"],
+                state=topics.overview(s, r, v)["status"],
+                summary=topics.brief(s, r)["latest"][-1:],
+            )
+            for r, v in topics.index(s).items()
+            if v["project"] == p["id"] and v["state"] != "Completed"
+        ]
+        project["conversation_oversight"].sort(
+            key=lambda x: x["state"] != "Needs attention"
+        )
         project["recent_public_updates"] = [
             dict(
                 speaker="Workspace"
                 if x.get("system")
-                else s["agents"].get(x["author"], {}).get("name", "Captain"),
+                else topics.label(s, x["author"]),
                 text=memory.clip(memory.effective(x), 260),
                 at=x["at"],
             )
@@ -817,7 +873,7 @@ def claim(s, actor, out):
             if m.get("system")
             else "Captain"
             if m["author"] == "captain"
-            else s["agents"][m["author"]]["name"],
+            else topics.label(s, m["author"]),
             message=m["text"],
             may_consult=kind in ("channel", "group")
             and m["author"] == "captain"
@@ -881,7 +937,7 @@ def answer(s, actor, d):
         msg["mention"] = True
     if m["author"] == "captain" and not m.get("system"):
         msg["mention"] = True
-        if kind in ("channel", "group"):
+        if kind == "group":
             question(
                 s,
                 p,
@@ -890,13 +946,15 @@ def answer(s, actor, d):
                 msg,
                 book(s)["groups"][key]["members"] if kind == "group" else p["team"],
             )
+    if kind == "channel":
+        topics.after_reply(s, room, m, msg, p)
     if rid:
         msg["review"] = rid
     return {}
 
 
-def notice(s, p, text, author="captain", *, routine=False):
-    msg = append(s, project_room(p["id"]), author, text)
+def notice(s, p, text, author="captain", *, routine=False, room=None):
+    msg = append(s, room or project_room(p["id"]), author, text)
     msg.update(system=True, routine=routine, seen=routine and not msg["mention"])
     return msg
 
@@ -928,14 +986,25 @@ def progress(s):
             + " · "
             + memory.clip(j["task"].splitlines()[0], 110)
         )
+        dest = j.get("room")
+        if not first and j["state"] == "attention" and not dest:
+            dest = topics.route(s, p, j["agent"], j["task"], j, "job/" + j["id"])
         msg = notice(
             s,
             p,
             caption,
             j["agent"],
+            room=dest,
             routine=j["state"] in ("queued", "running", "done", "closed"),
         )
         msg["job"] = j["id"]
+        if dest in topics.index(s):
+            for old in data["rooms"][dest]:
+                if old.get("job") == j["id"] and old != msg:
+                    old["resolved"] = True
+            if j["state"] == "attention":
+                msg.update(attention=True, mention=True, seen=False)
+            topics.index(s)[dest]["version"] += 1
         if first:
             msg.update(at=j.get("ended", j.get("started", j["created"])), seen=True)
             changed.add(p["id"])
@@ -1012,16 +1081,25 @@ class Workspace(model.Store):
                             base=s.get("_specialists", {}).get("head", ""),
                             head=receipt["commit"],
                         )
-            if op in ("finish", "decision", "milestone", "edit", "leader_delivery"):
+            if op in ("finish", "decision", "milestone", "edit", "leader_delivery") or (
+                op in ("post", "topic", "answer", "resend")
+                and any(msg["target"] in specialists.ROLES for _, msg in pending(s))
+            ):
                 self.library.team.wake.set()
         return result
 
     def handle(self, s, actor, op, d):
         expire(s)
+        if not actor and op == "topic":
+            return topics.operation(s, d)
         if not actor and op == "report_feedback":
             return report_feedback(s, d)
         if not actor and op == "defer":
-            return deferred.change(s, d)
+            result = deferred.change(s, d)
+            if d["action"] == "save" and d.get("room") in topics.index(s):
+                deferred.source(s, d["room"], d["message"])["resolved"] = True
+                topics.index(s)[d["room"]]["version"] += 1
+            return result
         if not actor and op == "entry":
             m = deferred.source(s, d["room"], d["message"])
             return dict(
@@ -1101,7 +1179,7 @@ class Workspace(model.Store):
                             and p["budget"] >= 2,
                             "Local review unavailable or allowance exhausted.",
                         )
-                        specialists.add(
+                        referral = specialists.add(
                             s,
                             local[0]["agent"],
                             p,
@@ -1109,6 +1187,7 @@ class Workspace(model.Store):
                             field(local[0], "task", 3000),
                             leader=actor,
                         )
+                        referral["job"] = j["id"]
                         p["budget"] -= 2
                         d["assignments"] = []
                 if "rules" in d:
@@ -1128,7 +1207,28 @@ class Workspace(model.Store):
                         )
                     )
                     d.pop("lesson")
+        previous_jobs = set(s["jobs"]) if op in ("task", "finish") else None
         out = model.dispatch(s, actor, op, d)
+        if op == "task" and d.get("room"):
+            r = d["room"]
+            _, project, _ = scope(s, r, True)
+            check(
+                r in topics.index(s)
+                and project["id"] == d["project"]
+                and topics.index(s)[r]["state"] != "Completed",
+                "Choose an open project conversation.",
+            )
+            msg = deferred.source(s, r, d["message"])
+            s["jobs"][out["id"]]["room"] = r
+            msg.update(resolved=True, linked_job=out["id"])
+            topics.index(s)[r]["version"] += 1
+        if actor and op == "finish":
+            origin = s["jobs"][d["id"]].get("room")
+            if origin:
+                for jid in set(s["jobs"]) - previous_jobs:
+                    child = s["jobs"][jid]
+                    if child["project"] == s["jobs"][d["id"]]["project"]:
+                        child["room"] = origin
         if proposals:
             try:
                 leadership.submit(
@@ -1233,7 +1333,16 @@ class Workspace(model.Store):
                 out["session"],
                 recent=memory.ranked(out["session"]["recent"], out["job"]["task"], 2),
             )
-            out["messages"] = memory.ranked(out["messages"], out["job"]["task"], 4)
+            linked_id = out["job"].get("room")
+            out["messages"] = memory.ranked(
+                [
+                    msg
+                    for msg in out["messages"]
+                    if s["jobs"].get(msg.get("job"), {}).get("room") == linked_id
+                ],
+                out["job"]["task"],
+                4,
+            )
             if p["lead"] == actor:
                 out["routing"] = specialists.routing(
                     s, p, getattr(self, "library", None)
@@ -1258,9 +1367,21 @@ class Workspace(model.Store):
                     "If expertise is missing report a specific gap with ok=false and recommend bringing in a suitable outside agent, training or recruiting. Never silently guess, create agents or change membership. "
                     "Rules and lessons are proposals until reviewed by the Captain."
                 )
+            linked = out["job"].get("room")
+            if linked in topics.index(s):
+                out["briefing"] = topics.scoped_project(
+                    s, p, linked, dict(text=out["job"]["task"], id="")
+                )
+                ids = {j["id"] for j in topics.jobs(s, linked)}
+                out["messages"] = [x for x in out["messages"] if x.get("job") in ids]
+                out["queued"] = [j for j in out["queued"] if j["id"] in ids]
+                out["project"] = dict(p, goal=topics.index(s)[linked]["objective"])
+                if "routing" in out:
+                    out["routing"]["oversight"] = []
+                    out["routing"]["assignment_reviews"] = []
             out["conversation_rules"] = (
                 GUIDE
-                + " If the team needs a specific update, start your result with #general and one short team update. Report meaningful progress, a concrete blocker, or a specific review request. Never include private discussions, credentials or raw output. To ask for advice, mention one teammate by @name and ask a question. Put evidence on later lines. Otherwise omit the update."
+                + " If the team needs a specific update, start your result with #general and one short team update. Report meaningful progress, a concrete blocker, or a specific review request. Never include private discussions, credentials or raw output. To ask for advice, mention one teammate by @name and ask a question. Put evidence on later lines. For a material new blocker, conflict, regression or decision requiring the Captain, use #topic followed by the specific problem, impact and question on one line. Reuse the current discussion. Never start a topic for routine progress. Otherwise omit the update."
             )
             rows = [
                 dict(
@@ -1270,7 +1391,7 @@ class Workspace(model.Store):
                     at=x["at"],
                 )
                 for r, messages in book(s)["rooms"].items()
-                if r.startswith("channel." + p["id"] + ".")
+                if r == out["job"].get("room", project_room(p["id"]))
                 for x in messages[-12:]
                 if not x.get("feedback", {}).get("dismissed")
             ]
@@ -1291,7 +1412,7 @@ class Workspace(model.Store):
                 tag, _, text = first.partition(" ")
                 if (
                     tag.startswith("#")
-                    and tag[1:] in CHANNELS
+                    and tag[1:] in (*CHANNELS, "topic")
                     and tag != "#decisions"
                     and plain(text)
                 ):

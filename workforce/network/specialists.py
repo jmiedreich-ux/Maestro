@@ -414,6 +414,9 @@ def evidence(s, lib, row):
         "Sprint knowledge",
         "Sprint fidelity",
     )
+    linked = s["jobs"].get(row.get("job"), {}).get("room")
+    if linked:
+        jobs = [j for j in jobs if j.get("room") == linked]
     question = row["question"]
     packet = ["Project " + p["name"], row["kind"]]
     if sprint_scope:
@@ -435,7 +438,20 @@ def evidence(s, lib, row):
             if row.get("ref", {}).get("head") and row["ref"]["head"] in j["result"]
         ]
     else:
-        packet.extend([question, "Project background: " + p["goal"][:500]])
+        if linked:
+            from . import topics
+
+            summary = topics.brief(s, linked)
+            packet.extend(
+                [
+                    question,
+                    "Conversation objective: " + summary["objective"],
+                    "Conversation decisions: "
+                    + json.dumps(summary["decisions"], ensure_ascii=False)[:800],
+                ]
+            )
+        else:
+            packet.extend([question, "Project background: " + p["goal"][:500]])
     if row["kind"] == "Consultation":
         return "\n".join(packet)
     if row["agent"] == "dee":
@@ -822,6 +838,11 @@ def run(s, lib, op, d):
         )
         return dict(repo=p["repo"], head=head) if p.get("repo") and head else {}
     if op == "special_claim":
+        from . import topics
+
+        reply = topics.claim_specialist(s, lib)
+        if reply:
+            return reply
         knowledge_sweep(s, lib)
         monitor(s, d["changes"])
         published(s, d.get("head", ""))
@@ -896,6 +917,10 @@ def run(s, lib, op, d):
             )
         return claim_test(s)
     if op == "special_result":
+        from . import topics
+
+        if topics.special_reply(s, d):
+            return {}
         for test in s.get("_specialists", {}).get("tests", []):
             for run in test["runs"]:
                 if run["id"] == d["id"]:
@@ -981,20 +1006,72 @@ def run(s, lib, op, d):
             urgent = not answer or answer.lstrip(" \t\r\n*#_>!").upper().startswith(
                 "ATTENTION"
             )
+            job = s["jobs"].get(x.get("job"))
+            dest = job.get("room") if job else None
+            if urgent and answer and x["kind"] != "Sprint review" and not dest:
+                finding = next(
+                    (f for f in agent_data.get("findings", []) if f.get("matched")),
+                    None,
+                )
+                if finding:
+                    dest = topics.route(
+                        s,
+                        p,
+                        x["agent"],
+                        finding["finding"] + " · " + finding["impact"],
+                        job,
+                        "source/" + finding["file"] + "/" + str(finding["line"]),
+                    )
+            if (
+                urgent
+                and not dest
+                and x["kind"]
+                in (
+                    "Knowledge audit",
+                    "Assignment knowledge",
+                    "Assignment fidelity",
+                    "Leader review",
+                    "Monitoring",
+                )
+                and answer
+            ):
+                first = answer.splitlines()[0].strip("*# ")
+                if (
+                    re.match(r"(?i)^ATTENTION\b", first)
+                    and "?" in first
+                    and re.search(
+                        r"(?i)\b(conflict|blocked|regression|risk|decision|contradiction|incompatible)\b",
+                        first,
+                    )
+                ):
+                    dest = topics.route(
+                        s,
+                        p,
+                        x["agent"],
+                        first[:350],
+                        job,
+                        "finding/" + x["agent"] + "/" + first[:110],
+                    )
             post = notice(
                 s,
                 p,
                 label
                 + "\n"
                 + (answer or "Review failed. Check model access in Workforce."),
+                room=dest,
                 routine=not urgent and x["kind"] != "Sprint review",
             )
+            if dest in topics.index(s):
+                if urgent and topics.index(s)[dest]["state"] == "Completed":
+                    topics.index(s)[dest]["state"] = "Active"
+                post["author"] = x["agent"]
+                topics.index(s)[dest]["version"] += 1
             post["report_id"] = x["id"]
             post["report_model"] = x["model"]
             if x.get("contributors"):
                 post["contributors"] = x["contributors"]
             if urgent:
-                post.update(mention=True, seen=False)
+                post.update(mention=True, seen=False, attention=True)
             event(
                 s,
                 label + " · " + status,
@@ -1003,7 +1080,7 @@ def run(s, lib, op, d):
             )
             s["events"][-1]["report_id"] = x["id"]
             if x["leader"] and x["leader"] == p["lead"]:
-                new_job(
+                followup = new_job(
                     s,
                     p,
                     p["lead"],
@@ -1014,6 +1091,8 @@ def run(s, lib, op, d):
                         :3500
                     ],
                 )
+                if dest in topics.index(s):
+                    followup["room"] = dest
         return {}
     raise ValueError("Unknown specialist operation")
 

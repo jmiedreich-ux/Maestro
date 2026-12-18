@@ -544,7 +544,7 @@ def dispatch(s, actor, op, d):
                 ):
                     continue
                 session = sessions.setdefault(
-                    actor + ":" + p["id"],
+                    actor + ":" + p["id"] + (":"+j["room"] if j.get("room") else ""),
                     dict(
                         id=uid(),
                         project=p["id"],
@@ -659,7 +659,7 @@ def dispatch(s, actor, op, d):
         if ok and actor == p["lead"] and "rules" in d:
             p["rules"] = field(d, "rules", 4000, True)
         if ok and j.get("session"):
-            session = sessions[actor + ":" + p["id"]]
+            session = sessions[actor + ":" + p["id"] + (":"+j["room"] if j.get("room") else "")]
             session["turns"] += 1
             session["recent"] = (
                 session["recent"] + [dict(task=j["task"][:1000], result=result[:2000])]

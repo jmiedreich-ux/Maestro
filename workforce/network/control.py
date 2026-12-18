@@ -72,6 +72,8 @@ class Text(BaseModel):
 
 
 class Assignment(BaseModel):
+    room: str = ""
+    message: str = ""
     task: str
     agent: str = ""
 

@@ -3,13 +3,23 @@
 ## Choose an audience
 
 - Chat opens a private conversation with your primary Leader. Tap the name to change recipients or start a group. Use + and Conversation settings to switch between General and project conversations. Use + to invite participants to a separate group or add a Captain reference document to a selected project. Each scope keeps its own draft. Changing the default Leader keeps existing conversations and project leads intact.
-- Projects opens a shared conversation for the selected team. On a phone, tap the title for other project sections. Use the three dots to filter messages by one or more authors, ask the Leader for a catch-up, or message a participant. Filtering affects the display only. Tap a message for thread actions. A thread shows its entire loaded discussion. Load earlier messages to see older history.
+- Open a project for **Project chat**, including sprint reports and existing discussion. Select **New conversation** for an independent objective. On a phone, tap the conversation title to switch discussions or open Project sections. Use the three dots for Summary and filters.
 - A group includes the Captain and the chosen agents. It can be general or project-specific. Choose two or more agents. If project membership changes and someone leaves the team, the group becomes read-only. Start a new group to change participants. No previous conversation is copied into a new group.
 - Existing project channels are combined chronologically. Legacy planning history stays private with the original Leader in the corresponding project chat. Private chat content stays out of shared feeds. Only publish material you mean to share when submitting assignments, decisions or milestones.
 
+## Project conversations
+
+Start with a message. The first message supplies an editable title and objective. The project Leader is selected initially. Choose other chat-enabled team members or Workspace specialists under Participants. Project conversations are shared. Explicit @mentions take priority. Otherwise the selected agents answer the opening in sequence. Later messages go to the first participant unless you reply to someone or mention a different agent. Specialist replies use their configured providers and may incur cloud charges. Inventory workers cannot answer chat.
+
+Open **Summary** to see the objective, marked decisions, open questions, linked assignments and recent excerpts. Edit participants or the objective there. Use the message menu to mark a decision or flag or resolve an item. Decisions recorded here stay within this conversation. Project-wide decisions remain separate. Reading clears unread counts. Resolving an item clears attention. Complete or defer conversations from Summary and reopen them from the corresponding section. Deferring a conversation does not pause an executing job.
+
+The server shows queued and responding agents and actual linked assignment transitions. Creating an assignment from a message in the same project preserves its conversation link and isolates its job session. The Leader can review shared conversation summaries in the private project catch-up. Agents receive the current conversation, relevant approved project decisions and applicable guidance. Private chats and unrelated discussion history remain separate.
+
+An agent can raise a concrete blocker or request a decision using #topic on the first line of a work result. A significant specialist finding can also initiate discussion. The server looks for a linked assignment, previous incident or strong keyword overlap in the same project before opening a conversation. This matching is heuristic. New discussions are unread. Routine progress remains in activity and sprint reviews stay in Project chat.
+
 ## Work and decisions
 
-Type @ to see participants. Choose one agent or address them by name at the start. In shared conversations, a question or direct request without a recipient goes to the Leader if present and eligible. Ordinary updates need no answer. Reply keeps the discussion in place and addresses the original participant. Start thread creates a separate discussion. Tap a message and choose Create assignment to review the project and objective before submitting.
+Type @ to see participants. In Project chat and groups, a question or direct request without a recipient goes to the Leader if present and eligible. Ordinary updates need no answer. Reply keeps the discussion in place and addresses the original participant. Start thread creates a separate discussion. Tap a message and choose Create assignment to review the project and objective before submitting.
 
 More shows unread replies and @Captain mentions on mobile. The desktop sidebar links to them. These in-app alerts open the original message. The browser saves chat drafts, last screen, filters, threads and reading positions locally by console and owner. Explicit sign-out clears saved state. Saved state is ignored after seven days of inactivity. Avoid sensitive drafts on shared devices.
 

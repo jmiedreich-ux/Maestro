@@ -132,7 +132,7 @@ def deliver(s, actor):
         who = (
             "Captain"
             if msg["author"] == "captain"
-            else s["agents"][msg["author"]]["name"]
+            else c.topics.label(s, msg["author"])
         )
         if msg.get("system"):
             who = "Project activity"

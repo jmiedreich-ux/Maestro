@@ -118,7 +118,7 @@ window.githubDesk=(()=>{
       await window.leaderDesk.draft(d.leader,heading+" · "+repoName+(existing?" #"+x.number:""),change);
     });
   });
-  async function fromMessage(text,project){
+  async function fromMessage(text,project,handled){
     const candidates=project?[project]:vals(P).filter(p=>p.status==="active"&&repoOf(p));
     const initial=project&&repoOf(project)?project:null;
     if(!candidates.length||project&&!initial)throw Error("Link the project to a repository first.");
@@ -131,6 +131,7 @@ window.githubDesk=(()=>{
         const leader=P[d.project]?.lead;
         if(!target||repoOf(P[d.project])?.toLowerCase()!==target.name.toLowerCase()||!target.issues||target.archived||!A[leader]?.enabled)throw Error("Check the project, Leader and repository.");
         await window.leaderDesk.draft(leader,"Create issue · "+target.name,{op:"github_issue",repository:target.name,action:"create",title:d.title.trim(),body:d.body});
+        if(handled)await handled();
       });
     const picker=modal.querySelector("[name=project]");
     let target;
