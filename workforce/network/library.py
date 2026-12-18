@@ -4,7 +4,7 @@ import base64, hashlib, json, re, sqlite3, time, secrets
 from contextlib import contextmanager, closing
 from pathlib import Path
 from model import check, field
-from . import stewards, enrichment, components, agent_skills
+from . import specialists, stewards, enrichment, components, agent_skills
 from .context import terms
 
 from relay import CHUNK, LIMIT, clean_name, digest
@@ -40,6 +40,7 @@ class Library:
             db.executescript(components.SCHEMA)
             db.executescript(agent_skills.SCHEMA)
             db.execute("UPDATE work_checks SET status='Queued' WHERE status='Running'")
+            db.execute("UPDATE mcl_reviews SET status='Queued' WHERE status='Running'")
             self.expire(db)
 
     def start(self, notify):
@@ -342,7 +343,7 @@ class Library:
                     items=rows,
                     ownership=[dict(x) for x in db.execute("SELECT * FROM ownership")],
                     local=bool(self.team),
-                    model=stewards.MODEL,
+                    model="Per specialist in Workforce",
                     reviews=[
                         dict(x)
                         for x in db.execute(
@@ -476,7 +477,8 @@ class Library:
                 rid = uid()
                 goal = field(d, "goal", 1200) if role == stewards.REVIEWER else ""
                 db.execute(
-                    "INSERT INTO criteria VALUES(?,?,?)", (rid, goal, stewards.MODEL)
+                    "INSERT INTO criteria VALUES(?,?,?)",
+                    (rid, goal, specialists.engine(s, role)),
                 )
                 db.execute(
                     "INSERT INTO reviews VALUES(?,?,?,?,?,?)",

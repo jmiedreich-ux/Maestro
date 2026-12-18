@@ -73,7 +73,7 @@ class Text(BaseModel):
 
 class Assignment(BaseModel):
     task: str
-    agent: str
+    agent: str = ""
 
 
 class Assignee(BaseModel):
@@ -116,6 +116,7 @@ class Hub:
         self.app = create_api(self)
         self.changed = lambda: None
         self.store.notify = lambda: self.changed()
+        self.library.store = self.store
         self.library.start(self.store.notify)
         self.monitor_stop = threading.Event()
         self.monitor = threading.Thread(
@@ -363,6 +364,30 @@ def create_api(hub):
 
     def run(op, **d):
         return hub.store.run(op, d)
+
+    @api.get("/specialists/models")
+    def models():
+        from .specialists import installed
+
+        return installed()
+
+    @api.post("/specialists/{action}")
+    def specialist(action: str, d: dict):
+        from .specialists import installed
+
+        if action == "settings":
+            if (
+                d.get("model") not in installed()
+                or not isinstance(d.get("version"), int)
+                or not isinstance(d.get("effort"), str)
+            ):
+                raise ValueError("Choose an installed local model and depth.")
+        elif action != "ask":
+            raise ValueError("Unknown specialist action.")
+        result = hub.store.run("special_" + action, d)
+        if hub.library.team:
+            hub.library.team.wake.set()
+        return result
 
     @api.post("/agents", status_code=201)
     def create_agent(d: Agent):

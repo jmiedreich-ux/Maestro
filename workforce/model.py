@@ -57,7 +57,14 @@ def event(s, what, project="", agent="", kind="activity"):
     )
 
 
+def assignment_leader(s,p,d):
+    a=require_entry(s["agents"],p["lead"])
+    check(not d.get("agent") or d["agent"]==a["id"],"Project Leader changed. Reopen the assignment.")
+    check(a["enabled"] and a["role"]=="Leader","Enable the project Leader first.")
+    return a
+
 def new_job(s, p, agent, task, source="", batch=""):
+    check(s["agents"].get(agent,{}).get("role")!="Director of Engineering Excellence","The Director advises only.")
     check(agent in p["team"], "Assign a project member")
     j = dict(
         id=uid(),
@@ -584,6 +591,7 @@ def dispatch(s, actor, op, d):
                     isinstance(item, dict) and item.get("agent") != actor,
                     "Select another member",
                 )
+                check(A.get(item.get("agent"),{}).get("enabled"),"Choose an enabled agent.")
                 new_job(
                     s, p, field(item, "agent"), field(item, "task", 6000), actor, batch
                 )
@@ -686,7 +694,7 @@ def dispatch(s, actor, op, d):
         p = P[j["project"]]
         agent = field(d, "agent")
         check(
-            agent in p["team"] and A[agent]["enabled"], "Select an enabled team member"
+            agent in p["team"] and A[agent]["enabled"] and A[agent]["role"]!="Director of Engineering Excellence", "Select an enabled working team member"
         )
         check(
             j["agent"] != p["lead"], "Keep leader assignments with the project leader"
@@ -838,6 +846,8 @@ def dispatch(s, actor, op, d):
         return dict(id=p["id"])
     if op in ("task", "message", "status", "refill"):
         p = require_entry(P, d.get("project"))
+        if op == "task":
+            check(p["status"] == "active", "Resume the project first.")
         if op == "status":
             status = field(d, "status")
             check(status in ("paused", "active", "archived"), "Invalid status")
@@ -854,7 +864,7 @@ def dispatch(s, actor, op, d):
             event(s, field(d, "text", 3000), p["id"], kind="message")
         else:
             return {
-                "id": new_job(s, p, field(d, "agent"), field(d, "task", 6000))["id"]
+                "id": new_job(s,p,assignment_leader(s,p,d)["id"],field(d,"task",6000))["id"]
             }
         return {}
     if op in ("retry", "close"):

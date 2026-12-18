@@ -381,6 +381,7 @@ window.mcl=(()=>{
 
 // Captain-only management of Library guide assignments.
 window.agentSkills=(()=>{
+  const roster=()=>({...A,...Object.fromEntries((state.specialists||[]).map(x=>[x.id,x]))});
   const book=()=>state.skillBook||{guides:{},assigned:{}};
   const guide=id=>book().guides[id];
   const assigned=aid=>book().assigned[aid]||[];
@@ -409,8 +410,8 @@ window.agentSkills=(()=>{
   }
   function detail(x){
     if(x.kind!=="Skill"||x.status!=="Published")return "";
-    const linked=vals(A).filter(a=>assigned(a.id).some(r=>r.id===x.id));
-    return window.experience.link("library/skills","Browse skills")+panel("Assigned agents",linked.map(a=>'<a class="line" href="#'+esc(a.id)+'"><b>'+esc(a.name)+'</b></a>').join("")||empty("No assignments yet."),button("add","Assign to agent","",x.id));
+    const linked=vals(roster()).filter(a=>assigned(a.id).some(r=>r.id===x.id));
+    return window.experience.link("library/skills","Browse skills")+panel("Assigned agents",linked.map(a=>'<a class="line" href="#'+esc(A[a.id]?a.id:"team")+'"><b>'+esc(a.name)+'</b></a>').join("")||empty("No assignments yet."),button("add","Assign to agent","",x.id));
   }
   const option=(value,label)=>'<option value="'+esc(value)+'">'+esc(label)+'</option>';
   function add(aid,id){
@@ -418,10 +419,10 @@ window.agentSkills=(()=>{
     const choices=aid&&!id?eligible(aid).filter(g=>previous(aid,g)!==g.id):[];
     if(!aid&&!targets.length)return toast("No additional eligible agents.");
     if(!id&&!choices.length)return toast("No additional published skills available.");
-    const options=aid?choices.map(g=>option(g.id,g.title+" · v"+g.version+" · "+audience(g))):targets.map(k=>option(k,A[k].name));
+    const options=aid?choices.map(g=>option(g.id,g.title+" · v"+g.version+" · "+audience(g))):targets.map(k=>option(k,roster()[k].name));
     const picker=options.length?'<label>'+(aid?"Published skill":"Agent")+'<select required id="sk-picker"><option value="">Choose…</option>'+options.join("")+'</select></label>':"";
     let selection;
-    show(aid&&id?"Update skill":aid?"Add skill to "+esc(A[aid].name):"Assign to agent",
+    show(aid&&id?"Update skill":aid?"Add skill to "+esc(roster()[aid].name):"Assign to agent",
       picker+'<div id="sk-preview"></div><small>Guides support relevant work. Permissions and proficiency remain separate.</small>',aid&&id?"Update":"Assign",async()=>{
         if(!selection)throw Error("Choose a skill and agent.");
         await change(selection);
@@ -435,8 +436,8 @@ window.agentSkills=(()=>{
       const old=previous(a,g);
       selection={agent:a,id:g.id,previous:old};
       el.innerHTML='<b>'+name(g)+'</b><p>'+esc(audience(g)+" · "+(g.source||"Library"))+'</p>'+
-        (old?'<p>Replaces v'+guide(old).version+' for '+esc(A[a].name)+'. Earlier evidence stays in Experience.</p>':"")+
-        (A[a].runtime==="Host inventory"?"<p>This agent remains inventory only.</p>":"");
+        (old?'<p>Replaces v'+guide(old).version+' for '+esc(roster()[a].name)+'. Earlier evidence stays in Experience.</p>':"")+
+        (roster()[a].runtime==="Host inventory"?"<p>This agent remains inventory only.</p>":"");
     }
     if(selectEl)selectEl.onchange=preview;
     preview();
@@ -469,7 +470,7 @@ window.agentSkills=(()=>{
     if(!el)return;
     const {agent,guide:id,skill}=el.dataset;
     if(skill==="add")return add(agent,id);
-    show("Remove skill","<p>Remove "+name(guide(id))+" from "+esc(A[agent].name)+"?</p><small>The Library source and past evidence remain available.</small>","Remove",()=>change({agent,id,previous:id,remove:true}));
+    show("Remove skill","<p>Remove "+name(guide(id))+" from "+esc(roster()[agent].name)+"?</p><small>The Library source and past evidence remain available.</small>","Remove",()=>change({agent,id,previous:id,remove:true}));
   });
   return {profile,detail,ratingInput};
 })();

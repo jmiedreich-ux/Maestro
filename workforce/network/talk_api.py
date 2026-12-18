@@ -50,7 +50,7 @@ class Revision(BaseModel):
 
 
 class Direction(Text):
-    agent: str
+    agent: str = ""
 
 
 class File(BaseModel):

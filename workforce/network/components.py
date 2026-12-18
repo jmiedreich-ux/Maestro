@@ -214,7 +214,7 @@ def call(lib, s, op, d):
         return sync(lib)
     with lib.tx(op in ("mclPin", "mclDirector")) as db:
         if op == "mclDirector":
-            from . import stewards
+            from . import specialists, stewards
 
             check(lib.team, "Local review unavailable")
             check(
@@ -253,7 +253,7 @@ def call(lib, s, op, d):
                     "Queued",
                     "",
                     time.time(),
-                    stewards.MODEL,
+                    specialists.engine(s, stewards.DIRECTOR),
                 ),
             )
             lib.team.wake.set()

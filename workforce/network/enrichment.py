@@ -10,7 +10,7 @@ from model import check, field, require_entry
 from relay import source_path
 
 from . import github_link as gh
-from . import stewards
+from . import specialists, stewards
 from .context import terms
 
 SCHEMA = """
@@ -675,7 +675,7 @@ def report(lib, s, op, d):
                 suggestion=suggestion,
                 files=files,
                 local=bool(lib.team),
-                model=stewards.MODEL,
+                model=specialists.engine(s, stewards.REVIEWER),
             )
         if op == "checkwork":
             check(lib.team, "Local reviews unavailable")
@@ -718,7 +718,7 @@ def report(lib, s, op, d):
                     j["attempt"],
                     time.time(),
                     "Queued",
-                    stewards.MODEL,
+                    specialists.engine(s, stewards.REVIEWER),
                     packet,
                     "",
                     reference,

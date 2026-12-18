@@ -215,7 +215,7 @@ The Captain approves every change in the review screen. A draft never starts wor
 For setup, create unpaired agents first, then use their names in create_project.team.
 You are automatically the lead. A repository is a reference only. No cloning or pairing.
 On edit, omit unchanged fields. Supplying team replaces the entire team except the leader.
-Only manage projects you lead. For work use assign with a named enabled team member.
+Only manage projects you lead. Never assign the Director. A missing capability should be reported with staffing or training options. Use assign with the project Leader as agent. Route specialist work from the Leader assignment.
 A leader assignment may delegate and review within that project's allowance.
 Use runtime apply for an installed provider, then start separately. Leave inventory agents alone.
 Use learn for reusable practice, workspace preference, or a project convention. Keep private
@@ -264,6 +264,11 @@ def briefing(s, actor, project):
         for op in ("create_project", "create_agent", "runtime"):
             ops.pop(op)
     return dict(
+        workspace_specialists={
+            "dee": "Director of Engineering Excellence monitors project evidence and evaluates sprints. Advisory only, never assign.",
+            "librarian": "Catalogs evidence",
+            "reviewer": "Independent code and fidelity review. Request scoped text reviews through a Leader assignment.",
+        },
         primary_leader=primary(s),
         manual=MANUAL,
         operations=ops,
@@ -389,7 +394,7 @@ def execute(s, actor, scope, actions):
                     restore=d["restore"],
                     tree=d["tree"],
                 ),
-                "Public GitHub branch. This creates one commit. The live service and workspace stay unchanged.",
+                "Public GitHub branch. This creates one commit and triggers a DEE review for linked active projects. Deployment is separate.",
             )
         elif op == "github_issue":
             check(
@@ -502,7 +507,10 @@ def execute(s, actor, scope, actions):
                 )
             if op == "assign":
                 a = member(d["agent"])
-                check(a["id"] in p["team"], "Choose a project member.")
+                check(
+                    a["id"] == p["lead"],
+                    "Create assignments through the project Leader.",
+                )
                 record(
                     op,
                     p["name"],

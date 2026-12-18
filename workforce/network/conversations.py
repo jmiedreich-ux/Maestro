@@ -5,7 +5,15 @@ import secrets
 import time
 
 import model
-from . import deferred, leadership, context as memory, stewards, enrichment, components
+from . import (
+    specialists,
+    deferred,
+    leadership,
+    context as memory,
+    stewards,
+    enrichment,
+    components,
+)
 from model import check, event, field, require_entry, uid
 
 CHANNELS = (
@@ -572,8 +580,7 @@ def owner(s, op, d):
         return decision
     if op == "direct":
         check(p["status"] == "active", "Resume the project before assigning work")
-        a = require_entry(s["agents"], d["agent"])
-        check(a["enabled"], "Choose an enabled member")
+        a = model.assignment_leader(s, p, d)
         job = model.new_job(s, p, a["id"], field(d, "text", 3000))
         event(s, "Captain assigned work to " + a["name"], pid, kind="direction")
         return {"id": job["id"]}
@@ -908,10 +915,48 @@ class Workspace(model.Store):
             if not actor or not getattr(self, "library", None):
                 raise PermissionError
             return self.library.call(s, actor, d["action"], d["payload"])
+        if op.startswith("special_"):
+            if actor:
+                raise PermissionError
+            if op == "special_config":
+                return specialists.context(s, self.library, d["agent"])
+            return specialists.run(s, self.library, op, d)
         consolidate(s)
         progress(s)
         result = self.handle(s, actor, op, d)
         progress(s)
+        if specialists.active(getattr(self, "library", None)):
+            if op in ("decision", "milestone", "edit") and not actor:
+                pid = d.get("project") or d.get("id")
+                p = s["projects"].get(pid)
+                if p and p["status"] == "active":
+                    specialists.add(s, "dee", p, "Monitoring")
+            if (
+                op == "leader_delivery"
+                and d.get("receipt")
+                and d["receipt"].get("commit")
+            ):
+                receipt = d["receipt"]
+                for p in s["projects"].values():
+                    repo = (
+                        p.get("repo", "")
+                        .lower()
+                        .removeprefix("https://github.com/")
+                        .rstrip("/")
+                        .removesuffix(".git")
+                    )
+                    if p["status"] == "active" and repo in (
+                        receipt["repository"].lower(),
+                        receipt["repository"].split("/")[-1].lower(),
+                    ):
+                        specialists.sprint(
+                            s,
+                            p,
+                            "Published " + receipt["commit"],
+                            receipt["commit"] + p["id"],
+                        )
+            if op in ("finish", "decision", "milestone", "edit", "leader_delivery"):
+                self.library.team.wake.set()
         return result
 
     def handle(self, s, actor, op, d):
@@ -964,6 +1009,49 @@ class Workspace(model.Store):
                 and d.get("ok") is True
             ):
                 d = dict(d)
+                assignments = d.get("assignments", [])
+                if isinstance(assignments, list) and assignments:
+                    problem = specialists.invalid_delegation(
+                        s, p, assignments, getattr(self, "library", None)
+                    )
+                    if problem:
+                        d.update(
+                            ok=False,
+                            assignments=[],
+                            result="Delegation blocked. "
+                            + problem
+                            + " Review team capability or training needs.\n"
+                            + str(d.get("result", ""))[:28000],
+                        )
+                        assignments = []
+                        d.pop("rules", None)
+                        d.pop("lesson", None)
+                        lesson = ""
+                    local = [
+                        x
+                        for x in assignments
+                        if isinstance(x, dict) and x.get("agent") in specialists.ROLES
+                    ]
+                    if local:
+                        check(
+                            len(assignments) == 1 and local[0]["agent"] != "dee",
+                            "Request one independent review at a time. DEE cannot be assigned.",
+                        )
+                        check(
+                            specialists.active(getattr(self, "library", None))
+                            and p["budget"] >= 2,
+                            "Local review unavailable or allowance exhausted.",
+                        )
+                        specialists.add(
+                            s,
+                            local[0]["agent"],
+                            p,
+                            "Leader review",
+                            field(local[0], "task", 3000),
+                            leader=actor,
+                        )
+                        p["budget"] -= 2
+                        d["assignments"] = []
                 if "rules" in d:
                     rules = field(d, "rules", 4000, True)
                     d.pop("rules")
@@ -1008,6 +1096,10 @@ class Workspace(model.Store):
                     s["projects"][project["id"]].get("repo", "").strip()
                 )
         if op == "state":
+            out.pop("_specialists", None)
+            out["specialists"] = specialists.dashboard(
+                s, getattr(self, "library", None)
+            )
             out.pop("_talk", None)
             out["talk"] = summary(s)
             out.pop("_leadership", None)
@@ -1072,12 +1164,27 @@ class Workspace(model.Store):
             )
             out["messages"] = memory.ranked(out["messages"], out["job"]["task"], 4)
             if p["lead"] == actor:
+                out["routing"] = specialists.routing(
+                    s, p, getattr(self, "library", None)
+                )
+                out["team"].extend(
+                    dict(
+                        x,
+                        name=specialists.NAMES[x["id"]],
+                        scope="Independent review only",
+                        runtime="Local Ollama",
+                    )
+                    for x in out["routing"]["independent_text_reviews"]
+                )
                 out["approved_guidance"] = memory.ranked(
                     leadership.learned(s, p["id"]), out["job"]["task"], 5
                 )
                 out["leader_instructions"] = (
                     "Follow approved guidance within your assignment and permissions. "
-                    "Delegate only to enabled project members within the remaining allowance. "
+                    "State your routing decision and evidence. Assess skills, demonstrated proficiency, model and tool capabilities, workload, project familiarity and component ownership separately. "
+                    "Personally execute work within your competence or delegate bounded parts to qualified available project members. Review their results. Never assign the Director. "
+                    "Use one available specialist ID alone in assignments for a scoped text review, including evidence under 3000 characters. It returns to you for follow-up. Reserve one allowance per delegate plus one review. "
+                    "If expertise is missing report a specific gap with ok=false and recommend bringing in a suitable outside agent, training or recruiting. Never silently guess, create agents or change membership. "
                     "Rules and lessons are proposals until reviewed by the Captain."
                 )
             out["conversation_rules"] = (
@@ -1101,6 +1208,8 @@ class Workspace(model.Store):
         if actor and op == "finish" and len(s["events"]) > before:
             j = s["jobs"][d["id"]]
             enrichment.capture(s, j, lesson)
+            if specialists.active(getattr(self, "library", None)):
+                specialists.add(s, "dee", s["projects"][j["project"]], "Monitoring")
             for e in s["events"][before:]:
                 if e["kind"] in ("result", "alert"):
                     e["job"] = j["id"]

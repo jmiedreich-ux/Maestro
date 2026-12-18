@@ -92,15 +92,9 @@ window.githubDesk=(()=>{
       const url="https://github.com/jmiedreich-ux/"+repoName;
       const projects=Object.values(P).filter(p=>p.status==="active"&&[url,repoName,"jmiedreich-ux/"+repoName].some(n=>n.toLowerCase()===(p.repo||"").trim().replace(/\/$/,"").replace(/\.git$/i,"").toLowerCase()));
       if(!projects.length){toast("Link this repository to an active project first.");return;}
-      const members=p=>p.team.map(id=>A[id]).filter(a=>a?.enabled&&a.runtime!=="Host inventory");
-      const agents=p=>select("agent","Assign to",members(p),p.lead);
-      show("Assign work",'<p>'+esc(repoName)+' #'+x.number+' · '+esc(x.title)+'</p>'+select("project","Project",projects,projects[0].id)+'<div id="gh-assignee">'+agents(projects[0])+'</div>'+field("task","Work instructions","",true),"Review",async d=>{
-        const p=P[d.project];
-        if(!members(p).some(a=>a.id===d.agent))throw Error("Choose an enabled project member.");
-        await window.leaderDesk.draft(p.lead,"Work on "+repoName+" #"+x.number,{op:"assign",project:p.id,agent:d.agent,task:d.task.trim()+"\n"+url+"/issues/"+x.number});
+      return createAssignment(projects[0].id,x.title,projects,async d=>{
+        await window.leaderDesk.draft(d.agent,"Work on "+repoName+" #"+x.number,{op:"assign",project:d.project,agent:d.agent,task:d.task.trim()+"\n"+url+"/issues/"+x.number});
       });
-      modal.querySelector('[name=project]').onchange=e=>modal.querySelector("#gh-assignee").innerHTML=agents(P[e.target.value]);
-      return;
     }
     if(op==="link"){
       const projects=Object.values(P).filter(p=>p.status!=="archived");
@@ -136,5 +130,29 @@ window.githubDesk=(()=>{
       await window.leaderDesk.draft(d.leader,heading+" · "+repoName+(existing?" #"+x.number:""),change);
     });
   });
-  return {screen};
+  async function fromMessage(text,project){
+    const choices=(await get("")).filter(r=>r.issues&&!r.archived);
+    if(!choices.length)throw Error("No writable issue repositories available.");
+    const preferred=(project?.repo||"").replace(/\/$/,"").replace(/\.git$/i,"").split("/").pop();
+    const initial=choices.find(x=>x.name.toLowerCase()===preferred.toLowerCase());
+    const options=choices.map(x=>({id:x.name,name:x.name+(x.private?" · Private":" · Public")}));
+    if(!initial)options.unshift({id:"-choose-",name:"Choose a repository"});
+    const leader=project?.lead||state.leadership.primary;
+    if(!A[leader]?.enabled)throw Error("Enable the Leader first.");
+    show("Create issue",select("repository","Repository",options,initial?.name||"")+
+      field("title","Title",text.trim().split("\n")[0].slice(0,100))+
+      field("body","Description",text,true,true)+
+      '<small id="gh-visibility"></small>',"Review",async d=>{
+        const target=choices.find(x=>x.name===d.repository);
+        if(!target)throw Error("Choose a repository.");
+        await window.leaderDesk.draft(leader,"Create issue · "+target.name,{op:"github_issue",repository:target.name,action:"create",title:d.title.trim(),body:d.body});
+      });
+    const picker=modal.querySelector("[name=repository]");
+    const update=()=>{
+      const repo=choices.find(x=>x.name===picker.value);
+      $("#gh-visibility").textContent=!repo?"Select where to share this issue.":(repo.private?"Private repository. ":"Public repository. Anyone can read this issue. ")+"Check the title and description for private details before approving.";
+    };
+    picker.onchange=update;update();
+  }
+  return {screen,fromMessage};
 })();

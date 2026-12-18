@@ -21,7 +21,18 @@ def title(name):
     )
 
 
+def roster(s):
+    from .specialists import NAMES
+
+    return {
+        **s["agents"],
+        **{k: dict(id=k, name=name, enabled=True) for k, name in NAMES.items()},
+    }
+
+
 def visible(s, agent, scope):
+    if agent not in s["agents"] and agent in roster(s):
+        return scope == "workspace"
     if not s["agents"].get(agent, {}).get("enabled"):
         return False
     if scope == "workspace" or scope == "personal/" + agent:
@@ -38,7 +49,7 @@ def visible(s, agent, scope):
 
 def assign(lib, s, d):
     agent = field(d, "agent", 80)
-    require_entry(s["agents"], agent)
+    require_entry(roster(s), agent)
     item = field(d, "id", 64)
     remove = d.get("remove") is True
     with lib.tx(True) as db:
@@ -81,8 +92,7 @@ def assign(lib, s, d):
         lib.event(
             db,
             "",
-            ("Removed from " if remove else "Assigned to ")
-            + s["agents"][agent]["name"],
+            ("Removed from " if remove else "Assigned to ") + roster(s)[agent]["name"],
             item,
         )
         return dict(agent=agent, item=item, removed=remove)
@@ -99,13 +109,13 @@ def dashboard(lib, s):
             guide["title"] = title(row["name"])
             guide["eligible"] = [
                 a
-                for a in s["agents"]
+                for a in roster(s)
                 if row["status"] == "Published"
                 and row["readable"]
                 and visible(s, a, row["scope"])
             ]
             guides[row["id"]] = guide
-        assigned = {aid: [] for aid in s["agents"]}
+        assigned = {aid: [] for aid in roster(s)}
         if guides:
             evidence = enrichment.assessments(db)
             for row in db.execute("SELECT * FROM agent_skills ORDER BY name"):

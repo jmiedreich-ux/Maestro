@@ -469,7 +469,7 @@ function paint() {
             `<a class="panel pad" href="#${a.id}"><div class="row">${avatar(a)}${presence(a)}</div><h2>${esc(a.name)}</h2><p>${esc(a.role)}</p><small>${esc(a.runtime)} · ${esc(a.os || "Awaiting worker")}</small><small class="truncate">${esc(a.skills || "No specialties listed")}</small></a>`,
         )
         .join("") || empty("Add your first agent.")) +
-      "</div>",
+      "</div>"+(window.maestroNetwork?.specialists()||""),
     work: () =>
       title("Assignments", "Expand any assignment to see its result.") +
       tabs(["all", "queued", "running", "attention", "done", "closed"]) +
@@ -516,6 +516,27 @@ const select = (key, label, items, value) =>
   `<label>${label}<select name="${key}" required>${items.map((x) => `<option value="${esc(x.id || x)}" ${value === (x.id || x) ? "selected" : ""}>${esc(x.name || x)}</option>`).join("")}</select></label>`;
 const check = (key, label, v, yes) =>
   `<label class="check"><input type="checkbox" name="${key}" value="${v}" ${yes ? "checked" : ""}>${esc(label)}</label>`;
+function createAssignment(project,objective="",choices=vals(P),review){
+  const projects=choices.filter(p=>p.status==="active");
+  if(!projects.length)return toast("Open an active project first.");
+  const current=projects.find(p=>p.id===project)||projects[0];
+  const leads=new Map(projects.map(p=>[p.id,p.lead]));
+  show("Create assignment",select("project","Project",projects,current.id)+
+    field("task","Objective",objective,true)+'<small id="leader-note"></small>',
+    review?"Review":"Create assignment",async d=>{
+      const agent=leads.get(d.project);
+      if(!agent||!A[agent]?.enabled||P[d.project]?.lead!==agent)throw Error("Check the project Leader and reopen this form.");
+      if(review)return review({...d,agent});
+      return save("task",{...d,agent});
+    });
+  const pick=modal.querySelector("[name=project]");
+  const update=()=>{
+    const a=A[leads.get(pick.value)];
+    $("#leader-note").textContent=a?.enabled?a.name+" will coordinate this assignment. Only the objective is shared.":"Enable the project Leader first.";
+    modal.querySelector("[type=submit]").disabled=!a?.enabled;
+  };
+  pick.onchange=update;update();
+}
 function show(name, body, submit, fn) {
   modal.innerHTML = `<div class="row"><h2>${name}</h2>${btn("dismiss", "", "x", "link").replace("<button", '<button aria-label="Close"')}</div><form>${body}<div id="err" role="alert"></div>${submit ? `<div class="actions">${btn("dismiss", "Cancel")}<button class="primary" type="submit">${submit}</button></div>` : ""}</form>`;
   if (!modal.open) modal.showModal();
@@ -847,7 +868,7 @@ function action(op, id) {
         "Team member",
         P[j.project].team
           .map((x) => A[x])
-          .filter((x) => x.enabled && x.id !== j.agent),
+          .filter((x) => x.enabled && x.id !== j.agent && x.role!=="Director of Engineering Excellence"),
       ),
       "Reassign",
       (d) => save(op, { ...d, id }),
@@ -974,20 +995,7 @@ function action(op, id) {
       "Save",
       (d) => save(op, d),
     );
-  if (op === "task")
-    return show(
-      "Assign work",
-      select(
-        "agent",
-        "Assign to",
-        p.team.map((x) => A[x]),
-        p.lead,
-      ) +
-        field("task", "Objective", "", true) +
-        "<small>Queued work starts when a matching worker is available and the project is active.</small>",
-      "Queue assignment",
-      (d) => save(op, { ...d, project: id }),
-    );
+  if (op === "task")return createAssignment(id);
   if (op === "message")
     return show(
       "Leave a note",

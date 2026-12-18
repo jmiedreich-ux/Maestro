@@ -268,8 +268,8 @@ window.talk = (() => {
         break;
       case "team":
         body = panel(
-          "Project team",
-          p.team
+          "Leader",
+          [p.lead]
             .map(
               (a) =>
                 '<div class="line">' +
@@ -286,6 +286,9 @@ window.talk = (() => {
             .join(""),
           btn("edit", "Edit team", "pencil", "link", p.id),
         );
+        const others=p.team.filter(id=>id!==p.lead);
+        if(others.length)body+=panel("Project team",others.map(id=>'<div class="line">'+avatar(A[id])+link(id,esc(A[id].name))+" · "+esc(A[id].role)+link("messages/"+id+"/"+p.id,"Message")+"</div>").join(""));
+
         break;
       case "activity":
         body =
@@ -621,7 +624,7 @@ window.talk = (() => {
     const controls=($("#tc-form")?action(activity?"discuss":"reply","Reply",m.id,""):"")+
       (!thread? action("thread",replies||m.parent?"Open thread":"Start thread",m.parent||m.id,""):"")+
       (active?action("convert","Create assignment",m.id,"")+action("draft","Propose milestone",m.id,""):"")+
-      action("defer","Defer",m.id,"")+action("copyMessage","Copy text",m.id,"");
+      action("createIssue","Create issue",m.id,"")+action("defer","Defer",m.id,"")+action("copyMessage","Copy text",m.id,"");
     window.chatView.sheet("Message actions",controls);
   }
   function sprintNotice(project=""){
@@ -1066,6 +1069,7 @@ window.talk = (() => {
     if(op.startsWith("df"))return deferredAction(op,id);
     if(op==="quick")return quick(m);
     if(op==="defer")return deferForm(room,m);
+    if(op==="createIssue")return window.githubDesk.fromMessage(m.text,P[room.split(".")[1]]);
     if(op==="copyMessage"){
       try{await navigator.clipboard.writeText(m.text);toast("Copied.");}
       catch{show("Copy text",'<textarea readonly>'+esc(m.text)+'</textarea>',"");modal.querySelector("textarea").select();}
@@ -1218,29 +1222,7 @@ window.talk = (() => {
         }),
       );
     if (op === "direct" || op === "convert") {
-      const target=m?.target||m?.author||room.split(".")[2];
-      const destinations=vals(P).filter(x=>x.status==="active"&&x.team.some(i=>A[i].enabled));
-      const first=destinations.find(x=>x.id===p?.id)||destinations.find(x=>x.team.includes(target))||destinations[0];
-      if(!first)throw Error("Choose an active project with an enabled agent first.");
-      const recipient=proj=>{
-        const options=proj.team.map(i=>A[i]).filter(a=>a.enabled);
-        return select("agent","Assign to",options,options.find(a=>a.id===target)?.id||proj.lead);
-      };
-      show("Create assignment",
-          select("project","Project",destinations,first.id)+'<div id="tc-recipient">'+recipient(first)+'</div>'+
-          field("text", "Objective", m?.text || item?.text || "", true) +
-          "<small>This creates a team assignment. Only the objective above is shared. The rest of the conversation stays private.</small>",
-        "Create assignment",
-        async (d) => {
-          const {project,...task}=d;
-          await request("POST", docPath(project, "directions"), task);
-          modal.close();
-          await refresh(true);
-          toast("Assignment created.");
-        },
-      );
-      modal.querySelector("[name=project]").onchange=e=>$("#tc-recipient").innerHTML=recipient(P[e.target.value]);
-      return;
+      return createAssignment(P[room.split(".")[1]]?.id,m?.text||item?.text||"");
     }
     if (op === "upload")
       return show(

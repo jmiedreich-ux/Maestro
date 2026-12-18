@@ -215,3 +215,11 @@ html.mc-active[data-theme] .tc-head .mc-title {max-width:calc(100% - 160px)}
  html[data-theme] #mc-bar :is(a,button){font-size:clamp(10px,2.9vw,12px)}
  #mc-bar .tc-count{max-width:32px;overflow:hidden}
 }
+
+.sp-heading {margin:1.8rem 0 .8rem}
+.specialist {min-width:0;overflow-wrap:anywhere}
+.specialist .row,.specialist .actions {flex-wrap:wrap}
+.specialist .actions {gap:.4rem .9rem;margin:.6rem 0}
+.specialist summary {cursor:pointer;padding:.65rem 0}
+.specialist details details {padding:.45rem 0;border-top:1px solid #8883}
+.specialist .text {white-space:pre-wrap}

@@ -65,7 +65,7 @@ window.leaderDesk = (() => {
     current=r;
     const open=r.status==="Pending";
     const sprint=open&&r.actions[0].op==="github_sprint";
-    const links=(r.results||[]).map(x=>x.commit?'<a class="link" target="_blank" rel="noopener noreferrer" href="https://github.com/jmiedreich-ux/Maestro/commit/'+esc(x.commit)+'">View commit '+esc(x.commit.slice(0,10))+'</a>':x.repository?'<a class="link" href="#github/'+esc(x.repository.split('/')[1])+'/issue/'+x.number+'">Open GitHub issue #'+x.number+'</a>':x.project?'<a class="link" href="#'+esc(x.project)+'">Open project</a>':x.agent?'<a class="link" href="#'+esc(x.agent)+'">Open agent</a>':x.job?'<a class="link" href="#work">Open assignments</a>':x.lesson?'<a class="link" href="#approvals/lessons">View guidance</a>':"");
+    const links=(r.results||[]).map(x=>x.commit?'<a class="link" target="_blank" rel="noopener noreferrer" href="https://github.com/jmiedreich-ux/Maestro/commit/'+esc(x.commit)+'">View commit '+esc(x.commit.slice(0,10))+'</a>':x.repository?'<a class="link" href="#issues/'+esc(x.repository.split('/')[1])+'/issue/'+x.number+'">Open GitHub issue #'+x.number+'</a>':x.project?'<a class="link" href="#'+esc(x.project)+'">Open project</a>':x.agent?'<a class="link" href="#'+esc(x.agent)+'">Open agent</a>':x.job?'<a class="link" href="#work">Open assignments</a>':x.lesson?'<a class="link" href="#approvals/lessons">View guidance</a>':"");
     const history=(r.revisions||[]).map(x=>'<details><summary>Version '+x.version+' · '+esc(x.summary)+'</summary>'+x.actions.map(a=>'<p>'+esc(labels[a.op])+' · '+Object.entries(a).filter(([k,v])=>k!=="op" && v!=="").map(([k,v])=>esc(label(k))+' '+value(v)).join(' · ')+'</p>').join("")+'</details>').join("");
     showPanel(open?"Review proposal":r.status,
       '<h3>'+esc(r.summary)+'</h3><p>'+esc(person(r.leader))+' · '+esc(r.source)+' · Version '+r.version+'</p>'+
@@ -105,7 +105,8 @@ window.leaderDesk = (() => {
     const agentList=agents.map(a=>[a.id,a.name]).concat(earlier.filter(x=>x.op==="create_agent"&&x.name).map(x=>[x.name,x.name+" (new)"]));
     let list=spec.enum?.map(x=>[x,k==="scope"?scopeLabels[x]:x||"Default"]);
     if(k==="project") list=projectList;
-    if(k==="agent")list=agentList;
+    if(k==="agent"&&d.op==="assign")return '<input type="hidden" name="agent" value="'+esc(v)+'"><small>Project Leader</small>';
+    if(k==="agent")list=d.op==="reassign"?agentList.filter(([id])=>A[id]?.role!=="Director of Engineering Excellence"):agentList;
     if(k==="job")list=Object.values(state.jobs).filter(j=>["queued","attention"].includes(j.state)).map(j=>[j.id,project(j.project)+" · "+j.task.slice(0,85)]);
     const normalize=(raw,items)=>items.find(([id,name])=>id===raw||name.toLowerCase()===String(raw).toLowerCase())?.[0]||raw;
     if(k==="updated"&&v)return '<input type="hidden" name="updated" value="'+esc(v)+'">';
@@ -169,6 +170,7 @@ window.leaderDesk = (() => {
         if(el.disabled||k==="replaceTeam"||k==="team")continue;
         if(el.value || (k in old && ["notes","rules","repo","skills"].includes(k)))d[k]=el.value;
       }
+      if(d.op==="assign")d.agent=editing.leader;
       if(d.op==="create_project"||section.querySelector('[name="replaceTeam"]')?.checked)
         d.team=Array.from(section.querySelectorAll('[name="team"]:checked'),x=>x.value);
       return d;

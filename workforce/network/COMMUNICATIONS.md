@@ -9,7 +9,7 @@
 
 ## Work and decisions
 
-Type @ to see participants. Choose one agent or address them by name at the start. In shared conversations, a question or direct request without a recipient goes to the Leader if present and eligible. Ordinary updates need no answer. Reply keeps the discussion in place and addresses the original participant. Start thread creates a separate discussion. Tap a message and choose Create assignment to review the project, agent and objective before submitting.
+Type @ to see participants. Choose one agent or address them by name at the start. In shared conversations, a question or direct request without a recipient goes to the Leader if present and eligible. Ordinary updates need no answer. Reply keeps the discussion in place and addresses the original participant. Start thread creates a separate discussion. Tap a message and choose Create assignment to review the project and objective before submitting.
 
 More shows unread replies and @Captain mentions on mobile. The desktop sidebar links to them. These in-app alerts open the original message. The browser saves chat drafts, last screen, filters, threads and reading positions locally by console and owner. Explicit sign-out clears saved state. Saved state is ignored after seven days of inactivity. Avoid sensitive drafts on shared devices.
 
@@ -44,3 +44,9 @@ Timed reminders use device local time and show attention badges in Maestro. Late
 ## Issues
 
 Issues reads open and closed GitHub issues directly. Select a repository or use Issues in a linked project. GitHub stores issue state. Creating, editing, closing and reopening use the existing review flow. Assign work starts a separate Maestro assignment flow.
+
+## Leader routing and GitHub drafts
+
+Create assignment asks for a project and objective. The project Leader coordinates it. The server rejects stale recipients. A Leader weighs component familiarity, demonstrated skills, model capabilities and availability. The Leader can execute work, coordinate a team, or call one independent text specialist. An unavailable recipient or insufficient allowance puts work in attention. A capability gap calls for a staffing or training recommendation. A Leader cannot assign DEE.
+
+Choose Create issue from ••• on a message or activity update. Review the repository and its visibility, title and description before proceeding. Only the selected text pre-fills the draft. Review creates a pending proposal. Approve sends the reviewed fields to GitHub. Open the result in Issues.
