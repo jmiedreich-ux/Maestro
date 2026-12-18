@@ -11,6 +11,19 @@ NAMES = {"dee": "DEE", "librarian": "Librarian", "reviewer": "Code & Fidelity Re
 
 
 def installed():
+    names = ollama_models()
+    try:
+        with httpx.Client(timeout=4, trust_env=False) as cli:
+            r = cli.get(st.LOCAL4 + "/models")
+            r.raise_for_status()
+            if any(m["id"] == "qwen4-local" for m in r.json()["data"]):
+                names.insert(0, st.QWEN4)
+    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        pass
+    return names
+
+
+def ollama_models():
     try:
         with httpx.Client(timeout=4, trust_env=False) as cli:
             r = cli.get("http://127.0.0.1:11434/api/tags")
@@ -79,6 +92,7 @@ def active(lib):
 def dashboard(s, lib):
     online = active(lib)
     result = []
+    comparison_ids = {x["comparison"] for x in records(s) if x.get("comparison")}
     for k, role in ROLES.items():
         rows = [x for x in reversed(records(s)) if x["agent"] == k]
         if lib:
@@ -142,8 +156,15 @@ def dashboard(s, lib):
                 role=role,
                 skills=st.DUTIES[role],
                 status=status,
-                runtime="Local Ollama",
-                history=rows[:24],
+                runtime="Local llama.cpp"
+                if cfg["model"] == st.QWEN4
+                else "Local Ollama",
+                history=rows[:24]
+                + [
+                    x
+                    for x in rows[24:]
+                    if x.get("comparison") or x["id"] in comparison_ids
+                ],
                 **cfg,
             )
         )
@@ -336,7 +357,9 @@ def run(s, lib, op, d):
             from .conversations import notice
 
             label = NAMES[x["agent"]] + " · " + x["kind"]
-            urgent = not answer or answer.upper().startswith("ATTENTION")
+            urgent = not answer or answer.lstrip(" \t\r\n*#_>!").upper().startswith(
+                "ATTENTION"
+            )
             post = notice(
                 s,
                 p,
@@ -345,6 +368,8 @@ def run(s, lib, op, d):
                 + (answer or "Local review failed. Check the model in Workforce."),
                 routine=not urgent,
             )
+            post["report_id"] = x["id"]
+            post["report_model"] = x["model"]
             if urgent:
                 post.update(mention=True, seen=False)
             event(
@@ -413,6 +438,7 @@ def routing(s, p, lib):
             for x in records(s)
             if x["project"] == p["id"]
             and x["agent"] == "dee"
+            and not x.get("comparison")
             and x["kind"] != "Consultation"
             and x.get("answer")
         ][-2:],

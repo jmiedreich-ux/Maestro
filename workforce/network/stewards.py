@@ -7,6 +7,8 @@ from . import components
 LIBRARIAN = "Librarian"
 DIRECTOR = "Director of Engineering Excellence"
 MODEL = "qwen3.5:4b"
+QWEN4 = "Qwen4 35B-A3B"
+LOCAL4 = "http://127.0.0.1:18080/v1"
 REVIEWER = "Code & Fidelity Reviewer"
 REVIEW_DUTY = "Independently compare the stated requirements, implementation evidence and results. Report code defects and fidelity gaps separately. Cite the file, line or specific excerpt for each finding. Prioritize correctness, regressions, accessibility, interaction and fidelity to the approved design. Check relevant Maestro.Components reuse, exact version and naming. Distinguish observed facts from claims. Name missing evidence, including visual evidence you cannot see. Never certify unobserved behavior. Suggest only valuable checks using real data. Do not modify, approve or publish work."
 DUTIES = {
@@ -46,26 +48,45 @@ def review(role, source, cfg=None, kind="Library"):
         + cfg.get("memory", "")
     )
     with httpx.Client(trust_env=False, timeout=300) as cli:
-        r = cli.post(
-            "http://127.0.0.1:11434/api/chat",
-            json=dict(
-                model=cfg.get("model", MODEL),
-                stream=False,
-                think=False,
-                keep_alive="90s",
-                options=dict(
+        messages = [
+            dict(role="system", content=prompt),
+            dict(role="user", content=source),
+        ]
+        if cfg.get("model") == QWEN4:
+            r = cli.post(
+                LOCAL4 + "/chat/completions",
+                json=dict(
+                    model="qwen4-local",
+                    messages=messages,
+                    stream=False,
                     temperature=0.15,
-                    num_ctx=12288 if deep else 8192,
-                    num_predict=1050 if deep else 400,
+                    max_tokens=1050 if deep else 400,
+                    chat_template_kwargs={"enable_thinking": False},
                 ),
-                messages=[
-                    dict(role="system", content=prompt),
-                    dict(role="user", content=source),
-                ],
-            ),
-        )
-        r.raise_for_status()
-        answer = r.json()["message"]["content"].strip()
+            )
+            r.raise_for_status()
+            choice = r.json()["choices"][0]
+            answer = (choice["message"].get("content") or "").strip()
+            if choice.get("finish_reason") == "length" and answer:
+                answer += "\n\n[Length limit reached]"
+        else:
+            r = cli.post(
+                "http://127.0.0.1:11434/api/chat",
+                json=dict(
+                    model=cfg.get("model", MODEL),
+                    stream=False,
+                    think=False,
+                    keep_alive="90s",
+                    options=dict(
+                        temperature=0.15,
+                        num_ctx=12288 if deep else 8192,
+                        num_predict=1050 if deep else 400,
+                    ),
+                    messages=messages,
+                ),
+            )
+            r.raise_for_status()
+            answer = r.json()["message"]["content"].strip()
         if not answer:
             raise ValueError("No local answer")
         return answer[: 5000 if deep else 2400]

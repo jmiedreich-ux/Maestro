@@ -613,6 +613,56 @@ window.talk = (() => {
   const later=()=>data().deferred||[];
   const dueCount=()=>later().filter(x=>x.attention).length;
   const laterName=x=>x.when==="sprint"?"Next sprint":x.when==="someday"?"Someday":new Date(x.due*1000).toLocaleString();
+  const reports=()=> (state.specialists||[]).flatMap(a=>a.history);
+  function formatted(text){
+    const inline=s=>esc(s).replace(/\x60([^\x60]+)\x60/g,"<code>$1</code>").replace(/\*\*([^*]+)\*\*/g,"<strong>$1</strong>");
+    let html="",list="",table=false;
+    function close(){if(list)html+="</"+list+">";list="";}
+    for(const line of text.split(/\r?\n/).map(s=>s.trim())){
+      if(/^\|.*\|$/.test(line)){
+        close();
+        if(/^[| :\-]+$/.test(line))continue;
+        const cell=table?"td":"th";
+        if(!table)html+='<table>';
+        table=true;
+        html+="<tr>"+line.slice(1,-1).split("|").map(x=>"<"+cell+">"+inline(x.trim())+"</"+cell+">").join("")+"</tr>";
+        continue;
+      }
+      if(table){html+="</table>";table=false;}
+      if(!line)continue;
+      const item=line.match(/^([-*•]|\d+[.)])\s+(.+)/);
+      if(item){
+        const next=/^\d/.test(item[1])?"ol":"ul";
+        if(next!==list){close();list=next;html+="<"+list+">";}
+        html+="<li>"+inline(item[2])+"</li>";
+      }else{
+        close();
+        if(/^#{1,6}\s/.test(line)||/^\*\*[^*]+\*\*:?$/.test(line))html+="<h3>"+inline(line.replace(/^#+\s*/,""))+"</h3>";
+        else if(!/^[-*]{3,}$/.test(line))html+="<p>"+inline(line)+"</p>";
+      }
+    }
+    close();return html+(table?"</table>":"");
+  }
+  function reportCard(m){
+    if(!m.system)return "";
+    const parts=m.text.match(/^(DEE|Librarian|Code & Fidelity Reviewer) · (Sprint review|Monitoring|Leader review)\n([\s\S]+)/);
+    if(!parts)return "";
+    const row=reports().find(x=>m.report_id?x.id===m.report_id:x.answer===parts[3]);
+    const model=m.report_model||row?.model||"";
+    const flag=/^[\s*#_>!]*attention\b/i.test(parts[3]);
+    const summary=parts[3].replace(/^[\s*#_>!]*attention[\s*:!-]*/i,"").replace(/[*#\x60]/g,"").replace(/\s+/g," ").trim();
+    return '<section class="sr-card"><b>'+esc(parts[1]+" · "+parts[2])+'</b> '+(flag?pill("Attention","warn"):"")+
+      '<small>'+esc(model)+'</small><div class="sr-excerpt">'+esc(summary.slice(0,148)+(summary.length>148?"…":""))+'</div>'+
+      '<button class="link" type="button" data-talk="report" data-value="'+esc(m.id)+'">View report</button></section>';
+  }
+  function openReport(row){
+    const group=row.comparison||row.id;
+    const options=reports().filter(x=>x.id===group||x.comparison===group);
+    const switcher=options.length>1?'<div class="sr-tabs">'+options.map(x=>'<button type="button" data-sr="'+esc(x.id)+'" aria-pressed="'+(x.id===row.id)+'">'+esc(x.model+(x.id===group?" · Original":""))+'</button>').join("")+'</div>':"";
+    show(esc(row.kind),'<div class="sr-body">'+switcher+'<small>'+esc([P[row.project]?.name,row.model,new Date(row.at*1000).toLocaleString()].filter(Boolean).join(" · "))+'</small>'+
+      (row.comparison?'<small>Same sprint evidence · comparison run</small>':"")+formatted(row.answer)+'</div>',"");
+    modal.querySelectorAll("[data-sr]").forEach(b=>b.onclick=()=>openReport(options.find(x=>x.id===b.dataset.sr)));
+  }
   const moreActions=id=>'<button type="button" class="link tc-quick" aria-label="Message actions" aria-haspopup="dialog" data-talk="quick" data-value="'+esc(id)+'">•••</button>';
   const findMessage=id=>history.find(x=>x.id===id)||(activityState.room===room&&activityState.rows.find(x=>x.id===id))||(threadSource?.room===room&&threadSource.message.id===id?threadSource.message:null);
   let threadSource=null;
@@ -726,7 +776,7 @@ window.talk = (() => {
     const rows=activityState.rows.filter(x=>!members().length||members().includes(x.author));
     list.innerHTML=(rows.map(x=>
       '<div class="tc-event" data-activity="'+esc(x.id)+'"><div class="grow"><small>'+esc(day(x.at)+" · "+stamp(x.at))+'</small><div>'+
-      mark(x.text)+'</div></div>'+(moreActions(x.id))+'</div>'
+      (reportCard(x)||mark(x.text))+'</div></div>'+(moreActions(x.id))+'</div>'
     ).join("")||empty("No activity matches the current filter."))+
       (activityState.more?action("olderActivity","Earlier activity"):"");
     list.scrollTop=activityState.top;
@@ -863,7 +913,7 @@ window.talk = (() => {
           const controls=(!thread&&replies.length?action("thread",replies.length+(replies.length===1?" reply":" replies")+count(replies.filter(x=>!x.seen).length),m.id):"")+moreActions(m.id);
           return (
             head +
-            `<article class="tc-msg ${m.system?"tc-update":""} ${captain ? "from-owner" : "from-agent"} ${grouped ? "grouped" : ""}" data-msg="${m.id}">${grouped ? "<time>" + stamp(m.at) + "</time>" : who}<div class="grow">${m.system ? '<div class="tc-author"><b>'+(m.followup?"Deferred follow-up":"Project update")+'</b><time>'+stamp(m.at)+'</time></div>' : grouped ? "" : '<div class="tc-author"><b>' + esc(agentName(m.author)) + "</b><small>" + esc(captain ? "Captain" : A[m.author].role) + "</small><time>" + stamp(m.at) + "</time>" + (m.intent === "Suggest" ? pill("Suggestion") : "") + "</div>"}${m.activity_quote?'<div class="tc-quote">↩ Project update · '+esc(m.activity_quote)+"</div>":ref&&(captain||!adjacent)?'<div class="tc-quote">↩ '+esc(agentName(ref.author)+" · "+ref.text.slice(0,65))+"</div>":""}<p>${mark(m.text)}</p>${window.leaderDesk?.inline(m.review) || ""}${status ? '<div class="tc-status">' + esc(status) + (m.status === "failed" ? action("retry", "Retry", m.id) + action("cancel", "Dismiss", m.id) : m.status === "cancelled" ? "" : action("cancel", "Cancel reply", m.id)) + "</div>" : ""}<div class="tc-tools ${replies.length ? "shown" : ""}">${controls}</div></div></article>`
+            `<article class="tc-msg ${m.system?"tc-update":""} ${captain ? "from-owner" : "from-agent"} ${grouped ? "grouped" : ""}" data-msg="${m.id}">${grouped ? "<time>" + stamp(m.at) + "</time>" : who}<div class="grow">${m.system ? '<div class="tc-author"><b>'+(m.followup?"Deferred follow-up":"Project update")+'</b><time>'+stamp(m.at)+'</time></div>' : grouped ? "" : '<div class="tc-author"><b>' + esc(agentName(m.author)) + "</b><small>" + esc(captain ? "Captain" : A[m.author].role) + "</small><time>" + stamp(m.at) + "</time>" + (m.intent === "Suggest" ? pill("Suggestion") : "") + "</div>"}${m.activity_quote?'<div class="tc-quote">↩ Project update · '+esc(m.activity_quote)+"</div>":ref&&(captain||!adjacent)?'<div class="tc-quote">↩ '+esc(agentName(ref.author)+" · "+ref.text.slice(0,65))+"</div>":""}${reportCard(m)||"<p>"+mark(m.text)+"</p>"}${window.leaderDesk?.inline(m.review) || ""}${status ? '<div class="tc-status">' + esc(status) + (m.status === "failed" ? action("retry", "Retry", m.id) + action("cancel", "Dismiss", m.id) : m.status === "cancelled" ? "" : action("cancel", "Cancel reply", m.id)) + "</div>" : ""}<div class="tc-tools ${replies.length ? "shown" : ""}">${controls}</div></div></article>`
           );
         })
         .join("") || empty(loaded ? (selected.length?"No matching messages in this view.":"No messages yet.") : "Loading messages…"));
@@ -1067,6 +1117,10 @@ window.talk = (() => {
       item = p && currentPlan(p).find((x) => x.id === id);
     const path = (s) => docPath(projectId, s);
     if(op.startsWith("df"))return deferredAction(op,id);
+    if(op==="report"&&m){
+      const [label,...lines]=m.text.split("\n"),answer=lines.join("\n");
+      return openReport(reports().find(x=>m.report_id?x.id===m.report_id:x.answer===answer)||{id:m.id,kind:label,model:m.report_model,at:m.at,project:room.split(".")[1],answer});
+    }
     if(op==="quick")return quick(m);
     if(op==="defer")return deferForm(room,m);
     if(op==="createIssue")return window.githubDesk.fromMessage(m.text,P[room.split(".")[1]]);
@@ -1252,7 +1306,7 @@ window.talk = (() => {
     if (b)
       click(b.dataset.talk, b.dataset.value).catch((err) => toast(err.message));
   });
-  return { boot, restore, alerts, snapshot,clear(){try{localStorage.removeItem(cache)}catch{}cache=null;},
+  return { openReport, boot, restore, alerts, snapshot,clear(){try{localStorage.removeItem(cache)}catch{}cache=null;},
     savedFilter:()=>shelf.pages[location.hash]?.filter||"all",
     projectPage, activity, messages, feed, inbox, remember, after, refreshFocused, sprintNotice, deferredPage,dueCount };
 })();

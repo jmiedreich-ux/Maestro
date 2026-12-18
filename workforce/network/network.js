@@ -3,12 +3,15 @@ window.maestroNetwork = (() => {
     if(!state.specialists?.length)return "";
     const control=(x,op,label)=>'<button type="button" class="link" data-special="'+op+'" data-role="'+x.id+'">'+esc(label)+'</button>';
     const card=x=>{
+      const pair=x.history.find(r=>r.comparison);
       const history=x.history.map(row=>'<details id="sp-'+esc(row.id)+'"><summary>'+esc([P[row.project]?.name,row.kind,row.status].filter(Boolean).join(" · "))+'</summary><small>'+esc(new Date(row.at*1000).toLocaleString())+' · '+esc(row.model||x.model)+'</small>'+
+        (row.project&&row.answer?'<button type="button" class="link" data-read-report="'+esc(row.id)+'">View report</button></details>':
         (row.question?'<p class="text">'+esc(row.question)+'</p>':"")+
-        '<div class="text">'+esc(row.answer||(row.status==="Failed"?"Review failed. Check local model settings.":""))+'</div></details>').join("");
+        '<div class="text">'+esc(row.answer||(row.status==="Failed"?"Review failed. Check local model settings.":""))+'</div></details>')).join("");
       return '<section class="panel pad specialist"><div class="row"><h2 class="grow">'+esc(x.name)+'</h2>'+pill(x.status,x.status==="Needs attention"?"warn":"")+'</div>'+
         '<small>'+esc(x.id==="dee"?x.role+" · Advisory only":x.id==="reviewer"?"Independent review":"Knowledge and cataloging")+'</small>'+
         '<p>'+esc(x.runtime+" · "+x.model)+'</p><div class="actions">'+control(x,"ask","Consult")+control(x,"settings","Model & guidance")+
+        (pair?'<button type="button" class="link" data-read-report="'+esc(pair.id)+'">Compare reports</button>':"")+
         (x.id==="dee"?control(x,"sprint","Sprint review"):"")+'</div>'+
         '<details id="duties-'+x.id+'"><summary>Responsibilities</summary><p>'+esc(x.skills)+'</p><small>'+esc(x.memory||"")+'</small></details>'+
         '<details id="guides-'+x.id+'"><summary>Library skills</summary>'+window.agentSkills.profile({...x,enabled:true})+'</details>'+
@@ -17,6 +20,8 @@ window.maestroNetwork = (() => {
     return '<h2 class="sp-heading">Workspace specialists</h2><div class="teamgrid">'+state.specialists.map(card).join("")+'</div>';
   }
   document.addEventListener("click",async e=>{
+    const read=e.target.closest("[data-read-report]");
+    if(read)return window.talk.openReport(state.specialists.flatMap(x=>x.history).find(x=>x.id===read.dataset.readReport));
     const button=e.target.closest("[data-special]");
     if(!button)return;
     const op=button.dataset.special;
