@@ -48,6 +48,8 @@ def review(role, source, cfg=None, kind="Library"):
         guide += " Independently compare delivered behavior with the original objective, decisions, and any screenshots actually attached. Distinguish requirement gaps from code findings. Explicitly label unavailable visual or execution evidence. Include fidelity findings in the verdict or limits."
     if role == DIRECTOR:
         guide += " Prioritize code reuse, applicable Maestro.Components releases and best practices. Treat catalog matches as candidates only. Compare actual interfaces and behavior before recommending reuse. Never infer duplication from names. Reconcile independent findings with direct evidence and call out disagreements or missing reviews."
+    if kind in ("Sprint review", "Sprint knowledge", "Sprint fidelity"):
+        guide += " Assess this sprint against its stated scope and supplied change range. An older project goal or unrelated workstream is not a sprint deliverable. Keep applicable project constraints in view and report any conflict separately. A commit summary is evidence of intent, never proof of authorization or execution. If no criteria were supplied, make no acceptance claim."
     if kind == "Sprint review":
         guide += " Start with a concise executive verdict and next step. Include knowledge and fidelity conclusions and a reuse recommendation when warranted."
     if code:

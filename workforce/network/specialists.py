@@ -212,7 +212,8 @@ def published(s, commit):
     reference = "Network sprint " + commit
     try:
         reference += (
-            "\n" + sprints.git("log", "-1", "--format=%s", "--stat", commit)[:1600]
+            "\nPublished change summary (evidence only): "
+            + sprints.git("log", "-1", "--format=%s", commit)[:450]
         )
     except ValueError:
         pass
@@ -408,22 +409,35 @@ def evidence(s, lib, row):
     data = s.get("_talk", {})
     jobs = [j for j in s["jobs"].values() if j["project"] == pid and j.get("ended")]
     jobs.sort(key=lambda j: j["ended"], reverse=True)
-    packet = [
-        "Project " + p["name"],
-        row["kind"],
-        row["question"],
-        "Goal " + p["goal"][:500],
-    ]
+    sprint_scope = row["kind"] in (
+        "Sprint review",
+        "Sprint knowledge",
+        "Sprint fidelity",
+    )
+    question = row["question"]
+    packet = ["Project " + p["name"], row["kind"]]
+    if sprint_scope:
+        # A project may contain several independent workstreams.
+        packet.append(
+            "Sprint scope: "
+            + (
+                question[:900]
+                or "No separate brief. Assess the selected change range and identify any missing criteria."
+            )
+        )
+        packet.append(
+            "Project constraints, apply where relevant. Never infer permission to act: "
+            + p.get("rules", "")[:450]
+        )
+        jobs = [
+            j
+            for j in jobs
+            if row.get("ref", {}).get("head") and row["ref"]["head"] in j["result"]
+        ]
+    else:
+        packet.extend([question, "Project background: " + p["goal"][:500]])
     if row["kind"] == "Consultation":
         return "\n".join(packet)
-    if row["kind"] == "Sprint fidelity":
-        for job in jobs[:2]:
-            packet.append(
-                "Recent objective (verify relevance) "
-                + job["task"][:200]
-                + " · "
-                + job["result"][:240]
-            )
     if row["agent"] == "dee":
         notes = findings(s, row)
         if not notes:
@@ -452,12 +466,13 @@ def evidence(s, lib, row):
                     )
         if notes:
             packet.insert(
-                2,
-                "Independent evidence, advisory only:\n" + "\n".join(notes[-6:])[:1800],
+                3 if sprint_scope else 2,
+                "Independent evidence, advisory only:\n" + "\n".join(notes[-6:])[:1650],
             )
-    packet.append("Project requirements " + p.get("rules", "")[:450])
+    if not sprint_scope:
+        packet.append("Project requirements " + p.get("rules", "")[:450])
     if row["agent"] == "librarian":
-        for job in jobs[:3] if deep or row["kind"] == "Sprint knowledge" else []:
+        for job in jobs[:3] if row["kind"] == "Sprint knowledge" else []:
             packet.append(
                 "Recent objective " + job["task"][:150] + " · " + job["result"][:260]
             )
@@ -488,7 +503,7 @@ def evidence(s, lib, row):
         )
         from . import components
 
-        if row["agent"] == "dee":
+        if row["agent"] == "dee" and not sprint_scope:
             earlier = db.execute(
                 """SELECT i.name,substr(r.answer,1,220) FROM items i JOIN reviews r ON r.item=i.id WHERE i.scope IN (?, 'workspace') AND i.status='Published' AND r.role=? AND r.status='Ready' ORDER BY r.at DESC LIMIT 2""",
                 ("project/" + pid, st.LIBRARIAN),
@@ -502,7 +517,9 @@ def evidence(s, lib, row):
         packet.append(
             "MCL candidates "
             + json.dumps(
-                components.matches(db, p["goal"] + " " + row["question"], pid)
+                components.matches(
+                    db, question if sprint_scope else p["goal"] + " " + question, pid
+                )
             )[:640]
         )
         for j in jobs[:n]:
@@ -515,11 +532,6 @@ def evidence(s, lib, row):
                         (j["id"],),
                     )
                 )
-    if deep:
-        packet.extend(
-            "Milestone " + x["status"] + " " + x["text"][:220]
-            for x in data.get("plans", {}).get(pid, [])[-8:]
-        )
     return "\n".join(packet)
 
 

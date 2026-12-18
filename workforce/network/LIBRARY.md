@@ -76,7 +76,7 @@ Finished assignment attempts, including those needing attention, trigger a knowl
 
 For visual evidence publish a project File named review-login.png or similar, then include its exact filename in the objective, reported outcome or review scope. Use review- followed by letters, numbers, hyphens or underscores and a lowercase .png, .jpg or .jpeg extension. The Claude Reviewer receives at most two matching published files up to 2 MB each. Only publish screenshots suitable for the configured cloud provider. Text replays omit image bytes.
 
-For each sprint the Librarian and Reviewer work independently. DEE waits for both, receives bounded summaries, searches the MCL using changed code and reuses the captured patch when available. Read each independent report inside the main sprint report. A failed check is called out. No findings grant permission to change code or delegate work. DEE communicates through project posts and the Leader's assignment context. It cannot initiate private chats.
+For each sprint the Librarian and Reviewer work independently. The sprint brief or published change summary identifies the work under review. Project constraints remain visible. Older goals, unrelated assignments and milestones do not define the sprint deliverable. DEE waits for both, receives bounded summaries, searches the MCL using changed code and reuses the captured patch when available. Read each independent report inside the main sprint report. A failed check is called out. No findings grant permission to change code or delegate work. DEE communicates through project posts and the Leader's assignment context. It cannot initiate private chats.
 
 ## Reading a specialist report
 
