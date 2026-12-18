@@ -704,3 +704,18 @@ html #mc-panel.drawer {
 .tc-highlight {outline:2px solid var(--purple);outline-offset:-2px;border-radius:16px}
 #modal [data-talk=jump] {display:block;text-align:left;min-height:44px}
 #tc-form #tc-suggest button {grid-row:auto;grid-column:1;overflow-wrap:anywhere}
+
+/* Activity is independent of the conversation scroll and unread state. */
+.tc-chat details.tc-activity {flex:none;min-width:0;margin:0;padding:0;border:0;border-radius:0;border-bottom:1px solid var(--border);background:transparent}
+.tc-chat .tc-activity summary {display:flex;align-items:center;gap:8px;min-height:42px;cursor:pointer;color:var(--mc-faint,var(--muted));font-size:13px;font-weight:500;padding:6px 20px;list-style:none}
+.tc-activity summary::-webkit-details-marker {display:none}
+.tc-chat .tc-activity summary::before {content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);margin-right:3px}
+.tc-chat .tc-activity[open] summary::before {transform:rotate(45deg)}
+.tc-chat .tc-activity summary::after {display:none}
+.tc-activity summary span {font-variant-numeric:tabular-nums;opacity:.85}
+.tc-feed {overflow:auto;overscroll-behavior:contain;max-height:clamp(96px,30vh,290px);scrollbar-width:thin;padding:0 18px 6px}
+.tc-event {display:flex;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--border);font-size:14px;line-height:1.45;overflow-wrap:anywhere;color:var(--ink)}
+.tc-event small {margin-bottom:3px;font-size:12px}
+.tc-feed .link {flex:none;font-size:13px;min-height:42px}
+.mc-active .tc-feed {max-height:min(31dvh,calc(var(--chat-height,100vh) * .31))}
+.mc-active .tc-activity summary {min-height:44px;padding-inline:18px}

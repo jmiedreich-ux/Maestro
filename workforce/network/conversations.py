@@ -167,15 +167,61 @@ def visible(m):
     }
 
 
+def routine_ids(rows):
+    """Keep discussions, thread roots and attention signals in the conversation."""
+    roots = {x["parent"] for x in rows if x.get("parent")}
+    result = set()
+    for m in rows:
+        if (
+            not m.get("system")
+            or m["id"] in roots
+            or any(
+                m.get(k)
+                for k in (
+                    "parent",
+                    "mention",
+                    "review",
+                    "coordination",
+                    "status",
+                    "target",
+                )
+            )
+        ):
+            continue
+        # Earlier notices predate the explicit classification. Only recognize known
+        # successful transitions; unknown notices belong in chat by default.
+        if "routine" in m:
+            routine = m["routine"]
+        else:
+            tag, sep, _ = m["text"].partition(" · ")
+            routine = sep and (
+                tag in ("Assigned", "Started", "Completed", "Closed")
+                if m.get("job")
+                else tag
+                in (
+                    "Decision",
+                    "Decision updated",
+                    "Milestone approved",
+                    "Milestone completed",
+                    "Milestone overridden",
+                )
+            )
+        if routine:
+            result.add(m["id"])
+    return result
+
+
 def summary(s):
     data = book(s)
     rooms = {}
     for room, rows in data["rooms"].items():
         if not rows:
             continue
-        unseen = [m for m in rows if not m["seen"]]
+        routine = routine_ids(rows) if room.startswith("channel.") else set()
+        unseen = [m for m in rows if not m["seen"] and m["id"] not in routine]
         rooms[room] = dict(
             last=rows[-1]["at"],
+            activity=len(routine),
             answering=sum(m.get("status") == "answering" for m in rows),
             unread=len(unseen),
             mentions=sum(m["mention"] for m in unseen),
@@ -297,8 +343,29 @@ def owner(s, op, d):
                     (i for i, m in enumerate(rows) if m["id"] == d["before"]), -1
                 )
                 check(end >= 0, "Message no longer available")
-            page = rows[max(0, end - 60) : end]
-            return dict(messages=[visible(m) for m in page], more=end > 60)
+            view = d.get("view")
+            selected = rows[:end]
+            if view:
+                check(
+                    kind == "channel" and view in ("discussion", "activity"),
+                    "Choose a project feed",
+                )
+                routine = routine_ids(rows)
+                selected = [
+                    m for m in selected if (m["id"] in routine) == (view == "activity")
+                ]
+            page = [visible(m) for m in selected[-60:]]
+            if view == "discussion":
+                quoted = {m.get("reply_to") for m in page} & routine
+                excerpts = {
+                    m["id"]: memory.clip(m["text"], 100)
+                    for m in rows
+                    if m["id"] in quoted
+                }
+                for m in page:
+                    if m.get("reply_to") in excerpts:
+                        m["activity_quote"] = excerpts[m["reply_to"]]
+            return dict(messages=page, more=len(selected) > 60)
         if op == "seen":
             ids = set(d["ids"])
             for m in rows:
@@ -456,7 +523,12 @@ def owner(s, op, d):
             )
         item.update(version=item["version"] + 1, at=time.time())
         if action in ("Approve", "Complete", "Override"):
-            notice(s, p, "Milestone " + item["status"].lower() + " · " + item["text"])
+            notice(
+                s,
+                p,
+                "Milestone " + item["status"].lower() + " · " + item["text"],
+                routine=True,
+            )
         event(
             s,
             "Milestone "
@@ -494,6 +566,7 @@ def owner(s, op, d):
             s,
             p,
             ("Decision updated" if prior else "Decision") + " · " + decision["text"],
+            routine=True,
         )
         return decision
     if op == "direct":
@@ -760,9 +833,9 @@ def answer(s, actor, d):
     return {}
 
 
-def notice(s, p, text, author="captain"):
+def notice(s, p, text, author="captain", *, routine=False):
     msg = append(s, project_room(p["id"]), author, text)
-    msg.update(system=True, seen=False)
+    msg.update(system=True, routine=routine, seen=routine and not msg["mention"])
     return msg
 
 
@@ -793,7 +866,13 @@ def progress(s):
             + " · "
             + memory.clip(j["task"].splitlines()[0], 110)
         )
-        msg = notice(s, p, caption, j["agent"])
+        msg = notice(
+            s,
+            p,
+            caption,
+            j["agent"],
+            routine=j["state"] in ("queued", "running", "done", "closed"),
+        )
         msg["job"] = j["id"]
         if first:
             msg.update(at=j.get("ended", j.get("started", j["created"])), seen=True)

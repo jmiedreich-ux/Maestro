@@ -66,6 +66,13 @@ def mount(api, store):
     def older(room: str, message: str):
         return change("history", room=room, before=message)
 
+    @api.get("/conversations/{room}/feed/{view}")
+    @api.get("/conversations/{room}/feed/{view}/{before}")
+    def project_feed(
+        room: str, view: Literal["discussion", "activity"], before: str = ""
+    ):
+        return change("history", room=room, view=view, before=before)
+
     @api.post("/conversations/{room}/messages", status_code=201)
     def post(room: str, d: Post):
         return change("post", room=room, **d.model_dump())

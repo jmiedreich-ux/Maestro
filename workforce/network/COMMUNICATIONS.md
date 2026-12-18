@@ -24,3 +24,9 @@ The hub selects recent messages, relevant older excerpts and a short extractive 
 Catch up starts a private Leader request with current shared project facts and up to 18 public updates since the previous answered catch-up. It omits DM history, pending proposals and group transcripts. General Leader chat has a workspace directory and assignment counts and statuses. Detailed project management requires that project's Leader. Only private Captain chats can draft changes for the review screen. An agent cannot approve them.
 
 Privacy is enforced by the hub at the application level. All paired consoles sharing a Captain login have the same access. The configured worker and provider process selected context. Keep credentials out of messages. Use Workforce to check runtime availability. An unanswered request waits up to an hour. A claimed reply times out after two minutes. Cancelling a reply cannot reverse provider usage.
+
+## Project activity
+
+Open Project activity above the project conversation for routine assignment transitions, recorded decisions and confirmed milestone changes. The feed starts collapsed, shows the newest events first and loads older entries separately. The number counts activity records, not unread requests. The agent filter applies to both lists. Reply on an update quotes it in project chat.
+
+Discussion, blockers, mentions, reviews and existing thread roots stay in the conversation. Routine events do not increment chat unread counts. Original records, decisions, assignment history and Leader catch-up context are preserved. Private and group conversations are unchanged.
