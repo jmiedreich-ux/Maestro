@@ -50,3 +50,5 @@ Issues reads open and closed GitHub issues directly. Choose Issues in a linked p
 Create assignment asks for a project and objective. The project Leader coordinates it. The server rejects stale recipients. A Leader weighs component familiarity, demonstrated skills, model capabilities and availability. The Leader can execute work, coordinate a team, or call one independent text specialist. An unavailable recipient or insufficient allowance puts work in attention. A capability gap calls for a staffing or training recommendation. A Leader cannot assign DEE.
 
 Choose Create issue from ••• on a message or activity update. Review the repository and its visibility, title and description before proceeding. Only the selected text pre-fills the draft. Review creates a pending proposal. Approve sends the reviewed fields to GitHub. Open the result in Issues.
+
+Desktop message actions open next to the selected message. Use the arrow keys to move, Enter to choose and Escape to close. On phones, the same actions open in a touch sheet.

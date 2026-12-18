@@ -667,7 +667,7 @@ window.talk = (() => {
   const moreActions=id=>'<button type="button" class="link tc-quick" aria-label="Message actions" aria-haspopup="dialog" data-talk="quick" data-value="'+esc(id)+'">•••</button>';
   const findMessage=id=>history.find(x=>x.id===id)||(activityState.room===room&&activityState.rows.find(x=>x.id===id))||(threadSource?.room===room&&threadSource.message.id===id?threadSource.message:null);
   let threadSource=null;
-  function quick(m){
+  function quick(m,anchor){
     if(!m)return;
     const activity=activityState.room===room&&activityState.rows.some(x=>x.id===m.id)&&!thread;
     const replies=history.some(x=>x.parent===m.id);
@@ -676,7 +676,7 @@ window.talk = (() => {
       (!thread? action("thread",replies||m.parent?"Open thread":"Start thread",m.parent||m.id,""):"")+
       (active?action("convert","Create assignment",m.id,"")+action("draft","Propose milestone",m.id,""):"")+
       action("createIssue","Create issue",m.id,"")+action("defer","Defer",m.id,"")+action("copyMessage","Copy text",m.id,"");
-    window.chatView.sheet("Message actions",controls);
+    window.chatView.sheet("Message actions",controls,"sheet",anchor);
   }
   function sprintNotice(project=""){
     const n=later().filter(x=>!x.sent&&x.when==="sprint"&&(!project||x.project===project)).length;
@@ -1115,7 +1115,7 @@ window.talk = (() => {
       await refresh(true);
     };
   }
-  async function click(op, id) {
+  async function click(op, id, anchor) {
     const p = P[projectId],
       m = findMessage(id),
       item = p && currentPlan(p).find((x) => x.id === id);
@@ -1125,7 +1125,7 @@ window.talk = (() => {
       const [label,...lines]=m.text.split("\n"),answer=lines.join("\n");
       return openReport(reports().find(x=>m.report_id?x.id===m.report_id:x.answer===answer)||{id:m.id,kind:label,model:m.report_model,at:m.at,project:room.split(".")[1],answer});
     }
-    if(op==="quick")return quick(m);
+    if(op==="quick")return quick(m,anchor);
     if(op==="defer")return deferForm(room,m);
     if(op==="createIssue")return window.githubDesk.fromMessage(m.text,P[room.split(".")[1]]);
     if(op==="copyMessage"){
@@ -1308,7 +1308,7 @@ window.talk = (() => {
     const b = e.target.closest("[data-talk]");
     if(b?.closest("#mc-panel"))$("#mc-panel").close();
     if (b)
-      click(b.dataset.talk, b.dataset.value).catch((err) => toast(err.message));
+      click(b.dataset.talk, b.dataset.value,b).catch((err) => toast(err.message));
   });
   return { formatted,canChat, openReport, boot, restore, alerts, snapshot,clear(){try{localStorage.removeItem(cache)}catch{}cache=null;},
     savedFilter:()=>shelf.pages[location.hash]?.filter||"all",
@@ -1373,7 +1373,37 @@ window.chatView = (() => {
   panel.id = "mc-panel";
   panel.setAttribute("aria-labelledby","mc-panel-title");
   document.body.append(panel);
-  function sheet(title, html, kind="sheet") {
+  panel.addEventListener("keydown",e=>{
+    if(!panel.classList.contains("quick-menu"))return;
+    const items=Array.from(panel.querySelectorAll("button[data-talk]"));
+    const i=items.indexOf(document.activeElement);
+    const next={ArrowDown:(i+1)%items.length,ArrowUp:(i+items.length-1)%items.length,Home:0,End:items.length-1};
+    if(Object.hasOwn(next,e.key)){e.preventDefault();items[next[e.key]].focus();}
+  });
+  window.addEventListener("resize",()=>{if(panel.open&&panel.classList.contains("quick-menu"))panel.close();});
+  function sheet(title, html, kind="sheet",anchor) {
+    panel.style.removeProperty("left");
+    panel.style.removeProperty("top");
+    if(anchor&&!narrow.matches){
+      const rect=anchor.getBoundingClientRect();
+      panel.className="quick-menu";
+      panel.innerHTML='<h2 id="mc-panel-title">'+esc(title)+'</h2>'+html;
+      const glyphs={reply:"message-square",discuss:"message-square",thread:"layers",convert:"list-checks",draft:"folder-plus",createIssue:"circle-alert",defer:"timer",copyMessage:"copy"};
+      for(const el of panel.querySelectorAll("button[data-talk]")){
+        const op=el.dataset.talk;
+        if(op==="convert"||op==="defer")el.insertAdjacentHTML("beforebegin","<hr>");
+        el.insertAdjacentHTML("afterbegin",ico(glyphs[op]));
+      }
+      anchor.focus({preventScroll:true});
+      panel.showModal();
+      const w=panel.offsetWidth,h=panel.offsetHeight,pad=8;
+      const left=rect.right-w>=pad?rect.right-w:rect.left;
+      const top=rect.bottom+4+h<=innerHeight-pad?rect.bottom+4:rect.top-h-4;
+      panel.style.left=Math.max(pad,Math.min(left,innerWidth-w-pad))+"px";
+      panel.style.top=Math.max(pad,Math.min(top,innerHeight-h-pad))+"px";
+      panel.scrollTop=0;
+      return;
+    }
     panel.className = kind;
     panel.innerHTML = '<div class="mc-caption"><h2 id="mc-panel-title">' + title +
       '</h2>' + button("close","Close","close") + '</div>' + html;
@@ -1483,7 +1513,7 @@ window.chatView = (() => {
   document.addEventListener("click",e => {
     if (e.target===panel) {
       const r=panel.getBoundingClientRect();
-      if (e.clientY<r.top || e.clientX>r.right || e.clientX<r.left) panel.close();
+      if (e.clientY<r.top || e.clientY>r.bottom || e.clientX>r.right || e.clientX<r.left) panel.close();
     }
     if (e.target.closest("#mc-panel a, #mc-panel [data-action], #mc-panel [data-talk]")) panel.close();
     const b=e.target.closest("[data-mc]");

@@ -1053,7 +1053,7 @@ async function refresh(force = false) {
   const current = ++epoch;
   try {
     const next = await api("state");
-    if (current !== epoch) return;
+    if (current !== epoch || (!force && $("#mc-panel.quick-menu[open]"))) return;
     if(!force&&document.activeElement?.id==="wf-section")return;
     const changed =
       !state ||

@@ -124,17 +124,53 @@ def claude_meta(path, cwd):
             "",
             "--disable-slash-commands",
         ],
-        input=(json.dumps(request) + "\n").encode(),
+        input=(
+            json.dumps(request)
+            + "\n"
+            + json.dumps(
+                dict(
+                    type="control_request",
+                    request_id="limits",
+                    request=dict(subtype="get_usage"),
+                )
+            )
+            + "\n"
+        ).encode(),
         capture_output=True,
         cwd=cwd,
         timeout=12,
     )
     levels, ids, aliases = {}, {}, {}
+    quota = []
     for line in result.stdout.splitlines():
         msg = json.loads(line)
         if msg.get("type") != "control_response":
             continue
-        data = msg.get("response", {}).get("response", {})
+        data = msg.get("response", {}).get("response") or {}
+        if msg["response"].get("request_id") == "limits":
+            from datetime import datetime
+
+            limits = data.get("rate_limits") or {}
+            for k, label in (
+                ("five_hour", "5 hours"),
+                ("seven_day", "7 days"),
+                ("seven_day_opus", "Opus · 7 days"),
+                ("seven_day_sonnet", "Sonnet · 7 days"),
+            ):
+                window = limits.get(k) if isinstance(limits, dict) else None
+                if not isinstance(window, dict):
+                    continue
+                used = window.get("utilization_precise")
+                if used is None:
+                    used = window.get("utilization")
+                if not isinstance(used, (int, float)):
+                    continue
+                try:
+                    reset = int(datetime.fromisoformat(window["resets_at"]).timestamp())
+                except (KeyError, ValueError, TypeError, OverflowError):
+                    reset = None
+                quota.append(dict(label=label, usedPercent=used, resetsAt=reset))
+            continue
         for item in data.get("models", []):
             value = item.get("value", "")
             label = item.get("displayName", "")
@@ -167,7 +203,7 @@ def claude_meta(path, cwd):
             names, key=lambda k: tuple(map(int, k.split()[-1].split("."))), reverse=True
         ):
             ordered[name] = levels[name]
-    return ordered, ids, aliases
+    return ordered, ids, aliases, quota
 
 
 def metadata(refresh=False):
@@ -177,6 +213,7 @@ def metadata(refresh=False):
         tools = engines.discover()
         levels = {}
         ids, aliases = {}, {}
+        claude_windows = []
         windows = []
         status = {"Claude": "CLI not installed", "Codex": "CLI not installed"}
         with tempfile.TemporaryDirectory() as cwd:
@@ -198,7 +235,9 @@ def metadata(refresh=False):
                     )
                     if res.returncode == 0 and json.loads(res.stdout).get("loggedIn"):
                         status["Claude"] = "Signed in · catalog unavailable"
-                        rows, ids, aliases = claude_meta(tools["Claude Code CLI"], cwd)
+                        rows, ids, aliases, claude_windows = claude_meta(
+                            tools["Claude Code CLI"], cwd
+                        )
                         if rows:
                             levels.update(rows)
                             status["Claude"] = (
@@ -219,6 +258,7 @@ def metadata(refresh=False):
             status=status,
             levels=levels,
             windows=windows,
+            claudeWindows=claude_windows,
         )
         return CACHE.copy()
 

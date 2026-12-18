@@ -321,3 +321,79 @@ html.mc-active[data-theme] .tc-head .mc-title {max-width:calc(100% - 160px)}
 .wf-settings progress {width:100%;height:12px;accent-color:var(--purple)}
 .wf-settings small {overflow-wrap:anywhere}
 @media(max-width:800px){.wf-settings .check{min-height:44px}.wf-settings{display:block}}
+
+/* Message actions retain the touch sheet on small screens. */
+html #mc-panel.quick-menu[open] {
+  position:fixed;inset:auto;margin:0;width:222px;max-width:calc(100vw - 16px);
+  max-height:calc(100dvh - 16px);overflow-y:auto;overscroll-behavior:contain;
+  background:var(--mc-card,white);padding:5px;gap:0;
+  border:1px solid var(--border);border-radius:12px;box-shadow:0 8px 28px #0003,0 2px 6px #0001;
+}
+#mc-panel.quick-menu::backdrop {background:transparent}
+#mc-panel.quick-menu h2 {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+#mc-panel.quick-menu hr {height:1px;flex:none;background:var(--border);margin:4px 7px;border:0}
+html #mc-panel.quick-menu button[data-talk] {
+  min-height:34px;font-size:14px;font-weight:500;letter-spacing:normal;
+  padding:7px 10px;gap:11px;margin:0;display:flex;align-items:center;
+  color:var(--ink);background:none;border:0;box-shadow:none;border-radius:7px;
+}
+html #mc-panel.quick-menu button[data-talk]:is(:hover,:focus-visible) {background:var(--light);color:var(--purple)}
+#mc-panel.quick-menu button .icon {width:16px;height:16px;opacity:.85}
+.wf-quotas,.wf-model-sets {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.wf-quotas{padding:18px 22px;gap:32px}
+.wf-quotas h3{font-size:16px;margin:0}
+.wf-meter {margin-top:12px}
+.wf-meter>div{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px}
+.wf-meter progress{display:block;margin:5px 0;accent-color:var(--purple)}
+.wf-quotas section+section progress{accent-color:var(--green)}
+.wf-usage h3{font-weight:600;margin:0 0 .5rem}
+.trial-picks {display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}
+.trial-picks span {padding:3px 9px;background:var(--light);border-radius:8px;font-size:12px;overflow-wrap:anywhere}
+@media(max-width:800px){.trial-picks{display:none}}
+.wf-model-sets {margin:1rem 0}
+.wf-model-sets .wf-models{margin:0}
+@media(max-width:800px){
+ .wf-quotas,.wf-model-sets{grid-template-columns:minmax(0,1fr);gap:14px}
+ .wf-quotas{padding:12px 16px}
+ .wf-quotas section+section{border-top:1px solid var(--border);padding-top:12px}
+ .wf-meter {margin-top:8px}
+}
+
+/* Compare objectives without disrupting the model list. */
+#modal[open]:has(.trial-grid) {width:min(880px,95vw);display:flex;flex-direction:column;overflow:hidden;padding:22px;max-height:92dvh}
+#modal:has(.trial-grid)>form {display:flex;flex-direction:column;min-height:0;gap:0}
+#modal:has(.trial-grid)>.row {flex:none;margin:0 0 12px}
+#modal .trial-grid {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:24px;overflow:auto;overscroll-behavior:contain;min-height:0;max-height:min(56dvh,520px)}
+.trial-task,.trial-options {min-width:0;overflow-wrap:anywhere}
+.trial-task label,.trial-options h3 {margin:0 0 8px;font-size:15px;font-weight:600}
+.trial-task textarea {margin-top:8px;min-height:200px;height:28dvh;line-height:1.55}
+.trial-task small {display:block;font-size:13px;line-height:1.5}
+.trial-options {padding-right:6px}
+.trial-options fieldset {min-width:0;border:0;padding:0;margin:0 0 12px}
+.trial-options legend {padding:0;margin:0 0 5px;color:var(--muted);font-size:13px;font-weight:600}
+.trial-choice {display:flex;align-items:center;gap:6px;min-height:38px;border-radius:7px;padding:0 8px}
+.trial-choice:has(input:checked) {background:var(--light)}
+.trial-choice:has(input:disabled) {opacity:.55}
+.trial-choice label {margin:0;font-size:14px}
+.trial-choice .check {align-self:stretch;flex:1;min-width:0}
+.trial-choice input[type=checkbox] {flex:none;min-height:0;margin:0;width:16px;height:16px}
+.trial-choice label[data-level] {display:flex;align-items:center;font-size:12px;gap:6px;color:var(--muted);font-weight:500}
+.trial-choice select {margin:0;min-height:30px;height:30px;width:138px;padding:2px 6px;font-size:13px}
+#modal:has(.trial-grid) #cloud-ok:not([hidden]) {margin:10px 0 0;padding:8px 10px}
+#modal:has(.trial-grid) #cloud-ok label {margin:0;font-size:13px}
+#modal:has(.trial-grid) #cloud-ok input {min-height:0;flex:none}
+#modal:has(.trial-grid) form>.actions {margin:10px 0 0;flex:none;align-items:center;flex-wrap:nowrap}
+#trial-count {margin-right:auto;font-size:13px;color:var(--muted)}
+@media(min-width:801px){.trial-task {align-self:start;position:sticky;top:0}}
+@media(max-width:800px){
+ #modal[open]:has(.trial-grid){padding:14px;max-height:94dvh}
+ #modal .trial-grid{display:block;max-height:none}
+ .trial-task textarea{height:112px;min-height:80px;font-size:16px}
+ .trial-options {margin-top:16px}
+ .trial-choice {flex-wrap:wrap;gap:0 5px;min-height:44px}
+ .trial-choice .check {min-height:44px;flex:1 1 126px}
+ .trial-choice label[data-level] {width:100%;justify-content:space-between;padding-bottom:6px}
+ .trial-choice select {height:40px;font-size:16px;width:70%}
+ #modal:has(.trial-grid) form>.actions button {min-height:44px;padding:8px 10px;white-space:nowrap}
+ #modal:has(.trial-grid) h2 {font-size:18px}
+}

@@ -11,22 +11,31 @@ window.maestroNetwork = (() => {
         providerInfo=data;chosenModels.clear();data.enabled.forEach(m=>chosenModels.add(m));
       }).catch(e=>modelError=e.message).finally(()=>{loadingCatalog=false;if(route==="settings")paint();});
     }
-    const head=title("Settings","Workspace specialists and skill tests",'<button type="button" data-catalog="refresh">Refresh</button>');
+    const head=title("Settings","Cloud usage and models",'<button type="button" data-catalog="refresh">Refresh</button>');
     if(!providerInfo)return head+(modelError?empty(esc(modelError)):window.githubDesk.loading());
     const d=providerInfo;
     const groups=["llama.cpp","Ollama","Codex","Claude"].map(name=>{
       const choices=d.models.map((m,i)=>provider(m)===name?check("allowed",m.split(" / ").pop(),String(i),chosenModels.has(m)):"").join("");
       return '<fieldset class="wf-models"><legend>'+esc(name)+'</legend><small>'+esc(d.status[name]||"Local")+(name==="Claude"&&choices?" · Fable may use paid usage credits.":"")+'</small>'+choices+'</fieldset>';
     }).join("");
-    const quota=d.windows.map(w=>{
-      const mins=Number(w.windowDurationMins),pct=Number(w.usedPercent);
-      const duration=mins%1440===0?mins/1440+" days":mins%60===0?mins/60+" hours":mins+" minutes";
-      return '<p>Codex · '+esc(duration)+' · '+pct+'% used</p><progress max="100" value="'+pct+'"></progress><small>Resets '+esc(new Date(w.resetsAt*1000).toLocaleString())+'</small>';
-    }).join("");
-    const activity=Object.entries(d.usage).map(([m,x])=>'<div class="line"><div><b>'+esc(m)+'</b><small>'+x.requests+' attempts · '+x.failed+' failed · '+x.tokens.toLocaleString()+' reported tokens across '+x.measured+' measured runs</small></div></div>').join("");
-    return head+'<div class="grid wf-settings">'+panel("Available models",'<div class="pad"><p>Choose what appears in specialist profiles and tests. Enabling a cloud model does not send a request for inference.</p>'+groups+'<button type="button" class="primary" data-catalog="save">Save availability</button></div>')+
-      '<div>'+panel("Cloud usage",'<div class="pad">'+(quota||"<p>Codex quota unavailable.</p>")+'<p>Claude · '+esc(d.status.Claude)+'</p><small>Quota windows come from the connected account. Claude quota is unavailable.</small></div>')+
-      panel("Maestro cloud activity",'<div class="pad">'+(activity||"<p>No specialist or skill test cloud calls recorded.</p>")+'<small>Recorded since usage tracking started. Excludes regular agent chat and assignments. Provider billing may differ.</small></div>')+'</div></div>';
+    const providerUsage=(name,windows)=>{
+      const meters=windows.filter(w=>Number.isFinite(w.usedPercent)).map(w=>{
+        const mins=w.windowDurationMins;
+        const duration=w.label||(mins?mins%1440===0?mins/1440+" days":mins%60===0?mins/60+" hours":mins+" minutes":"Current window");
+        const reset=w.resetsAt?"Resets "+new Date(w.resetsAt*1000).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}):"Reset time unavailable";
+        const value=Number(w.usedPercent.toFixed(2));
+        return '<div class="wf-meter"><div><span>'+esc(duration)+'</span><b>'+value+'% used</b></div><progress aria-label="'+esc(name+" "+duration)+'" max="100" value="'+value+'"></progress><small>'+esc(reset)+'</small></div>';
+      }).join("");
+      return '<section><h3>'+name+'</h3>'+(meters||'<p>Usage unavailable</p><small>'+esc(d.status[name])+'</small>')+'</section>';
+    };
+    const quota=panel("Cloud usage",'<div class="wf-quotas">'+providerUsage("Codex",d.windows)+providerUsage("Claude",d.claudeWindows||[])+'</div>',
+      '<small>Updated '+esc(new Date(d.at*1000).toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"}))+'</small>');
+    const activity=Object.entries(d.usage).map(([m,x])=>'<div class="line"><div><b>'+esc(m)+'</b><small>'+x.requests+(x.requests===1?' request · ':' requests · ')+x.failed+' failed · '+x.tokens.toLocaleString()+' reported tokens'+(x.measured===x.requests?'':' · '+x.measured+' measured')+'</small></div></div>').join("");
+    const total=Object.values(d.usage).reduce((n,x)=>n+x.requests,0);
+    return head+'<div class="wf-settings">'+quota+
+      '<section class="panel pad wf-usage"><h3>Maestro cloud activity · '+total+(total===1?' request':' requests')+'</h3>'+
+      (activity||"<p>No cloud requests recorded for specialists or skill tests yet.</p>")+'<small>These counts exclude ordinary chat and assignments. The limits above cover each connected account.</small></section>'+
+      panel("Available models",'<div class="pad"><p>Choose models for specialists and skill tests.</p><div class="wf-model-sets">'+groups+'</div><button type="button" class="primary" data-catalog="save">Save availability</button></div>')+'</div>';
   }
   document.addEventListener("change",e=>{
     if(e.target.matches(".wf-settings [name=allowed]")&&providerInfo){
@@ -135,9 +144,19 @@ window.maestroNetwork = (() => {
     const prior=a.history?.find(x=>x.id===source);
     const objective=test?"Reuse the exact saved test input.":source?(prior?.captured?"Replay the saved review input.":"This older review uses reconstructed evidence. All selected models receive the same input."):"";
     const inputs=objective?"<p>"+esc(objective)+"</p>":field("objective","Objective and evidence","",true)+(guides.length?select("guide","Skill",[{id:"default",name:"Role and assigned guidance"},...guides.map(g=>({id:g.id,name:g.title}))],"default"):"");
-    show(test||source?"Replay objective":"Test skills",inputs+
-      '<fieldset class="wf-models"><legend>Choose up to four models</legend>'+models.map((m,i)=>check("models",m,String(i),m===a.model)+(info.levels[m]?.length?'<label hidden data-level="'+i+'">Reasoning effort<select name="level'+i+'">'+levels(info,m,a.model===m?a.reasoning:"")+'</select></label>':"")).join("")+'</fieldset>'+consent()+
-      '<small>Text only. No tools, assignments or changes to the active model. Results are private to the Captain.</small>',"Run test",async(d,form)=>{
+    const groups=["Local","Codex","Claude"].map(name=>{
+      const rows=models.map((m,i)=>{
+        if((isCloud(m)?provider(m):"Local")!==name)return "";
+        const caption=m.split(" / ").pop();
+        const effort=info.levels[m]?.length?'<label hidden data-level="'+i+'">Effort<select aria-label="'+esc(caption)+' reasoning effort" name="level'+i+'">'+levels(info,m,a.model===m?a.reasoning:"")+'</select></label>':"";
+        return '<div class="trial-choice">'+check("models",caption,String(i),m===a.model)+effort+'</div>';
+      }).join("");
+      return rows?'<fieldset><legend>'+name+'</legend>'+rows+'</fieldset>':"";
+    }).join("");
+    const left='<div class="trial-task">'+inputs+'<small>Text-only test. '+esc(agentName(a))+'’s model and ratings stay unchanged.</small><div class="trial-picks"></div></div>';
+    const right='<div class="trial-options"><h3>Compare models</h3>'+groups+'</div>';
+    show((test||source?"Replay objective":"Test skills")+" · "+esc(agentName(a)),
+      '<div class="trial-grid">'+left+right+'</div>'+consent(),"Run test",async(d,form)=>{
         const chosen=form.getAll("models").map(i=>models[Number(i)]);
         if(!chosen.length||chosen.length>4)throw Error("Select one to four models.");
         const result=await request("POST","specialists/test",{agent:a.id,source,test,models:chosen,consent:d.consent==="yes",efforts:Object.fromEntries(chosen.map(m=>[m,d["level"+models.indexOf(m)]||""])),objective:d.objective,guide:d.guide==="default"?"":d.guide});
@@ -147,12 +166,27 @@ window.maestroNetwork = (() => {
         toast("Queued in Skills.");
       });
     const checks=[...modal.querySelectorAll('[name=models]')];
+    const submit=modal.querySelector("[type=submit]");
+    submit.parentNode.insertAdjacentHTML("afterbegin",'<span id="trial-count" aria-live="polite"></span>');
+    const input=modal.querySelector("[name=objective]");
+    if(input){input.maxLength=5000;input.placeholder="Describe the task and include the evidence you want each model to use."; }
     const update=()=>{
+      const count=checks.filter(el=>el.checked).length;
+      $("#trial-count").textContent=count+" of 4 selected";
+      submit.disabled=count===0;
       for(const el of checks){
+        el.disabled=!el.checked&&count===4;
         const label=modal.querySelector('[data-level="'+el.value+'"]');
         if(label)label.hidden=!el.checked;
       }
-      requireConsent(checks.some(el=>el.checked&&isCloud(models[Number(el.value)])));
+      $(".trial-picks").innerHTML=checks.filter(el=>el.checked).map(el=>'<span>'+esc(models[Number(el.value)].split(" / ").pop())+'</span>').join("");
+      const cloud=checks.filter(el=>el.checked&&isCloud(models[Number(el.value)]));
+      requireConsent(cloud.length>0);
+      if(cloud.length){
+        const names=[...new Set(cloud.map(el=>provider(models[Number(el.value)])))].join(" and ");
+        const label=modal.querySelector("#cloud-ok label");
+        label.lastChild.textContent="Share this test’s input and guidance with "+names+". Usage may be billed.";
+      }
     };
     checks.forEach(el=>el.onchange=update);update();
   }
