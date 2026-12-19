@@ -223,7 +223,7 @@ def patch(artifact, source):
         lines.append(path + "\n" + "\n".join(source_review.numbered(raw)))
     label = (
         "Local task patch "
-        + artifact["base"]
+        + artifact.get("review_base", artifact["base"])
         + " → "
         + artifact["commit"]
         + " · bounded excerpts"

@@ -1093,10 +1093,12 @@ def run(s, lib, op, d):
                 ref = dict(repo=p["repo"])
             if ref and ref["repo"] != p.get("repo"):
                 ref = None
-            if x.get("assignment") and x.get("job"):
-                job = s["jobs"].get(x["job"], {})
-                if job.get("artifact"):
-                    ref = None
+            job = s["jobs"].get(x.get("job"), {})
+            artifact = job.get("artifact")
+            if job.get("verification") and job.get("attempt") == x.get("job_attempt"):
+                artifact = job.get("checkpoint_artifact")
+            if artifact and (x["agent"] == "reviewer" or x.get("assignment")):
+                ref = None
             shared = None
             if x["kind"] == "Sprint review":
                 for dep in records(s):
@@ -1114,7 +1116,7 @@ def run(s, lib, op, d):
             return dict(
                 artifact=x.get("sprint_artifacts")
                 or (
-                    s["jobs"].get(x.get("job"), {}).get("artifact")
+                    artifact
                     if x["agent"] == "reviewer" or x.get("assignment")
                     else None
                 ),

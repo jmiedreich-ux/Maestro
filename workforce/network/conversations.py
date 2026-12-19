@@ -467,6 +467,11 @@ def owner(s, op, d):
                 and (quoted["parent"] == d.get("parent", "") or ref == d.get("parent")),
                 "Reply in the original conversation",
             )
+        if kind == "channel" and quoted and quoted.get("verification_job"):
+            from . import coordination
+            response = coordination.reply(s, room, quoted, text, d.get("parent", ""))
+            if response:
+                return response
         if kind == "channel" and (
             room in topics.index(s)
             or topics.names(s, p, text)

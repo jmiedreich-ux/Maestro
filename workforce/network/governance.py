@@ -459,7 +459,7 @@ def eligible(s, j):
         return not j.get("paths")
     if x["state"] != "Active":
         return False
-    if x.get("recovering") and j["id"] != x["recovering"]:
+    if x.get("recovering") and j["id"] != x["recovering"] and not j.get("paths"):
         return False
     if j.get("recovery_for") and j["agent"] != s["projects"][x["project"]]["lead"]:
         return False
@@ -569,6 +569,7 @@ def guard_job(s, op, d):
     if job.get("state") == "attention":
         receipts.capture(s, job)
     if op == "retry":
+        check(not job.get("verification"), "Reply to the pending review in the project conversation.")
         check(
             plan["state"] == "Active" and not plan.get("case"),
             "Resolve the assignment limit on the sprint board.",
@@ -1014,6 +1015,8 @@ def watchdog(s):
             continue
         pol = limits(s, x["project"])
         now = time.time()
+        if x.get("waiting_since"):
+            continue
         if x.get("started") and now - x["started"] >= pol["minutes"] * 60:
             hold(s, x, "Assignment time limit reached.")
         elif capacity.waiting(s, x):
@@ -1053,11 +1056,12 @@ def reconcile(s, lib, x):
             x.pop("recovering")
             hold(s, x, "Leader recovery interrupted. Previous work retained.")
         return
-    if any(j["state"] == "attention" for j in tasks):
-        from . import coordination
+    from . import coordination
+    stopped_tasks = [j for j in tasks if j["state"] == "attention" and not j.get("verification")]
+    if stopped_tasks:
 
         stopped = next(
-            (j for j in tasks if j["state"] == "attention" and j.get("paths")), None
+            (j for j in stopped_tasks if j.get("paths")), None
         )
         if stopped and coordination.order(s, x, stopped):
             return
@@ -1073,6 +1077,8 @@ def reconcile(s, lib, x):
             investigation.begin(s, x, list(investigation.signals(s, x, tasks)), [])
         else:
             hold(s, x, "Task needs attention. Check its execution record.")
+        return
+    if coordination.advance(s, x, tasks):
         return
     if any(j["state"] in ("queued", "running") for j in tasks):
         return
@@ -1602,6 +1608,8 @@ def action(s, lib, d):
             )
             for i in x["jobs"]:
                 j = s["jobs"][i]
+                if j.get("verification"):
+                    continue
                 if j["state"] == "attention" and j.get("review_of") and x.get("sprint"):
                     sprint(s, pid)["state"] = "Leader review"
                 if j["state"] == "attention" and (
@@ -1615,7 +1623,7 @@ def action(s, lib, d):
         elif act == "delegate":
             j = s["jobs"].get(d["job"])
             check(
-                j and j["id"] in x["jobs"] and j["state"] in ("queued", "attention"),
+                j and not j.get("verification") and j["id"] in x["jobs"] and j["state"] in ("queued", "attention"),
                 "Choose an idle task.",
             )
             pol = limits(s, pid)

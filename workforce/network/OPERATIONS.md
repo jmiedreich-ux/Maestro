@@ -119,3 +119,9 @@ The Librarian uses local Qwen4 35B-A3B for routine work. It indexes evidence, de
 Workforce → Librarian → Settings → Model & guidance controls optional second opinions. Off is the default. Select an enabled cloud model and supported higher reasoning effort, set a rolling 24-hour limit and a cooldown in minutes, then explicitly consent. The default limits are three reservations and sixty minutes between them. They apply across projects. Failures count and changing the model does not reset usage. The profile shows recent reservations. Workspace and project limits still apply. No automatic provider substitution occurs.
 
 Only a material source conflict or disputed authority identified by Qwen4 can trigger a second opinion on automatic knowledge reports or shared published Library reviews. Only the local conflict question of at most 700 characters is sent with the advisory instructions. It may contain project details. The service excludes private conversations, manual consultations and skill tests from automatic escalation. Explicitly selected skill tests retain their own consent flow. A failed second opinion leaves the local report intact and grants no authority to change work or publish guidance.
+
+### Leader-led verification
+
+A developer can return a saved revision with outstanding checks. The Leader decides whether to correct it, send it for independent review, ask the Captain for observations, or report a blocker. Review does not spend a coding retry. A saved revision stays ineligible for delivery until the Leader verifies the evidence and the usual review and delivery checks pass.
+
+Reply directly to the Leader's question in the project conversation. The reply is recorded against that revision and returned with the independent findings. Waiting for a person pauses the assignment clock once other work has finished. A reply by itself never approves a change.
