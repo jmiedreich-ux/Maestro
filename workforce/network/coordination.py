@@ -19,7 +19,9 @@ def mailbox(s, x, actor):
 
 def beat(s, actor, j, d, out, returning=False):
     x = operations.book(s)["plans"].get(j.get("assignment"))
-    if not x or not s["agents"][actor].get("local"):
+    if not x or not (
+        s["agents"][actor].get("local") or s["agents"][actor].get("host_id")
+    ):
         return
     p = s["projects"][x["project"]]
     check(
@@ -183,7 +185,7 @@ def resolve(s, x, j, d):
     if not (
         who in p["team"]
         and a
-        and a.get("local")
+        and (a.get("local") or a.get("host_id"))
         and a["enabled"]
         and a["role"] in ("Leader", "Developer", "MCL Engineer")
         and a["runtime"] in ("Codex CLI", "Claude Code CLI")
@@ -238,7 +240,7 @@ def packet(s, x, j, out):
         out["development_team"] = [
             dict(id=a, role=s["agents"][a]["role"], name=s["agents"][a]["name"])
             for a in s["projects"][x["project"]]["team"]
-            if s["agents"][a].get("local")
+            if (s["agents"][a].get("local") or s["agents"][a].get("host_id"))
             and s["agents"][a]["enabled"]
             and s["agents"][a]["role"] in ("Developer", "MCL Engineer")
         ]

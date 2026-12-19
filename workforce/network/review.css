@@ -446,3 +446,15 @@ html #mc-panel.quick-menu button[data-talk]:is(:hover,:focus-visible) {backgroun
 .op-box select{max-width:100%}
 @media(max-width:600px){.op-inputs{grid-template-columns:1fr}.op-box button,.op-fold summary{min-height:40px}.op-box{gap:7px}}
 
+
+.host-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:16px;margin:16px 0}
+.host-card{min-width:0;overflow-wrap:anywhere}
+.host-card h2{margin:0}
+.host-card .row{gap:8px;flex-wrap:wrap}
+.host-line{display:flex;align-items:center;gap:12px;padding:10px 0;color:inherit}
+.host-line small,.host-card small{display:block}
+.host-card button{margin-top:14px;min-height:44px}
+.host-form fieldset{min-width:0;border:1px solid var(--line);border-radius:12px}
+.host-form .check{min-height:44px;overflow-wrap:anywhere}
+.host-form select,.host-form textarea,.host-form input:not([type=checkbox]){width:100%;min-width:0;font-size:16px}
+@media(max-width:800px){#view:has(.wf-group)>.heading .actions,#view:has(.host-grid)>.heading .actions{display:flex;width:auto;flex:none}#view:has(.wf-group)>.heading,#view:has(.host-grid)>.heading{flex-wrap:wrap;gap:10px}.host-card button{width:100%}}

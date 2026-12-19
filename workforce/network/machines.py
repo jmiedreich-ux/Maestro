@@ -1,0 +1,338 @@
+"""Owner-managed machines and child dispatch over the paired runtime channel."""
+
+import time, platform, os, shutil, base64, secrets, tempfile
+from pathlib import Path
+import model, engines
+from model import check
+from . import delivery, development, governance as g, operations
+
+
+def index(s):
+    return s.setdefault("_machines", {})
+
+
+def register(s, agent, name):
+    a = s["agents"][agent]
+    check(
+        a.get("installed")
+        and a["enabled"]
+        and not a.get("local")
+        and a["service"] == "MaestroRuntime-" + agent
+        and a["os"] == "Windows",
+        "Select a paired Windows service.",
+    )
+    current = index(s).setdefault(
+        agent, dict(name=name, hostname=a["machine"], service=a["service"])
+    )
+    check(current["hostname"] == a["machine"], "Host changed.")
+    return {"id": agent}
+
+
+def hosts(s):
+    agents = s["agents"]
+    local = [a for a in agents.values() if a.get("local")]
+    local.sort(key=lambda a: a.get("seen", 0), reverse=True)
+    control = local[0].get("control", {}) if local else {}
+    rows = [
+        dict(
+            id="server",
+            name="AI Box",
+            hostname=platform.node(),
+            os=platform.system(),
+            version=operations.VERSION,
+            tools=list(control.get("catalog", {})),
+            catalog=control.get("catalog", {}),
+            online=True,
+            ready=bool(control.get("catalog")),
+            agents=[a["id"] for a in local],
+            cpu=os.cpu_count(),
+            git=bool(shutil.which("git")),
+            desktop=False,
+        )
+    ]
+    for key, v in index(s).items():
+        a = agents.get(key, {})
+        online = bool(
+            a.get("enabled")
+            and time.time() - a.get("seen", 0) < 35
+            and a.get("machine") == v["hostname"]
+        )
+        ready = online and time.time() - v.get("seen", 0) < 30
+        rows.append(
+            dict(
+                id=key,
+                name=v["name"],
+                hostname=v["hostname"],
+                os="Windows",
+                version=a.get("installed", {}).get("version", "Unknown"),
+                online=online,
+                ready=ready and bool(v.get("catalog")),
+                desktop=ready and v.get("desktop", False),
+                agents=[key]
+                + [i for i, x in agents.items() if x.get("host_id") == key],
+                **{
+                    k: v.get(k)
+                    for k in (
+                        "tools",
+                        "cpu",
+                        "catalog",
+                        "git",
+                        "dotnet",
+                        "wpf",
+                        "memory",
+                        "companion",
+                    )
+                },
+            )
+        )
+    for row in rows:
+        row["busy"] = sum(
+            j["state"] == "running" and j["agent"] in row["agents"]
+            for j in s["jobs"].values()
+        )
+    return rows
+
+
+def provision(s, d):
+    row = next((h for h in hosts(s) if h["id"] == d["host"]), None)
+    check(row and row["ready"], "Reconnect this machine before adding a developer.")
+    spec = engines.validate(d)
+    check(
+        spec["runtime"] in row["catalog"], "This runtime is unavailable on the machine."
+    )
+    control = dict(
+        mode="running",
+        route=spec,
+        revision=model.uid(),
+        catalog=row["catalog"],
+        tools={k: k for k in row["tools"]},
+        seen=time.time(),
+    )
+    model.validate_host(control, spec)
+    projects = d.get("projects", [])
+    check(
+        isinstance(projects, list)
+        and all(
+            i in s["projects"] and s["projects"][i]["status"] != "archived"
+            for i in projects
+        ),
+        "Choose existing projects.",
+    )
+    aid = model.dispatch(
+        s,
+        None,
+        "agent",
+        dict(
+            name=d["name"],
+            role="Developer",
+            runtime=spec["runtime"],
+            skills=d.get("skills", ""),
+            memory="",
+            parallel=1,
+        ),
+    )["id"]
+    a = s["agents"][aid]
+    model.controls(s, a, "attach", {})
+    if row["id"] != "server":
+        a.pop("local", None)
+        a["host_id"] = row["id"]
+    a.update(**spec, control=control, machine=row["hostname"], os=row["os"])
+    for i in set(projects):
+        s["projects"][i]["team"].append(aid)
+    model.event(s, "Developer provisioned on " + row["name"], agent=aid)
+    return {"id": aid}
+
+
+def auth(s, owner):
+    m = index(s).get(owner)
+    a = s["agents"].get(owner, {})
+    if (
+        not m
+        or not a.get("enabled")
+        or m["hostname"] != a.get("machine")
+        or m["service"] != a.get("service")
+        or a.get("local")
+    ):
+        raise PermissionError
+    return m
+
+
+def route(store, s, owner, request, artifact=None):
+    m = auth(s, owner)
+    aid = request.get("agent")
+    op = request["op"]
+    d = request.get("data", {})
+    if op == "presence":
+        tools = {
+            k: k for k in ("Codex CLI", "Claude Code CLI") if k in d.get("tools", [])
+        }
+        catalog = model.worker_catalog(tools, d.get("catalog"))
+        m.update(
+            seen=time.time(),
+            tools=list(catalog),
+            catalog=catalog,
+            **{k: d.get(k) is True for k in ("desktop", "git", "wpf")},
+            **{
+                k: str(d.get(k, ""))[:40]
+                for k in ("dotnet", "companion", "cpu", "memory")
+            },
+        )
+        return dict(
+            members=[
+                i
+                for i, a in s["agents"].items()
+                if a.get("host_id") == owner
+                and a["enabled"]
+                and a["role"] == "Developer"
+            ]
+        )
+    a = s["agents"].get(aid, {})
+    if (
+        not a.get("enabled")
+        or a.get("host_id") != owner
+        or a["role"] != "Developer"
+        or a.get("local")
+    ):
+        raise PermissionError
+    if op not in {
+        "sync",
+        "poll",
+        "identity",
+        "beat",
+        "finish",
+        "answer",
+        "checked",
+        "receive",
+        "send",
+        "ack",
+        "source",
+    }:
+        raise PermissionError
+    if op in ("poll", "sync"):
+        d.update(
+            machine=m["hostname"], os="Windows", service="Maestro Desktop Companion"
+        )
+        if op == "sync":
+            d.update(catalog=m["catalog"], tools={k: k for k in m["catalog"]})
+    if op in ("finish", "source"):
+        job = s["jobs"].get(d.get("id"))
+        check(
+            job
+            and job["agent"] == aid
+            and secrets.compare_digest(job.get("lease") or "-", d.get("lease", ""))
+            and job.get("lease"),
+            "Invalid task lease.",
+        )
+        if op == "source":
+            p = s["projects"][job["project"]]
+            x = operations.book(s)["plans"][job["assignment"]]
+            check(
+                job["state"] == "running"
+                and job.get("paths")
+                and x["state"] == "Active"
+                and p["status"] == "active"
+                and aid in p["team"]
+                and not g.protected(p)
+                and g.project_repo(p) == job["repository"]
+                and not operations.book(s)["paused"]
+                and job["deadline"] > time.time(),
+                "Source access unavailable.",
+            )
+            return {
+                k: job.get(k)
+                for k in (
+                    "repository",
+                    "paths",
+                    "resume_from",
+                    "id",
+                    "attempt",
+                    "project",
+                )
+            }
+        d = {
+            k: v
+            for k, v in d.items()
+            if k
+            in ("id", "lease", "result", "ok", "lesson", "checkpoint", "fabric_return")
+        }
+        if job.get("paths") and d.get("ok") and job["state"] == "running":
+            check(
+                artifact and artifact["repo"] == job["repository"],
+                "No verified source return.",
+            )
+            d.update(
+                artifact=artifact,
+                result=d["result"][:29800] + "\nLocal commit " + artifact["commit"],
+            )
+    return store.transition(s, aid, op, d)
+
+
+def exchange(store, run, key, payload):
+    # The authenticated service can request only its own child operations.
+    op = payload.get("op")
+    data = payload.get("data", {})
+
+    def call(req, artifact=None):
+        return run("machine_call", dict(request=req, artifact=artifact), key)
+
+    if op != "source" and not (
+        op == "finish" and data.get("ok") and data.get("changes")
+    ):
+        return call(payload)
+    job = call(dict(payload, op="source"))
+    repo = job["repository"]
+    base, head, branch = delivery.setup(repo)
+    revision = job["resume_from"] or head
+    with (
+        delivery.checkout(base, revision) as tree,
+        tempfile.TemporaryDirectory(dir=delivery.ROOT) as tmp,
+    ):
+        work, original = development.prepare(tree, Path(tmp), revision)
+        if op == "source":
+            check(
+                len(original) <= 6000
+                and sum((work / f).stat().st_size for f in original) <= 24000000,
+                "Repository exceeds current Windows transfer limit.",
+            )
+            return dict(
+                base=revision,
+                files={
+                    f: base64.b64encode((work / f).read_bytes()).decode("ascii")
+                    for f in original
+                },
+            )
+        check(data["base"] == revision, "Source moved. Reconcile before delivery.")
+        for f, encoded in data["changes"].items():
+            target = delivery.file_path(work, f, job["paths"])
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(base64.b64decode(encoded, validate=True))
+        files = development.stage(work, tree, original, job["paths"])
+        checks = development.verify(
+            tree,
+            files,
+            lambda: call(
+                dict(
+                    agent=payload["agent"],
+                    op="beat",
+                    data=dict(id=job["id"], lease=data["lease"]),
+                )
+            ),
+        )
+        delivery.git(tree, "commit", "-m", "Windows task " + job["id"])
+        commit = delivery.git(tree, "rev-parse", "HEAD")
+        delivery.git(
+            base,
+            "update-ref",
+            "refs/maestro/tasks/" + job["id"] + "/" + str(job["attempt"]),
+            commit,
+        )
+        art = dict(
+            repo=repo,
+            base=revision,
+            commit=commit,
+            branch=branch,
+            files=files,
+            checks=checks,
+        )
+    call(dict(payload, op="source"))
+    return call(payload, art)

@@ -1401,7 +1401,7 @@ window.chatView = (() => {
     return workspaceLeaders().length>1?'<button data-mc="leaders">Primary Leader · '+esc(A[state.leadership.primary]?.name)+'</button>':"";
   }
   function more(){
-    const links=["library","home","settings"].map(key=>find('#nav a[href="#'+key+'"]')?.outerHTML||"").join("");
+    const links=["library","home","machines","settings"].map(key=>find('#nav a[href="#'+key+'"]')?.outerHTML||"").join("");
     sheet("More",(state.talk.alerts?.length?'<button data-talk="alerts">Replies and mentions · '+state.talk.alerts.length+'</button>':"")+'<div class="mc-links">'+links+'</div>'+primaryButton()+
       '<button data-mc="theme-mode">'+(doc.dataset.theme==="dark"?"Use light mode":"Use dark mode")+'</button><button data-mc="logout">Sign out</button>');
   }

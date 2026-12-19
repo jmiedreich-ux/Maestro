@@ -261,6 +261,7 @@ def validate_host(c, spec):
 def controls(s, a, op, d):
     aid = a["id"]
     if op == "attach":
+        a.pop("host_id",None)
         check(a["enabled"], "Enable the agent first")
         check(
             not any(
@@ -832,6 +833,7 @@ def dispatch(s, actor, op, d, eligible=None):
         for name in ("installed", "update", "update_seen"):
             a.pop(name, None)
         a.pop("local", None)
+        if op!="disable":a.pop("host_id",None)
         a.pop("control", None)
         s.get("tickets", {}).pop(a["id"], None)
         s["keys"] = {k: v for k, v in s["keys"].items() if v != a["id"]}

@@ -275,7 +275,7 @@ def execute(client, cfg, pool=None):
         return False
     selected = next((item for route, item in routes if route == bundle["job"]["engine"]),None)
     if selected is None:
-        if not bundle.get("execution") or not isinstance(client,HostClient):raise ValueError("Unsupported runtime override")
+        if not bundle.get("execution") or not (isinstance(client,HostClient) or hasattr(client,"perform_desktop")):raise ValueError("Unsupported runtime override")
         selected=cfg
     config = {**cfg, **selected, "transport": selected.get("transport", "cli")}
     args = (client, config, projects, bundle)
@@ -305,7 +305,9 @@ def perform(client, cfg, projects, bundle):
             )
         if item.get("shared"):
             bundle["shared"] = str(Path(item["shared"]).resolve())
-        if bundle.get("execution") and isinstance(client,HostClient) and hasattr(client.store,"perform_scope"):
+        if bundle.get("execution") and hasattr(client,"perform_desktop"):
+            answer=client.perform_desktop(cfg,root,bundle,beat,auth["lease"])
+        elif bundle.get("execution") and isinstance(client,HostClient) and hasattr(client.store,"perform_scope"):
             answer=client.store.perform_scope(cfg,root,bundle,beat)
         elif cfg["runtime"] == "Host inventory":
             answer = {"result": inventory(root)}
@@ -543,11 +545,40 @@ class LocalAgents:
             thread.join(timeout=1)
 
 
+def desktop_bridge(client,cfg,stop):
+    """Relay the signed-in user's companion through the paired service only."""
+    import re
+    name=cfg.get("service","")
+    if not re.fullmatch("MaestroRuntime-[a-f0-9]{12}",name):return
+    folder=Path(os.environ["ProgramData"])/("MaestroMachines-"+name)
+    while not stop.wait(.35):
+        try:
+            if not folder.is_dir() or folder.is_junction() or folder.is_symlink():continue
+            for path in list(folder.glob("*.request"))[:20]:
+                if not re.fullmatch("[0-9a-f]{32}",path.stem) or path.is_symlink() or not path.is_file() or path.stat().st_size>195000:continue
+                dest=path.with_suffix(".response")
+                if not dest.exists():
+                    try:
+                        msg=json.loads(path.read_text(encoding="utf8"))
+                        if abs(time.time()-msg["at"])>60:raise ValueError("Expired")
+                        response=client.call("fabric",action="machine",payload=msg["payload"])
+                        result=dict(ok=True,response=response)
+                    except (KeyError,ValueError,TypeError) as exc:result=dict(ok=False,error=str(exc)[:180])
+                    relay.put(dest,result)
+                path.unlink(missing_ok=True)
+            for path in folder.glob("*.response"):
+                if re.fullmatch("[0-9a-f]{32}",path.stem) and time.time()-path.stat().st_mtime>240:path.unlink(missing_ok=True)
+        except OSError:stop.wait(2)
+
+
+
 def serve(client, cfg, stop=None):
     stop = stop or threading.Event()
     client.stop = stop
     updater = cfg.get("_updater")
     client.fabric_guide = bool(cfg.get("certificate") and updater and not updater.probe)
+    if os.name=="nt" and client.fabric_guide:
+        threading.Thread(target=desktop_bridge,args=(client,cfg,stop),daemon=True).start()
     if cfg.get("workspace_root") and (
         client.fabric_guide or getattr(client, "fabric", False)
         or getattr(getattr(client, "store", None), "library", None)

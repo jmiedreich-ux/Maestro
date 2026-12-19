@@ -1064,6 +1064,18 @@ def progress(s):
 
 class Workspace(model.Store):
     def transition(self, s, actor, op, d):
+        if op in ("machine_call", "machine_register", "machine_developer"):
+            from . import machines
+
+            if op == "machine_call" and actor:
+                return machines.route(self, s, actor, d["request"], d.get("artifact"))
+            if actor:
+                raise PermissionError
+            if op == "machine_register":
+                return machines.register(s, d["agent"], d["name"])
+            if op == "machine_developer":
+                return machines.provision(s, d)
+            raise PermissionError
         if op.startswith("ops_"):
             if actor:
                 raise PermissionError
@@ -1453,7 +1465,11 @@ class Workspace(model.Store):
             job = s["jobs"][d["id"]]
             if d.get("artifact") and job["state"] == "done":
                 check(
-                    job.get("paths") and s["agents"][actor].get("local"),
+                    job.get("paths")
+                    and (
+                        s["agents"][actor].get("local")
+                        or s["agents"][actor].get("host_id")
+                    ),
                     "Untrusted artifact.",
                 )
                 job["artifact"] = d["artifact"]
@@ -1466,7 +1482,9 @@ class Workspace(model.Store):
             if (
                 d.get("fabric_return")
                 and job.get("assignment")
-                and s["agents"][actor].get("local")
+                and (
+                    s["agents"][actor].get("local") or s["agents"][actor].get("host_id")
+                )
             ):
                 from . import coordination
 
@@ -1504,6 +1522,10 @@ class Workspace(model.Store):
                     s["projects"][project["id"]].get("repo", "").strip()
                 )
         if op == "state":
+            from . import machines
+
+            out.pop("_machines", None)
+            out["machines"] = machines.hosts(s)
             out.pop("_operations", None)
             out["operations"] = operations.overview(s, getattr(self, "library", None))
             out.pop("_specialists", None)
@@ -1732,6 +1754,10 @@ class Workspace(model.Store):
         return out
 
     def run(self, op, d, key=None, *, local=None):
+        if op == "fabric" and key and d.get("action") == "machine":
+            from . import machines
+
+            return machines.exchange(self, super().run, key, d["payload"])
         if local and op == "sync":
             d = dict(d, catalog=specialists.providers.host_catalog(d["tools"]))
         out = super().run(op, d, key, local=local)

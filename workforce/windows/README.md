@@ -86,3 +86,11 @@ The Windows service shares the Fabric file protocol with Network clients using r
 ## Maestro Runtime Client 0.4.0
 
 Adds periodic source observations over Fabric for team projects with a repository reference and a local checkout. Use a separate workspace rooted at each repository. Host inventory agents stay inventory-only. See network/LIBRARY.md for coverage and limits. Updating the server makes the package available without replacing existing Windows services.
+
+## Shared Windows development host
+
+A paired Windows service can also relay work for multiple developers. Keep the existing service account and inventory identity. The signed-in user's Desktop Companion handles tools through a private exchange directory named MaestroMachines- followed by the service name under ProgramData. Only the service, that user, SYSTEM and local administrators should have access. Never place a pairing code or provider credential there. The service initiates all network calls. The companion starts at sign-in and stops at sign-out. Inventory stays available without a desktop session.
+
+In Settings open Machines. Choose a connected host and Add developer, select the provider, model, effort and projects and save. Workforce also offers Add developer. Machine choices come from the connected runtime. Provider access and model quota can still require sign-in. Use the agent's runtime settings to check access. Machine registration does not change project permissions. The existing invitation flow enrolls separate network workers. A Windows development host also needs the companion and explicit registration of its service.
+
+Windows work uses an isolated source copy per developer, project, task and base revision. The server checks the active assignment, source revision, permitted paths and returned files before creating the commit for independent review. Source transfers currently support up to 6,000 regular files and 24 MB of source. Large changes need smaller assignments. Git metadata and credentials stay out of the exchange. Codex runs with workspace write access on approved work. Claude can edit files. Desktop availability indicates an accessible Windows session, not evidence of a completed screen reader test.

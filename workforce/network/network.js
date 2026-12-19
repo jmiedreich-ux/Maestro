@@ -11,7 +11,7 @@ window.maestroNetwork = (() => {
         providerInfo=data;chosenModels.clear();data.enabled.forEach(m=>chosenModels.add(m));
       }).catch(e=>modelError=e.message).finally(()=>{loadingCatalog=false;if(route==="settings")paint();});
     }
-    const head=title("Settings","Cloud usage and models",'<button type="button" data-catalog="refresh">Refresh</button>')+window.workforceOps.operations();
+    const head=title("Settings","Cloud usage and models",'<a href="#machines">Machines</a>'+'<button type="button" data-catalog="refresh">Refresh</button>')+window.workforceOps.operations();
     if(!providerInfo)return head+(modelError?empty(esc(modelError)):window.githubDesk.loading());
     const d=providerInfo;
     const groups=["llama.cpp","Ollama","Codex","Claude"].map(name=>{
@@ -163,7 +163,7 @@ window.maestroNetwork = (() => {
     if(selected)return profile(selected,tab);
     const cards=agents=>agents.sort((a,b)=>Number(b.id===state.leadership?.primary)-Number(a.id===state.leadership?.primary))
       .map(a=>'<a class="panel wf-card" href="'+href(a)+'">'+identity(a)+'</a>').join("");
-    return title("Workforce",agents.length+(agents.length===1?" agent":" agents"),phone()?"":btn("agent","Add agent","user-plus","primary"))+
+    return title("Workforce",agents.length+(agents.length===1?" agent":" agents"),btn("newDev","Add developer","plus","primary")+(phone()?"":btn("agent","Other roles","user-plus")))+
       [["Workspace",[...(state.specialists||[]),...vals(A).filter(a=>a.mcl)]],["Team",vals(A).filter(a=>!a.mcl)]].map(([label,list])=>list.length?'<section class="wf-group"><h2>'+label+'</h2><div class="wf-grid">'+cards(list)+'</div></section>':"").join("");
   }
   const testsFor=a=>(state.skillTests||[]).filter(t=>t.agent===a.id);
@@ -396,10 +396,50 @@ window.maestroNetwork = (() => {
         '<div id="logout">' + btn("signOut", "Sign out", "", "link") + "</div>",
       );
   }
-  function machines() {
+  function machines(){
+    const cards=(state.machines||[]).map(h=>{
+      const list=h.agents.map(id=>A[id]).filter(Boolean);
+      const capabilities=[h.cpu?h.cpu+" logical CPUs":"",h.memory?h.memory+" GB RAM":"",h.git?"Git":"",h.dotnet?".NET "+h.dotnet:"",h.wpf?"WPF":"",h.os==="Windows"?(h.desktop?"Desktop connected":"Desktop unavailable"):""].filter(Boolean);
+      return '<section class="panel pad host-card"><div class="row"><h2>'+esc(h.name)+'</h2>'+pill(h.ready?"Ready":h.online?"Connected":"Offline",h.ready?"good":"")+'</div><small>'+esc(h.os+" · "+h.hostname+" · "+(h.id==="server"?"Server ":"Runtime ")+h.version)+'</small>'+
+        '<p>'+esc(capabilities.join(" · "))+'</p><small>'+esc((h.tools||[]).join(" · ")||"Waiting for development tools")+'</small><h3>Agents · '+list.length+'</h3>'+
+        list.map(a=>'<a class="host-line" href="'+href(a)+'">'+avatar(a)+'<span>'+esc(a.name)+'<small>'+esc(a.role)+'</small></span></a>').join("")+
+        (h.ready?btn("newDev","Add developer","plus","primary",h.id):'<small>Connect this machine to add developers.</small>')+'</section>';
+    }).join("");
+    return title("Machines","Manage developers and their workspaces.",btn("inviteMachine","Add machine","plus"))+'<div class="host-grid">'+cards+'</div><details class="panel pad"><summary>Network access</summary>'+accessList()+'</details>';
+  }
+  function developer(id){
+    const hosts=(state.machines||[]).filter(x=>x.ready);
+    if(!hosts.length)return toast("No development machines are connected.");
+    const projects=vals(P).filter(p=>p.status!=="archived");
+    show("Add developer",'<div class="host-form">'+field("name","Name")+select("host","Machine",hosts,id||hosts[0].id)+
+      '<div id="dev-route"></div>'+field("skills","Responsibilities","",true,true)+
+      (projects.length?'<fieldset><legend>Projects</legend>'+projects.map(p=>check("projects",p.name,p.id,false)).join("")+'</fieldset>':"")+
+      '<small>Starts on the selected machine. Project permissions stay in place. Model use may be billed.</small></div>',"Create developer",async (d,form)=>{
+        d.projects=form.getAll("projects");
+        if(d.model==="default")d.model="";
+        if(d.level==="default")d.level="";
+        const result=await request("POST","machines/developers",d);
+        modal.close();await refresh(true);location.hash="team/"+result.id;
+      });
+    const input=key=>modal.querySelector('[name="'+key+'"]');
+    const redraw=()=>{
+      const h=hosts.find(x=>x.id===input("host").value);
+      modal.querySelector("#dev-route").innerHTML=select("runtime","Provider",h.tools,h.tools[0])+'<div id="dev-model"></div>';
+      const models=()=>{
+        const data=h.catalog[input("runtime").value].models;
+        modal.querySelector("#dev-model").innerHTML=select("model","Model",Object.keys(data).map(m=>({id:m,name:m==="default"?"Provider default":m})),Object.keys(data)[0])+'<div id="dev-effort"></div>';
+        const efforts=()=>{const levels=data[input("model").value];modal.querySelector("#dev-effort").innerHTML=levels.length?select("level","Reasoning effort",levels,levels.includes("medium")?"medium":levels[0]):"";};
+        input("model").onchange=efforts;efforts();
+      };
+      input("runtime").onchange=models;models();
+    };
+    input("host").onchange=redraw;redraw();
+  }
+
+  function accessList() {
     return (
       title(
-        "Machines",
+        "Connections",
         "Each machine has its own access. Workers can host multiple agents.",
         btn("inviteMachine", "Invite machine", "plus", "primary"),
       ) +
@@ -482,6 +522,7 @@ window.maestroNetwork = (() => {
     );
   }
   function action(op, id) {
+    if(op==="newDev"){developer(id);return true;}
     if (op === "signOut")
       request("DELETE", "sessions/current")
         .then(() => {window.talk?.clear();location.replace("/");})

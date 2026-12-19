@@ -30,6 +30,16 @@ class Invitation(BaseModel):
     hours: int = Field(default=0, ge=0, le=8760)
 
 
+class Developer(BaseModel):
+    host: str
+    name: str
+    runtime: Literal["Codex CLI", "Claude Code CLI"]
+    model: str = ""
+    level: str = ""
+    skills: str = ""
+    projects: list[str] = []
+
+
 class Agent(BaseModel):
     name: str
     role: Literal[
@@ -450,6 +460,13 @@ def create_api(hub):
         result = hub.store.run("special_" + action, d)
         if hub.library.team:
             hub.library.team.wake.set()
+        return result
+
+    @api.post("/machines/developers", status_code=201)
+    def add_developer(d: Developer):
+        result = run("machine_developer", **d.model_dump())
+        if d.host == "server":
+            hub.agents.launch()
         return result
 
     @api.post("/agents", status_code=201)

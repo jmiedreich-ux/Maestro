@@ -361,7 +361,9 @@ def allowed_route(s, a, r, policy):
     if not r:
         return model.engine(a)
     check(
-        isinstance(r, dict) and policy["routing"] and a.get("local"),
+        isinstance(r, dict)
+        and policy["routing"]
+        and (a.get("local") or a.get("host_id")),
         "Task routing unavailable on this host.",
     )
     spec = model.engines.validate(r)
@@ -485,7 +487,11 @@ def eligible(s, j):
         if a["role"] not in ("Developer", "MCL Engineer", "Leader"):
             hold(s, x, "A development role is required.")
             return False
-        if protected(p) or project_repo(p) != j["repository"] or not a.get("local"):
+        if (
+            protected(p)
+            or project_repo(p) != j["repository"]
+            or not (a.get("local") or a.get("host_id"))
+        ):
             hold(
                 s,
                 x,
@@ -668,7 +674,8 @@ def claim(s, out):
         {
             aid: a.get("control", {}).get("catalog", {})
             for aid, a in s["agents"].items()
-            if aid in s["projects"][x["project"]]["team"] and a.get("local")
+            if aid in s["projects"][x["project"]]["team"]
+            and (a.get("local") or a.get("host_id"))
         }
         if j["agent"] == s["projects"][x["project"]]["lead"]
         else {}
@@ -784,7 +791,7 @@ def attach(s, j, children, d):
             if paths:
                 worker = s["agents"][child["agent"]]
                 check(
-                    worker.get("local")
+                    (worker.get("local") or worker.get("host_id"))
                     and worker["role"] in ("Developer", "MCL Engineer")
                     and worker["runtime"] in ("Codex CLI", "Claude Code CLI"),
                     "Choose a development worker with an isolated checkout.",
