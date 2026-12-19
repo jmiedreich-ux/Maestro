@@ -242,6 +242,7 @@ def report(answer, source, coverage):
     limits = val(data, "limits")
     record = dict(
         coverage=coverage,
+        needs_action=data.get("attention") is True,
         verdict=verdict,
         findings=findings,
         limits=limits,

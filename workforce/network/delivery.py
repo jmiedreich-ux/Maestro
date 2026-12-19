@@ -1,6 +1,6 @@
-"""Apply bounded text edits in detached worktrees. Never execute project code."""
+"""Build source in isolation, check exact revisions and integrate reviewed work."""
 
-import contextlib, os, subprocess, threading, time, hashlib, json, re, tempfile
+import contextlib, os, subprocess, threading, time, hashlib, re, tempfile
 from pathlib import Path, PurePosixPath
 from model import check
 from . import source_review, sprints, github_link as gh
@@ -136,72 +136,6 @@ def file_path(tree, name, allowed):
     return path
 
 
-def read_scope(tree, paths):
-    data = {}
-    size = 0
-    for name in git(tree, "ls-files", "-z", "--", *paths).split("\0"):
-        if not name or size >= 19000:
-            break
-        try:
-            text = file_path(tree, name, paths).read_text()
-            if source_review.RISK.search(text):
-                continue
-        except (ValueError, OSError):
-            continue
-        data[name] = text[: min(11000, 19000 - size)]
-        size += len(data[name])
-    return data
-
-
-def apply(tree, paths, edits):
-    check(
-        isinstance(edits, list) and 0 < len(edits) <= 32,
-        "Expected source edits within the approved paths.",
-    )
-    changed = set()
-    for edit in edits:
-        name = edit["path"]
-        path = file_path(tree, name, paths)
-        old, new = edit["before"], edit["after"]
-        check(
-            isinstance(old, str)
-            and isinstance(new, str)
-            and old != new
-            and "\0" not in new
-            and not source_review.RISK.search(new),
-            "Unsafe or empty edit.",
-        )
-        if path.exists():
-            text = path.read_bytes().decode("utf-8")
-            check(
-                old and text.count(old) == 1 and not source_review.RISK.search(text),
-                "Expected a unique unchanged source excerpt.",
-            )
-            text = text.replace(old, new, 1)
-        else:
-            check(not old, "New files require an empty before value.")
-            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            text = new
-        if name.endswith(".py"):
-            compile(text, name, "exec")
-        elif name.endswith(".json"):
-            json.loads(text)
-        elif name.endswith((".xml", ".csproj", ".xaml")):
-            import xml.etree.ElementTree as ET
-
-            ET.fromstring(text)
-        path.write_bytes(text.encode())
-        changed.add(name)
-    git(tree, "add", "--", *sorted(changed))
-    check(
-        set(git(tree, "diff", "--cached", "--name-only", "-z").strip("\0").split("\0"))
-        == changed,
-        "Unexpected changes outside the approved edit set.",
-    )
-    git(tree, "diff", "--cached", "--check")
-    return sorted(changed)
-
-
 def run(cfg, root, bundle, beat):
     import engines, worker
 
@@ -218,36 +152,16 @@ def run(cfg, root, bundle, beat):
         command=engines.command(spec, tools),
         timeout=max(1, execution["deadline"] - time.time()),
     )
-    if not execution["approved_paths"]:
-        return worker.run_cli(config, root, bundle, beat)
+    from . import development, crew
+
     job = bundle["job"]
-    repo = job["repository"]
-    base, head, branch = setup(repo)
-    baseline = job.get("resume_from") or execution.get("base") or head
-    with checkout(base, baseline) as tree:
-        bundle["source_excerpts"] = read_scope(tree, execution["approved_paths"])
-        bundle["delivery_instructions"] = (
-            "The service applies proposed edits. Work read-only. Return only JSON containing result and edits, each with path, before (unique exact excerpt, empty for new files), after. No deletions or shell commands. Use ok=false for missing evidence. For delegation only return assignments with authorized disjoint paths."
-        )
-        beat()
-        answer = worker.run_cli(config, tree, bundle, beat)
-        if not answer.get("ok", True) or answer.get("assignments"):
-            return answer
-        beat()
-        files = apply(tree, execution["approved_paths"], answer.pop("edits", None))
-        git(tree, "commit", "-m", "Maestro task " + job["id"])
-        commit = git(tree, "rev-parse", "HEAD")
-        git(
-            base,
-            "update-ref",
-            "refs/maestro/tasks/" + job["id"] + "/" + str(job["attempt"]),
-            commit,
-        )
-        answer["artifact"] = dict(
-            commit=commit, base=baseline, branch=branch, files=files, repo=repo
-        )
-        answer["result"] = answer["result"][:30000] + "\nLocal commit " + commit
-        return answer
+    if job.get("investigation") or job.get("review_of") or job.get("linked_review"):
+        return worker.run_cli(config, root, bundle, beat)
+    if execution["approved_paths"] and not job.get("delegate_only"):
+        return development.develop(bundle, tools, beat)
+    if job["agent"] == bundle["project"]["lead"]:
+        return crew.run(bundle, root, tools, beat)
+    return worker.run_cli(config, root, bundle, beat)
 
 
 def patch(artifact, source):
@@ -340,9 +254,29 @@ def execute(event, data):
                 a["base"] == head or a["base"] in seen,
                 "Project changed. Reconcile the baseline.",
             )
+            check(
+                source_review.SHA.fullmatch(a["commit"])
+                and git(base, "rev-parse", a["commit"] + "^") == a["base"],
+                "Task commit ancestry changed.",
+            )
+            check(
+                set(
+                    git(base, "diff", "--name-only", "-z", a["base"], a["commit"])
+                    .strip("\0")
+                    .split("\0")
+                )
+                == set(a["files"]),
+                "Commit and approved file list differ.",
+            )
             git(tree, "cherry-pick", "--no-commit", a["commit"])
             seen.add(a["commit"])
         git(tree, "diff", "--cached", "--check")
+        from . import development
+
+        files = (
+            git(tree, "diff", "--cached", "--name-only", "-z").strip("\0").split("\0")
+        )
+        checks = development.verify(tree, files, lambda: None)
         git(tree, "commit", "-m", "Integrated Maestro scope " + event["ref"])
         revision = git(tree, "rev-parse", "HEAD")
         git(base, "update-ref", "refs/maestro/integrated/" + event["ref"], revision)
@@ -363,8 +297,11 @@ def execute(event, data):
                 if data["publish"]
                 else "Integrated locally · "
             )
-            + revision,
+            + revision
+            + " · "
+            + ", ".join(checks),
             revision=revision,
+            checks=checks,
         )
 
 

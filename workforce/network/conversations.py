@@ -938,6 +938,27 @@ def answer(s, actor, d):
         m["parent"],
     )
     msg["reply_to"] = m["id"]
+    if m.get("fabric_to") == actor and m.get("assignment"):
+        from . import coordination
+
+        assignment = operations.book(s)["plans"].get(m["assignment"])
+        if (
+            assignment
+            and m["author"] in coordination.participants(s, assignment)
+            and actor in coordination.participants(s, assignment)
+            and len(assignment.get("fabric", [])) < 100
+        ):
+            msg.update(assignment=assignment["id"], fabric_to=m["author"])
+            assignment.setdefault("fabric", []).append(
+                dict(
+                    id=msg["id"],
+                    sender=actor,
+                    to=m["author"],
+                    text=text,
+                    at=msg["at"],
+                    job=None,
+                )
+            )
     if m.get("followup"):
         msg["mention"] = True
     if m["author"] == "captain" and not m.get("system"):
@@ -1223,6 +1244,21 @@ class Workspace(model.Store):
                 and d.get("ok") is True
             ):
                 d = dict(d)
+                if j.get("recovery_for"):
+                    check(
+                        not any(
+                            d.get(k)
+                            for k in (
+                                "assignments",
+                                "reassign",
+                                "artifact",
+                                "rules",
+                                "lesson",
+                                "edits",
+                            )
+                        ),
+                        "Recovery accepts only a scoped decision.",
+                    )
                 if j.get("review_of") and j.get("acceptance_gate"):
                     if (
                         governance.acceptance.verdict(d.get("result", ""))
@@ -1387,6 +1423,10 @@ class Workspace(model.Store):
         out = model.dispatch(
             s, actor, op, d, eligible=lambda job: governance.eligible(s, job)
         )
+        if actor and op == "beat" and ("crew_mail" in d or "crew_progress" in d):
+            from . import coordination
+
+            coordination.beat(s, actor, s["jobs"][d["id"]], d, out)
         if op == "task" and d.get("room"):
             r = d["room"]
             _, project, _ = scope(s, r, True)
@@ -1423,6 +1463,21 @@ class Workspace(model.Store):
                 [child for key, child in s["jobs"].items() if key not in previous_jobs],
                 d,
             )
+            if (
+                d.get("fabric_return")
+                and job.get("assignment")
+                and s["agents"][actor].get("local")
+            ):
+                from . import coordination
+
+                coordination.beat(
+                    s,
+                    actor,
+                    job,
+                    dict(crew_mail=d["fabric_return"]),
+                    {},
+                    returning=True,
+                )
         if proposals:
             try:
                 leadership.submit(
@@ -1646,7 +1701,11 @@ class Workspace(model.Store):
         if actor and op == "finish" and len(s["events"]) > before:
             j = s["jobs"][d["id"]]
             enrichment.capture(s, j, lesson)
-            if specialists.active(getattr(self, "library", None)):
+            if (
+                specialists.active(getattr(self, "library", None))
+                and not j.get("recovery_for")
+                and not (j.get("paths") and j["state"] == "attention")
+            ):
                 specialists.completed(s, j)
             for e in s["events"][before:]:
                 if e["kind"] in ("result", "alert"):

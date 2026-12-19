@@ -30,7 +30,15 @@ The MCL Engineer reports to the Director of Engineering Excellence, maintains Ma
 
 ## 10. Review and delivery
 
-The local service applies bounded, unique text replacements or additions within approved relative paths using a detached checkout. It does not execute repository build scripts. Verification includes applicable syntax checks and Git whitespace checks. Arrange relevant project-specific validation separately. The Reviewer and DEE receive bounded numbered evidence. The Librarian reviews knowledge and provenance. Incomplete review or flagged blockers stop automatic sprint completion. Consult project chat and the assignment record.
+For approved development on the AI Box, Codex works directly in an isolated source copy with workspace write permission. Claude uses its file editing tools. Inventory clients remain read-only. Each working copy belongs to one project, assignment, task, agent, approved path set and starting revision. A retry with the same identity reuses unfinished files. A different developer starts from the approved revision. The original work remains on disk. The server rejects unexpected paths, links, deletions, large files and unsafe changes before committing. The assignment clock is the hard stop. CLI activity renews the development idle window.
+
+Verification checks Git whitespace and applicable syntax. A repository may supply .maestro/verify.sh in the approved base revision. The AI Box runs this check against the proposed and integrated trees with a read-only checkout at /src, scratch space in /tmp, no network and no user home. Write build output under /tmp. A syntax check is not evidence of a successful build, a Windows test or Narrator behavior. The Reviewer must receive evidence from the actual commit. Review packets are bounded excerpts. Integration verifies the parent and changed file list and runs checks again.
+
+## Team communication and recovery
+
+Fabric keeps assignment messages with their project and participants. Active local Codex workers can exchange short JSON notes in the mailbox and all managed local development sessions can return messages with fields to and text. The service deduplicates notes, shares them in the linked conversation and supplies relevant recent notes on the recipient's next turn. A direct question can wake an idle chat-capable teammate for an answer. A teammate already running reads the mailbox or receives the note with the next turn. Messages carry no execution authority. Independent reviewers receive separate evidence.
+
+A failed source attempt goes to the current Leader before a general investigation. The Leader may order a specific retry, move work to an eligible project developer or stop for a decision. The original paths, host restrictions, time, cost, repetition and reassignment limits still apply. Earlier attempts stay in history. Never use a planning-only project to run source work.
 
 Integration records local refs under refs/maestro/integrated in the private delivery cache. An explicit sprint publication choice creates codex/sprint-<scope> and verifies its remote revision. This does not merge a branch or deploy an application. Standalone source integration remains local. Existing Network release publication is independent of this switch.
 
@@ -76,7 +84,7 @@ For local Qwen4 assignment and sprint knowledge checks, empty or incomplete repl
 
 ### Leader continuity and review quality
 
-Managed assignments keep a scoped evidence history including unsuccessful attempts. Ephemeral Codex processes receive this history, the current authorization, applicable decisions, published precedents and capability references. A server reference alone cannot prove the client version. An ambiguous project command asks for a specific reply. Only a new approved scope may replace an earlier one.
+Managed assignments keep a scoped evidence history including unsuccessful attempts. Local Codex and Claude Leader turns resume the same provider session within an assignment, conversation, Leader identity and model route. The service stores the session reference and developer folders privately under ~/.local/share/maestro-crew. Planning and recovery use restricted tools. Independent assessments stay separate. Workers also receive this history, the current authorization, applicable decisions, published precedents and capability references. A server reference alone cannot prove the client version. An ambiguous project command asks for a specific reply. Only a new approved scope may replace an earlier one.
 
 The assignment display separates the effective hold from the Leader recommendation. Sprint display derives the blocking state from the entire cohort. Per-attempt manifests preserve source IDs and versions, history omissions, CLI version, requested settings and unreported defaults. Review counts include related sprint checks and are separate from the execution call limit. The project Context view groups pending engineering decisions by the recorded problem. Conflicting records remain pending. Published decisions cited by ID take priority in retrieval.
 

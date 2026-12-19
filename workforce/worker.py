@@ -289,12 +289,12 @@ def perform(client, cfg, projects, bundle):
     auth = {"id": job["id"], "lease": job.pop("lease")}
     print("Working on", job["id"], flush=True)
 
-    def beat():
+    def beat(**payload):
         if getattr(client, "stop", None) and client.stop.is_set():
             raise RuntimeError(
                 "Service stopping. Inspect previous work before retrying."
             )
-        return client.call("beat", **auth)
+        return client.call("beat", **auth, **payload)
 
     try:
         item = projects[job["project"]]

@@ -421,6 +421,10 @@ def eligible(s, j):
         return True
     if x["state"] != "Active":
         return False
+    if x.get("recovering") and j["id"] != x["recovering"]:
+        return False
+    if j.get("recovery_for") and j["agent"] != s["projects"][x["project"]]["lead"]:
+        return False
     if j.get("linked_review") and j["agent"] != s["projects"][x["project"]]["lead"]:
         hold(s, x, "Only the Leader can review linked evidence.")
         return False
@@ -478,6 +482,9 @@ def eligible(s, j):
         return False
     if j.get("paths"):
         p = s["projects"][x["project"]]
+        if a["role"] not in ("Developer", "MCL Engineer", "Leader"):
+            hold(s, x, "A development role is required.")
+            return False
         if protected(p) or project_repo(p) != j["repository"] or not a.get("local"):
             hold(
                 s,
@@ -485,6 +492,7 @@ def eligible(s, j):
                 "Repository changed or host is not authorized for isolated development.",
             )
             return False
+        j.pop("delegate_only", None)
         for other in runs:
             if j["repository"] == other.get("repository") and any(
                 overlap(v, w) for v in j["paths"] for w in other.get("paths", [])
@@ -494,6 +502,9 @@ def eligible(s, j):
             if any(overlap(v, w) for v in j["paths"] for w in row["paths"]) and a[
                 "id"
             ] not in (row["primary"], row["secondary"]):
+                if j["agent"] == p["lead"] and not j.get("batch"):
+                    j["delegate_only"] = True
+                    continue
                 hold(
                     s,
                     x,
@@ -557,6 +568,10 @@ def claim(s, out):
     spec = allowed_route(s, s["agents"][j["agent"]], j.get("temporary"), pol)
     j["engine"] = spec
     receipts.capture(s, j)
+    if j.get("delegate_only"):
+        out["leader_instructions"] = (
+            "Delegate the approved work to its recorded owners with disjoint paths. Do not implement outside ownership."
+        )
     if j.get("planning"):
         out["planning_objective"] = x["task"]
         from .project_chat import PLAN_CHAT
@@ -623,7 +638,11 @@ def claim(s, out):
     now = time.time()
     x.setdefault("started", now)
     x["progress"] = now
-    j["deadline"] = min(x["started"] + 60 * pol["minutes"], now + 60 * pol["idle"])
+    from . import coordination
+
+    coordination.packet(s, x, j, out)
+    hard = x["started"] + 60 * pol["minutes"]
+    j["deadline"] = hard if j.get("paths") else min(hard, now + 60 * pol["idle"])
     out["execution"] = dict(
         limits=pol,
         approved_paths=j["paths"],
@@ -687,6 +706,11 @@ def attach(s, j, children, d):
         return
     receipts.capture(s, j)
     capacity.record(s, x, j, d)
+    if j.get("recovery_for"):
+        from . import coordination
+
+        coordination.resolve(s, x, j, d)
+        return
     if j.get("planning"):
         parts = acceptance.parse_plan(j.get("result", ""))
         if j["state"] != "done" or not parts or children or not receipts.accepted(j):
@@ -757,9 +781,21 @@ def attach(s, j, children, d):
             "Delegation limit exceeded.",
         )
         if req:
+            if paths:
+                worker = s["agents"][child["agent"]]
+                check(
+                    worker.get("local")
+                    and worker["role"] in ("Developer", "MCL Engineer")
+                    and worker["runtime"] in ("Codex CLI", "Claude Code CLI"),
+                    "Choose a development worker with an isolated checkout.",
+                )
             requests.remove(req)
         if not req:
             prepare_handoff(s, x, j, child)
+            if child.get("handoff") and x.get("paths"):
+                child["task"] = (
+                    "Inspect the actual team returns and repository evidence against the agreed purpose. State what changed, checks performed and remaining limitations. Do not claim integration or publication. Flag any missing requirement."
+                )
         child["parent_job"] = j["id"]
         register(s, x, child, depth, paths, req.get("route", {}))
     if j["state"] == "attention":
@@ -968,7 +1004,20 @@ def reconcile(s, lib, x):
     if any(j["state"] == "closed" for j in tasks):
         hold(s, x, "A task was closed without a delivery. Check assignment scope.")
         return
+    if x.get("recovering"):
+        decision = s["jobs"][x["recovering"]]
+        if decision["state"] not in ("running", "queued"):
+            x.pop("recovering")
+            hold(s, x, "Leader recovery interrupted. Previous work retained.")
+        return
     if any(j["state"] == "attention" for j in tasks):
+        from . import coordination
+
+        stopped = next(
+            (j for j in tasks if j["state"] == "attention" and j.get("paths")), None
+        )
+        if stopped and coordination.order(s, x, stopped):
+            return
         handoffs = {
             i for j in tasks if j.get("handoff") for i in knowledge.required(s, j)
         }
@@ -1062,6 +1111,7 @@ def reconcile(s, lib, x):
         (j["id"], j["attempt"]) not in covered
         for j in tasks
         if not j.get("review_of")
+        and not j.get("recovery_for")
         and not j.get("investigation")
         and not j.get("planning")
     ):
@@ -1122,6 +1172,19 @@ def reconcile(s, lib, x):
         if r["id"] in x.get("handled", []) or r.get("feedback", {}).get("dismissed"):
             continue
         if not r["answer"].lstrip("*# ").upper().startswith("ATTENTION"):
+            current = s["jobs"].get(r.get("job"), {})
+            if current.get("artifact") and (
+                r.get("agent_data", {}).get("needs_action")
+                or re.search(
+                    r"(?im)^[\s*#_>!-]*(BLOCKED|DECISION|ATTENTION)\b", r["answer"]
+                )
+            ):
+                hold(
+                    s,
+                    x,
+                    "The reviewer flagged a concern without a verified repair location.",
+                )
+                return
             continue
         finding = next(
             (
@@ -1185,6 +1248,20 @@ def reconcile(s, lib, x):
     ):
         hold(s, x, "No verified source change for the approved development scope.")
         return
+    for j in tasks:
+        art = j.get("artifact")
+        if art and not any(
+            r.get("job") == j["id"]
+            and r.get("job_attempt") == j["attempt"]
+            and r["agent"] == "reviewer"
+            and r["status"] == "Ready"
+            and art["commit"] in r.get("coverage", "")
+            and r.get("answer")
+            and not r.get("agent_data", {}).get("unstructured")
+            for r in checks
+        ):
+            hold(s, x, "Independent review of the current commit is missing.")
+            return
     x["state"] = "Reviewed"
     complete(s, x)
 
