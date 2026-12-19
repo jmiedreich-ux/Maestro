@@ -7,6 +7,19 @@ from model import check
 from . import delivery, development, governance as g, operations
 
 
+def blocked_report(text):
+    """Recover a single fenced failure after a CLI preface, never a success or actions."""
+    import worker
+    if text.startswith("Incomplete structured response.\n") and text.count("\x60" * 3) == 2:
+        try:
+            data = worker.parse_result(text[text.index("\x60" * 3):])
+            if data.get("ok") is False:
+                return data["result"]
+        except (ValueError, TypeError):
+            pass
+    return text
+
+
 def index(s):
     return s.setdefault("_machines", {})
 
@@ -260,6 +273,8 @@ def route(store, s, owner, request, artifact=None):
             if k
             in ("id", "lease", "result", "ok", "lesson", "checkpoint", "fabric_return")
         }
+        if d.get("ok") is False and isinstance(d.get("result"), str):
+            d["result"] = blocked_report(d["result"])
         if job.get("paths") and (d.get("ok") or artifact) and job["state"] == "running":
             check(
                 artifact and artifact["repo"] == job["repository"],
