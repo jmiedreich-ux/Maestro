@@ -49,7 +49,7 @@ window.libraryDesk=(()=>{
       cache=id?detail(data):list(data);
     }catch(e){if(turn!==generation)return;cache=empty(esc(e.message))+button("refresh","Retry");}
     const page=document.querySelector("#lib-page");
-    if(page&&location.hash===key){page.innerHTML=cache;filterRows();}
+    if(page&&location.hash===key){window.livePatch(page,cache);filterRows();}
   }
   function screen(){
     if(location.hash.split("/")[1]==="components"){routeKey="";return window.mcl.screen();}
@@ -230,7 +230,7 @@ window.experience=(()=>{
       current=data;cache=html;
     }catch(e){if(n!==ticket)return;cache=body(e.message)+action("reload","Retry");}
     const target=document.querySelector("#exp-view");
-    if(target&&location.hash===key)target.innerHTML=cache;
+    if(target&&location.hash===key)window.livePatch(target,cache);
   }
   function screen(){
     if(routeKey!==location.hash){routeKey=location.hash;origin="";current=null;cache=window.githubDesk.loading();load();}
@@ -340,7 +340,7 @@ window.mcl=(()=>{
       snapshot=d;cache=render();
     }catch(e){if(n!==seq)return;cache=empty(esc(e.message))+act("reload","Retry");}
     const root=document.querySelector("#mcl-page");
-    if(root&&location.hash===path){root.innerHTML=cache;filter();}
+    if(root&&location.hash===path){window.livePatch(root,cache);filter();}
   }
   function screen(){
     if(!cache){cache=window.githubDesk.loading();refreshCatalog();}

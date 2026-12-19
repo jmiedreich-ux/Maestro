@@ -53,16 +53,16 @@ window.workforceOps=(()=>{
     setTimeout(()=>{
       const el=document.querySelector("[name=opProject]"),target=$("#op-preview");
       if(!el||!target||location.hash.split("/")[1]!==a.id)return;
-      let turn=0;
+      target.turn??=0;
       async function render(){
-        const n=++turn;
+        const n=++target.turn;
         window.workforceScope??={};
         window.workforceScope[a.id]={project:el.value,room:$("#op-scope select")?.value};
         try{
           const d=await api({agent:a.id,project:el.value==="all"?"":el.value,room:$("#op-scope select")?.value==="none"?"":$("#op-scope select")?.value||""},"operations/context");
-          if(!target.isConnected||n!==turn)return;
+          if(!target.isConnected||n!==target.turn)return;
           const l=d.layers;
-          target.innerHTML='<div class="op-row"><b>'+esc(l.role)+'</b>'+note("Handbook "+l.version)+'</div>'+
+          const preview='<div class="op-row"><b>'+esc(l.role)+'</b>'+note("Handbook "+l.version)+'</div>'+
           (audit?.version===l.version?note("Checked "+date(audit.at)+" · "+(audit.warnings.join(" · ")||"Configured sources found")):note("Verification pending"))+
           (d.decisions?.length?summary("Pending decision groups",lines(d.decisions.map(g=>note(g.conflict?"Conflicting outcomes · review before use":"Pending review")+g.items.map(i=>'<a href="#library/'+esc(i.id)+'">'+esc(i.outcome+" · "+i.status+" · "+date(i.at))+'</a>').join("<br>")))):"")+
           (a.mcl?text("Reports to the Director of Engineering Excellence"):"")+
@@ -71,11 +71,17 @@ window.workforceOps=(()=>{
           (l.project?summary("Project and ownership",text(l.project.goal)+text(l.project.rules)+note("Leader · "+l.project.lead)+lines(l.ownership.map(x=>esc(x.paths.join(", ")))) )+summary("Execution limits",lines(Object.keys(timerNames).map(k=>esc(timerNames[k]+" · "+l.limits[k])))):"")+
           (l.conversation?summary("Conversation",text(l.conversation.objective)+lines([...l.conversation.decisions,...l.conversation.open].map(v=>esc(v.speaker+" · "+v.text)))+lines(l.conversation.work.map(v=>esc(v.objective+" · "+v.state)))):"")+
           (d.last?summary("Last dispatch · "+d.last.kind,note(date(d.last.at)+" · "+d.last.digest)+text(d.last.sections.join(" · "))):note("No recorded model dispatch since this update."));
-        }catch(e){target.textContent=e.message;}
+          window.livePatch(target,preview);
+        }catch(e){if(n===target.turn&&!target.firstElementChild)target.textContent=e.message;}
       }
       el.onchange=()=>{
         const rooms=Object.entries(state.talk.topics||{}).filter(([,v])=>v.project===el.value).map(([id,v])=>({id,name:v.title}));
-        $("#op-scope").innerHTML=rooms.length?select("opRoom","Conversation",[{id:"none",name:"Project only"},...rooms],rooms.some(v=>v.id===saved.room)?saved.room:"none"):"";
+        const scope=$("#op-scope");
+        if(scope.dataset.project!==el.value){
+          scope.replaceChildren();
+          scope.dataset.project=el.value;
+        }
+        window.livePatch(scope,rooms.length?select("opRoom","Conversation",[{id:"none",name:"Project only"},...rooms],rooms.some(v=>v.id===saved.room)?saved.room:"none"):"");
         if($("#op-scope select"))$("#op-scope select").onchange=render;
         render();
       };
@@ -95,7 +101,7 @@ window.workforceOps=(()=>{
         (c.record?'<p><a href="#library/'+esc(c.record)+'">Decision record</a></p>':"")+
         (c.issue_status==="Draft available"?button("draftIssue","Review issue draft",x.id):""));
     };
-    const rows=items=>items.map(x=>'<details class="op-fold"><summary>'+esc(x.task.slice(0,110))+' '+note((x.disposition==="LIMITED"?"Completed with limitations":x.state)+" · "+name(x.agent))+'</summary>'+
+    const rows=items=>items.map(x=>'<details class="op-fold" data-stable="'+esc(x.id)+'"><summary>'+esc(x.task.slice(0,110))+' '+note((x.disposition==="LIMITED"?"Completed with limitations":x.state)+" · "+name(x.agent))+'</summary>'+
       text(x.task)+(x.jobs.length?button("assignmentHistory","Execution history",x.id):"")+(x.criteria?summary("Purpose and acceptance criteria",note(name(x.criteria.leader)+" · "+date(x.criteria.at))+text(x.criteria.purpose)+"<b>Required</b>"+text(x.criteria.required)+"<b>Limitations and blockers</b>"+text(x.criteria.limitations)):x.planning_job?note("Awaiting Leader plan"):"")+(x.limitations?.length?summary("Documented limitations",x.limitations.map(text).join("")):"")+decision(x)+(x.case?note("Leader assessment · "+(x.case.outcome||x.case.phase)+" · Server status · "+x.effective):"")+text(x.reason||x.receipt)+note(x.jobs.length+" tasks · "+x.cycles+" corrections · "+x.calls+" cloud task calls")+
       (x.dependency?text("Linked evidence · "+x.dependency.status+" · "+x.dependency.job)+note(x.dependency.why):"")+
       (x.staffing_note?summary("Staffing recommendation",text(x.staffing_note.Staffing)+text(x.staffing_note.Impact)):"")+

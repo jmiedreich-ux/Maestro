@@ -398,6 +398,89 @@ function person(a) {
     `<div class="grid"><div>${panel("Identity", `<div class="pad">${presence(a)}<p>${esc(a.skills || "No specialties recorded.")}</p><p>${esc([a.machine, a.os, a.seen ? elapsed(a.seen) : "No heartbeat yet"].filter(Boolean).join(" · "))}</p><small>Agent ID ${a.id} ${a.service ? " · " + esc(a.service) : ""}</small></div>`)}${window.agentSkills?.profile(a)||""}${runtimeUpdates(a)}${sessions(a)}${panel("Individual memory", `<div class="pad text">${esc(a.memory || "No saved lessons yet.")}${a.suggestion ? "<p>Suggested lesson</p>" + esc(a.suggestion) + btn("profile", "Review suggestion", "", "link", a.id) : ""}</div>`)}${panel("Work history", jobRows(J.filter((j) => j.agent === a.id)),window.experience?.link("library/experience/"+a.id,"Experience")||"")}</div><div>${panel("Projects", projects.map(projectRow).join("") || empty("No projects yet."))}${a.enabled ? btn("disable", "Revoke worker access", "", "danger", a.id) : ""}</div></div>`
   );
 }
+// Same-page updates keep the actual controls, including native picker and undo state.
+let paintedHash;
+const edited = new WeakSet();
+for (const event of ["input","change"]) document.addEventListener(event,e=>{
+  if (e.target.matches("input,textarea,select")) edited.add(e.target);
+},true);
+
+function liveKey(el) {
+  if (el.nodeType!==1) return el.nodeName;
+  const d=el.dataset;
+  let key=d.stable||el.id||d.msg||el.getAttribute("href");
+  if (!key && el.matches("input,select,textarea,option"))
+    key=(el.name||"")+ (el.matches("option,[type=checkbox],[type=radio]")?":"+el.value:"");
+  if (!key && el.matches("label") && el.querySelector("input,select,textarea"))
+    key=liveKey(el.querySelector("input,select,textarea"));
+  if (!key && el.matches("details"))
+    key=el.querySelector("summary")?.textContent.split(" · ")[0].trim();
+  if (!key && el.matches("button")) key=[d.action,d.talk,d.mc,d.id,d.op,d.gh,d.lib,d.item].join("/");
+  return el.nodeName+":"+(key||el.classList[0]||"");
+}
+
+function livePatch(root,markup) {
+  const template=document.createElement("template");
+  template.innerHTML=markup;
+  const active=document.activeElement;
+  const anchor=window.scrollY && root.getBoundingClientRect().top<0 &&
+    (root.contains(active)&&active.getBoundingClientRect().bottom>0 ? active :
+      Array.from(root.querySelectorAll("summary,article,a[href],h2,h3,p,li,label,tr,pre"))
+        .find(el=>el.getBoundingClientRect().bottom>64));
+  const top=anchor && anchor.getBoundingClientRect().top;
+  function sync(el,next) {
+    if(el.isEqualNode(next))return;
+    if(el.nodeType!==1){el.nodeValue=next.nodeValue;return;}
+    // Independently rendered children are maintained by their owning views.
+    if(el.matches("#tc-log,#tc-thread,#tc-reply,#tc-latest,#tc-form,#op-preview,#op-scope,#lib-page,#mcl-page,#exp-view"))return;
+    const keep=el===active||edited.has(el);
+    if(keep && el.matches("input,textarea"))return;
+    if(keep && el.matches("select") && (el===active ||
+        Array.from(next.options).some(o=>o.value===el.value)))return;
+    const keepAttr=name=>name==="open"&&el.matches("details")||
+      name==="hidden"&&el.matches("[data-match],[data-search],#mcl-empty,#lib-empty");
+    for(const attr of Array.from(el.attributes))
+      if(!keepAttr(attr.name)&&!next.hasAttribute(attr.name))el.removeAttribute(attr.name);
+    for(const attr of next.attributes)
+      if(!keepAttr(attr.name)&&el.getAttribute(attr.name)!==attr.value)
+        el.setAttributeNS(attr.namespaceURI,attr.name,attr.value);
+    children(el,next);
+  }
+  function children(parent,next) {
+    const groups=new Map();
+    for(const node of parent.childNodes){
+      const k=liveKey(node);
+      if(!groups.has(k))groups.set(k,[]);
+      groups.get(k).push(node);
+    }
+    let cursor=parent.firstChild;
+    for(const wanted of Array.from(next.childNodes)){
+      const node=groups.get(liveKey(wanted))?.shift();
+      if(!node){parent.insertBefore(wanted,cursor);continue;}
+      if(node!==cursor){
+        if(parent.moveBefore && node.isConnected)parent.moveBefore(node,cursor);
+        else if(node.contains(active)){
+          while(cursor!==node){
+            const other=cursor;
+            cursor=cursor.nextSibling;
+            parent.insertBefore(other,node.nextSibling);
+          }
+        }else parent.insertBefore(node,cursor);
+      }
+      sync(node,wanted);
+      cursor=node.nextSibling;
+    }
+    for(const rest of groups.values())for(const node of rest)node.remove();
+  }
+  children(root,template.content);
+  if(anchor?.isConnected){
+    const delta=anchor.getBoundingClientRect().top-top;
+    if(delta)window.scrollBy({top:delta,behavior:"instant"});
+  }
+}
+window.livePatch=livePatch;
+
+
 function paint() {
   window.talk?.boot();
   window.talk?.remember();
@@ -424,13 +507,13 @@ function paint() {
     const primary=["home","messages","projects","team","approvals"].filter(id=>pages[id]);
     const extra=["library","activity","memory","machines","settings"].filter(id=>pages[id]);
     const openMore=$("#wf-more")?.open;
-    $("#nav").innerHTML=primary.map(navLink).join("")+
+    livePatch($("#nav"),primary.map(navLink).join("")+
       '<details id="wf-more"'+(openMore?' open':'')+'><summary'+(extra.includes(current)?' class="wf-active"':'')+'>'+ico("chevron-right")+
-      'More</summary>'+extra.map(navLink).join("")+'</details>';
+      'More</summary>'+extra.map(navLink).join("")+'</details>');
   }else $("#nav").innerHTML=Object.keys(pages).map(navLink).join("");
   window.leaderDesk?.nav();
   if(window.talk?.dueCount())$('#nav a[href="#projects"]').insertAdjacentHTML("beforeend",'<span class="tc-count">'+window.talk.dueCount()+'</span>');
-  $("#rail").innerHTML =
+  livePatch($("#rail"),
     '<div class="kicker">Shortcuts</div>' +
     vals(P)
       .filter((p) => p.status !== "archived")
@@ -439,10 +522,10 @@ function paint() {
           `<a href="#${p.id}" class="${route === p.id ? "active" : ""}">${ico("folder")}<span class="truncate">${esc(p.name)}</span></a>`,
       )
       .join("") +
-    (window.maestroNetwork?"":'<a href="#projects">'+ico("folder-plus")+"Manage projects</a>");
+    (window.maestroNetwork?"":'<a href="#projects">'+ico("folder-plus")+"Manage projects</a>"));
   $("#crumb").innerHTML =
     "Workspace " + ico("chevron-right") + "<b>" + pages[current][0] + "</b>";
-  const open = [...view.querySelectorAll("details[open]")].map((x) => x.id);
+
   const screens = {
     settings:()=>window.maestroNetwork.settings(),
     machines: () => window.maestroNetwork.machines(),
@@ -506,18 +589,18 @@ function paint() {
       ) +
       "</div>",
   };
-  view.innerHTML = Object.hasOwn(P, route)
+  const markup = Object.hasOwn(P, route)
     ? window.talk
       ? window.talk.projectPage(P[route], project(P[route]))
       : project(P[route])
     : Object.hasOwn(A, route)
       ? person(A[route])
       : screens[current]();
+  if(paintedHash===location.hash)livePatch(view,markup);
+  else view.innerHTML=markup;
+  paintedHash=location.hash;
   window.talk?.after();
   window.talk?.restore();
-  open.forEach((id) => {
-    if (document.getElementById(id)) document.getElementById(id).open = true;
-  });
 }
 
 const field = (key, label, value = "", area = false, optional = false) =>
@@ -1079,7 +1162,7 @@ async function refresh(force = false) {
   try {
     const next = await api("state");
     if (current !== epoch || (!force && $("#mc-panel.quick-menu[open]"))) return;
-    if(!force&&document.activeElement?.id==="wf-section")return;
+
     const changed =
       !state ||
       JSON.stringify({ ...state, now: 0 }) !==

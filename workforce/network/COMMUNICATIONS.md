@@ -1,5 +1,9 @@
 # Conversations in Maestro Network
 
+## Live updates
+
+Desktop and mobile keep the current controls in place when data changes on the same screen. You can keep typing, leave sections expanded, and read older messages as replies arrive. Use New messages to jump to the latest reply. Changing projects or conversations opens the selected context with its own draft.
+
 ## Choose an audience
 
 - Chat opens a private conversation with your primary Leader. Tap the name to change recipients or start a group. Use + and Conversation settings to switch between General and project conversations. Use + to invite participants to a separate group or add a Captain reference document to a selected project. Each scope keeps its own draft. Changing the default Leader keeps existing conversations and project leads intact.

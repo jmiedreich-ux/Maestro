@@ -606,7 +606,7 @@ window.maestroNetwork = (() => {
     function resume(){
       if(document.hidden)return;
       connect();
-      if(!modal.open)refresh(true);
+      if(!modal.open)refresh();
     }
     connect();
     window.addEventListener("online",resume);

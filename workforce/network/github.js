@@ -18,7 +18,7 @@ window.githubDesk=(()=>{
   function draw(html){
     content=html;
     const el=document.getElementById('gh-content');
-    if(el&&key.startsWith(hash()+"|"))el.innerHTML=html;
+    if(el&&key.startsWith(hash()+"|"))window.livePatch(el,html);
   }
   async function load(path){
     const turn=++generation;
