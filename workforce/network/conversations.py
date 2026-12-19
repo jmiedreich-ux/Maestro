@@ -1194,6 +1194,8 @@ class Workspace(model.Store):
             else ""
         )
         if actor and op == "finish":
+            d = dict(d)
+            d.pop("_dependency", None)
             # A retry of a completed lease must never duplicate its proposal.
             j = s["jobs"].get(d.get("id"))
             p = s["projects"][j["project"]] if j else None
@@ -1235,7 +1237,11 @@ class Workspace(model.Store):
                         not in governance.acceptance.APPROVED
                     ):
                         d["ok"] = False
-                if j.get("review_of") or j.get("investigation"):
+                if (
+                    j.get("review_of")
+                    or j.get("investigation")
+                    or j.get("linked_review")
+                ):
                     check(
                         not any(
                             d.get(k)
@@ -1258,16 +1264,50 @@ class Workspace(model.Store):
                         d["ok"] = False
                 assignments = d.get("assignments", [])
                 if isinstance(assignments, list) and assignments:
-                    problem = specialists.invalid_delegation(
-                        s, p, assignments, getattr(self, "library", None)
+                    from . import capacity
+
+                    dep = None
+                    linking = any(
+                        isinstance(item, dict) and "link" in item
+                        for item in assignments
                     )
+                    if linking:
+                        check(
+                            len(assignments) == 1 and isinstance(assignments[0], dict),
+                            "Link only one related job at a time.",
+                        )
+                    problem = (
+                        ""
+                        if linking
+                        else specialists.invalid_delegation(
+                            s, p, assignments, getattr(self, "library", None)
+                        )
+                    )
+                    if not problem:
+                        dep, problem = capacity.validate(s, j, assignments)
+                    if dep:
+                        check(
+                            not any(
+                                d.get(k)
+                                for k in (
+                                    "edits",
+                                    "artifact",
+                                    "reassign",
+                                    "rules",
+                                    "lesson",
+                                )
+                            ),
+                            "Link evidence separately.",
+                        )
+                        d["_dependency"] = dep
+                        d["assignments"] = assignments = []
                     if problem:
                         d.update(
                             ok=False,
                             assignments=[],
                             result="Delegation blocked. "
                             + problem
-                            + " Review team capability or training needs.\n"
+                            + " Review available capacity, scope and qualifications.\n"
                             + str(d.get("result", ""))[:28000],
                         )
                         assignments = []

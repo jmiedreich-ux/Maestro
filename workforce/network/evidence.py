@@ -172,6 +172,14 @@ def packet(s, cohort):
                 + "\nLimitations: "
                 + plan["limitations"]
             )
+        dep = x.get("dependency")
+        if dep and dep.get("evidence"):
+            rows.extend(
+                [
+                    "Linked evidence only. This is not a new execution for this assignment.",
+                    dep["evidence"],
+                ]
+            )
         refs = re.findall(r"\b[0-9a-f]{12}\b", x["task"])
         for key in dict.fromkeys(refs):
             j = s["jobs"].get(key)

@@ -17,9 +17,105 @@ from . import (
 from model import check
 
 
+def verify_dependency(s, ident):
+    """Replay the referenced job's lifecycle in memory, never dispatch a worker."""
+    from . import capacity
+    import re
+
+    saved = ops.book(s)["plans"][ident]
+    if not saved.get("criteria") or saved["paths"]:
+        return
+    base = next(
+        (
+            s["jobs"][k]
+            for k in re.findall(r"\b[0-9a-f]{12}\b", saved["task"])
+            if k in s["jobs"]
+            and s["jobs"][k].get("batch")
+            and ev.accepted(s["jobs"][k])
+            and s["jobs"][k]["state"] == "done"
+            and s["jobs"][k].get("assignment")
+            and s["jobs"][k]["project"] == saved["project"]
+            and s["jobs"][k].get("room", "") == saved.get("room", "")
+            and not s["jobs"][k].get("paths")
+            and s["jobs"][k]["ended"] < saved["created"]
+        ),
+        None,
+    )
+    if not base:
+        return
+    shadow = copy.deepcopy(s)
+    b = ops.book(shadow)
+    x = b["plans"][ident]
+    x.update(state="Active", jobs=x["jobs"][:2])
+    x.pop("case", None)
+    x.pop("dependency", None)
+    src = shadow["jobs"][base["id"]]
+    b["plans"][src["assignment"]]["state"] = "Active"
+    src.update(state="queued", attempt=base["attempt"] - 1, result="")
+    for k in ("ended", "started", "lease", "receipt"):
+        src.pop(k, None)
+    leader = shadow["jobs"][x["jobs"][1]]
+    out = dict(leader_instructions="")
+    capacity.packet(shadow, x, leader, out)
+    req = dict(agent=base["agent"], link=base["id"], task=saved["task"][:950])
+    dep, error = capacity.validate(shadow, leader, [req])
+    check(not error and dep, "The scope-matched source was not offered.")
+    race = copy.deepcopy(shadow)
+    race["jobs"][base["id"]] = copy.deepcopy(base)
+    recovered, problem = capacity.validate(race, leader, [req])
+    check(
+        not problem and recovered["expected"] == base["attempt"],
+        "Receipt during routing was lost.",
+    )
+    check(
+        capacity.validate(shadow, leader, [dict(agent=src["agent"], task=src["task"])])[
+            1
+        ],
+        "Duplicate work accepted.",
+    )
+    capacity.record(shadow, x, leader, dict(_dependency=dep))
+    check(
+        capacity.resolve(shadow, x) and dep["status"] == "Waiting", "Premature handoff."
+    )
+    failed = copy.deepcopy(shadow)
+    failed["jobs"].pop(base["id"])
+    failed_plan = ops.book(failed)["plans"][ident]
+    capacity.resolve(failed, failed_plan)
+    check(
+        failed_plan["state"] == "Attention" and len(failed_plan["jobs"]) == 2,
+        "Lost source did not block.",
+    )
+    changed = copy.deepcopy(shadow)
+    changed["jobs"][base["id"]]["agent"] = leader["agent"]
+    changed_plan = ops.book(changed)["plans"][ident]
+    capacity.resolve(changed, changed_plan)
+    check(changed_plan["state"] == "Attention", "Changed ownership did not block.")
+    shadow["jobs"][base["id"]] = copy.deepcopy(base)
+    check(
+        capacity.resolve(shadow, x) and not capacity.resolve(shadow, x),
+        "Duplicated handoff.",
+    )
+    follow = shadow["jobs"][x["jobs"][-1]]
+    check(
+        len(x["jobs"]) == 3
+        and follow.get("linked_review")
+        and follow["agent"] == leader["agent"],
+        "Wrong linked reviewer.",
+    )
+    check(
+        shadow["jobs"][base["id"]] == base
+        and ev.safe(base["result"]) in ev.packet(shadow, [x]),
+        "Lost or modified source evidence.",
+    )
+    print(
+        "Linked evidence wait, missing source, immutable receipt and single Leader review passed."
+    )
+
+
 def verify(path, ident):
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         s = json.loads(db.execute("SELECT data FROM state").fetchone()[0])
+    verify_dependency(s, ident)
     lib = library.Library.__new__(library.Library)
     lib.root = path.parent / "library"
     lib.path = lib.root / "catalog.db"

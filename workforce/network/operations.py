@@ -6,7 +6,7 @@ from pathlib import Path
 from model import check, uid
 from . import specialists as sp
 
-VERSION = "0.5.7"
+VERSION = "0.5.8"
 DEFAULTS = dict(
     corrections=3,
     failures=2,
@@ -14,6 +14,7 @@ DEFAULTS = dict(
     reassignments=2,
     depth=3,
     tasks=20,
+    backlog=2,
     idle=15,
     minutes=120,
     changes=2,
@@ -34,6 +35,7 @@ CAPS = dict(
     reassignments=12,
     depth=6,
     tasks=80,
+    backlog=20,
     idle=720,
     minutes=1440,
     changes=12,
@@ -255,7 +257,7 @@ def overview(s, lib):
     from . import governance as g
 
     b = book(s)
-    from . import reliability
+    from . import reliability, capacity
 
     team = getattr(lib, "team", None)
     monitor = getattr(lib, "scheduler", None)
@@ -282,6 +284,13 @@ def overview(s, lib):
         owners=b["owners"],
         sprints=reliability.board(s, lib, b),
         plans=g.visible(s),
+        staffing={
+            pid: capacity.overview(
+                s, dict(project=pid, paths=[], created=0, id="", room="")
+            )["team"]
+            for pid, p in s["projects"].items()
+            if p["status"] == "active"
+        },
         holds=b["holds"],
     )
 

@@ -2,7 +2,7 @@
 
 import re, time, hashlib
 import model
-from . import reliability, investigation, evidence as receipts, acceptance
+from . import capacity, reliability, investigation, evidence as receipts, acceptance
 from model import field, check, uid
 from . import components, specialists as sp, topics, handbooks, enrichment, github_link
 from .operations import book, limits, log, enqueue, EFFORT
@@ -154,6 +154,12 @@ def visible(s):
                         if key in v
                     }
                     if i == "case"
+                    else {
+                        key: value
+                        for key, value in v.items()
+                        if key not in ("target", "evidence")
+                    }
+                    if i == "dependency"
                     else v
                 )
                 for i, v in x.items()
@@ -408,6 +414,9 @@ def eligible(s, j):
         return True
     if x["state"] != "Active":
         return False
+    if j.get("linked_review") and j["agent"] != s["projects"][x["project"]]["lead"]:
+        hold(s, x, "Only the Leader can review linked evidence.")
+        return False
     if x.get("planning_job"):
         planner = s["jobs"][x["planning_job"]]
         if planner["agent"] != s["projects"][x["project"]]["lead"]:
@@ -438,7 +447,14 @@ def eligible(s, j):
     runs = [t for t in s["jobs"].values() if t["state"] == "running"]
     if any(
         v["project"] == j["project"]
-        and (v["agent"] == j["agent"] or v.get("assignment") != x["id"])
+        and (
+            v["agent"] == j["agent"]
+            or (
+                not j.get("planning")
+                and not v.get("planning")
+                and v.get("assignment") != x["id"]
+            )
+        )
         for v in runs
     ):
         return False
@@ -450,6 +466,8 @@ def eligible(s, j):
     ):
         return False
     if sum(v["agent"] == a["id"] for v in runs) >= min(a["parallel"], pol["projects"]):
+        return False
+    if j.get("batch") and capacity.ahead(s, j):
         return False
     if j.get("paths"):
         p = s["projects"][x["project"]]
@@ -507,7 +525,12 @@ def guard_job(s, op, d):
         )
     elif op == "reassign":
         check(
-            not (job.get("review_of") or job.get("investigation")),
+            not (
+                job.get("review_of")
+                or job.get("investigation")
+                or job.get("linked_review")
+                or job.get("planning")
+            ),
             "Leader reviews stay with the project Leader.",
         )
         check(
@@ -601,6 +624,7 @@ def claim(s, out):
         assignment=x["id"],
         ownership=book(s)["owners"].get(x["project"], {}),
     )
+    capacity.packet(s, x, j, out)
     if j.get("investigation") or j.get("planning"):
         return
     out["leader_instructions"] = (
@@ -648,6 +672,7 @@ def attach(s, j, children, d):
     if not x:
         return
     receipts.capture(s, j)
+    capacity.record(s, x, j, d)
     if j.get("planning"):
         parts = acceptance.parse_plan(j.get("result", ""))
         if j["state"] != "done" or not parts or children or not receipts.accepted(j):
@@ -894,6 +919,8 @@ def watchdog(s):
         now = time.time()
         if x.get("started") and now - x["started"] >= pol["minutes"] * 60:
             hold(s, x, "Assignment time limit reached.")
+        elif capacity.waiting(s, x):
+            enqueue(s, "Reconcile", x["id"])
         elif now - x["progress"] >= pol["idle"] * 60:
             hold(s, x, "No verified progress before the idle limit.")
         else:
@@ -912,6 +939,8 @@ def reconcile(s, lib, x):
         planner = s["jobs"][x["planning_job"]]
         if planner["state"] not in ("queued", "running"):
             hold(s, x, "Pre-work criteria unavailable.")
+        return
+    if capacity.resolve(s, x):
         return
     if x.get("case") and x["case"]["phase"] != "Reported":
         investigation.advance(s, x, lib)
@@ -1432,7 +1461,11 @@ def action(s, lib, d):
                 "Select a project contributor.",
             )
             check(
-                not (j.get("investigation") or j.get("review_of"))
+                not (
+                    j.get("investigation")
+                    or j.get("review_of")
+                    or j.get("linked_review")
+                )
                 or target == p["lead"],
                 "Leader reviews stay with the project Leader.",
             )

@@ -11,7 +11,7 @@ window.workforceOps=(()=>{
   const note=t=>'<small>'+esc(t)+'</small>';
   const text=t=>'<p class="op-text">'+esc(t||"")+'</p>';
   const choices=p=>p.team.map(a=>A[a]).filter(a=>a?.enabled&&a.runtime!=="Host inventory");
-  const timerNames={corrections:"Corrections per finding",failures:"Repeated failures",cycles:"Review cycles",reassignments:"Reassignments",depth:"Delegation depth",tasks:"Delegated tasks",idle:"Minutes without progress",minutes:"Assignment minutes",changes:"Model changes",projects:"Concurrent projects per agent",parallel:"Workers per assignment",assignments:"Concurrent assignments",cloud:"Cloud development calls per assignment"};
+  const timerNames={corrections:"Corrections per finding",failures:"Repeated failures",cycles:"Review cycles",reassignments:"Reassignments",depth:"Delegation depth",tasks:"Delegated tasks",backlog:"Queued delegations per agent per project",idle:"Minutes without progress",minutes:"Assignment minutes",changes:"Model changes",projects:"Concurrent projects per agent",parallel:"Workers per assignment",assignments:"Concurrent assignments",cloud:"Cloud development calls per assignment"};
   const number=(k,label,value,max,min=0)=>'<label>'+esc(label)+'<input type="number" required min="'+min+'" max="'+max+'" value="'+value+'" name="'+k+'"></label>';
   const config=pid=>({...ops().defaults,...ops().policies?.[""],...ops().policies?.[pid]});
   function policy(pid){
@@ -97,6 +97,8 @@ window.workforceOps=(()=>{
     };
     const rows=items=>items.map(x=>'<details class="op-fold"><summary>'+esc(x.task.slice(0,110))+' '+note((x.disposition==="LIMITED"?"Completed with limitations":x.state)+" · "+name(x.agent))+'</summary>'+
       text(x.task)+(x.criteria?summary("Purpose and acceptance criteria",note(name(x.criteria.leader)+" · "+date(x.criteria.at))+text(x.criteria.purpose)+"<b>Required</b>"+text(x.criteria.required)+"<b>Limitations and blockers</b>"+text(x.criteria.limitations)):x.planning_job?note("Awaiting Leader plan"):"")+(x.limitations?.length?summary("Documented limitations",x.limitations.map(text).join("")):"")+decision(x)+(x.case?note("Leader assessment · "+(x.case.outcome||x.case.phase)+" · Server status · "+x.effective):"")+text(x.reason||x.receipt)+note(x.jobs.length+" tasks · "+x.cycles+" corrections · "+x.calls+" cloud task calls")+
+      (x.dependency?text("Linked evidence · "+x.dependency.status+" · "+x.dependency.job)+note(x.dependency.why):"")+
+      (x.staffing_note?summary("Staffing recommendation",text(x.staffing_note.Staffing)+text(x.staffing_note.Impact)):"")+
       (x.usage_counts?summary("Evidence and usage",note(x.usage_counts.reviews+" related checks including sprint reviews · "+x.usage_counts.cloud+" cloud · "+x.usage_counts.failed+" failed · "+x.usage_counts.retries+" retried")+lines(Object.values(x.manifests||{}).map(m=>esc(m.job+" / "+m.attempt+" · "+m.runtime+" · "+m.requested_model+" · "+m.requested_effort)+note("Reported model · "+m.resolved+" · CLI "+(m.cli||"unknown")+" · handbook "+m.version)+note(m.history.length+" prior attempts · "+m.omitted+" older omitted · "+m.digest)+note(m.missing.join(" · "))))):"")+
       (x.paths.length?text("Write scope · "+x.paths.join(", ")):p.repo&&["Active","Next sprint","Backlog","Attention","Reviewing"].includes(x.state)?button("scope","Approve write paths",x.id):note("Read-only"))+
       (x.room?'<p><a href="#'+p.id+'/conversation/'+esc(x.room.split(".")[2])+'">Open conversation</a></p>':"")+
@@ -108,6 +110,7 @@ window.workforceOps=(()=>{
     const owners=Object.entries(o.owners?.[p.id]||{});
     return panel(ss.current?"Sprint "+ss.number+" · "+(ss.display||ss.state):"Sprint board",'<div class="pad op-box">'+
       '<div class="actions">'+(ss.current?button("stopAfter","Stop after sprint",p.id):sections[1][1].length?button("start","Start next sprint",p.id,"primary"):"")+button("plan","Plan work",p.id)+button("policy","Limits",p.id)+'</div>'+
+      summary("Team capacity",lines((o.staffing?.[p.id]||[]).map(a=>esc(a.name+" · "+(!a.ready?"Offline or unavailable":a.capacity==="full"?"Queue full":a.capacity==="waiting"?"Committed":"Available"))+note(a.running+" running · "+a.queued+" queued · "+a.other_running+" active elsewhere · delegation queue limit "+a.queue_limit))))+
       sections.map(([label,v])=>'<h3>'+label+' · '+v.length+'</h3>'+(rows(v)||note("No assignments"))).join("")+
       summary("Completed",rows(list.filter(x=>x.state==="Completed"))||note("Nothing completed yet"))+
       summary("Component ownership · "+owners.length,lines(owners.map(([k,v],i)=>button("owner",k,String(i))+note(name(v.primary)+(v.secondary?" · secondary "+name(v.secondary):"")+(v.manual?" · Captain override":""))))||note("Waiting for a mapped component"))+'</div>');
