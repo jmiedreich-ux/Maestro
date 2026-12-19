@@ -170,12 +170,15 @@ def resolve(s, x, j, d):
         choice = {}
     action = choice.get("action")
     who = choice.get("agent") if action == "reassign" else prev["agent"]
-    note = str(choice.get("instruction") or "").strip()[:1400]
+    note = str(choice.get("instruction") or "").strip()
     pol = operations.limits(s, p["id"])
     if (
-        j["state"] != "done"
+        (j["state"] != "done" and not (
+            j["state"] == "attention" and action == "retry"
+            and choice.get("agent") == who and g.receipts.accepted(j)
+        ))
         or action not in ("retry", "reassign")
-        or not note
+        or not note or len(note) > 8000
         or note == prev.get("correction")
         or g.protected(p)
     ):
@@ -208,6 +211,10 @@ def resolve(s, x, j, d):
                 return
             p["budget"] -= 2
             prev.update(batch=model.uid(), source=p["lead"])
+    # The Leader can report blocked work and still supply a valid retry.
+    # Only the recovery decision is complete. The work goes back to its owner.
+    if j["state"] == "attention":
+        j.update(state="done", reported_state="attention")
     x["cycles"] += 1
     x["progress"] = time.time()
     prev.update(state="queued", agent=who, correction=note, receipt=None, result="")
