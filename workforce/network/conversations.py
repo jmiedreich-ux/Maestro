@@ -1658,7 +1658,7 @@ class Workspace(model.Store):
                     and tag.startswith("#")
                     and tag[1:] in (*CHANNELS, "topic")
                     and tag != "#decisions"
-                    and plain(text)
+                    and project_chat.conversational(text)
                 ):
                     team_post(s, j, actor, tag[1:], text)
                     for e in s["events"][before:]:

@@ -4,16 +4,17 @@ import re
 from model import check
 
 
-def excerpt(text):
-    line = text.strip().split("\n", 1)[0]
-    line = re.sub(
-        r"(?i)^[*# ]*(?:(?:blocked|accepted|limited|attention|resolved)\b[* ]*[-–—:·]\s*)+",
-        "",
-        line,
-    ).strip()
-    if len(line) > 390:
-        line = line[:387].rsplit(" ", 1)[0] + "…"
-    return line
+def conversational(text):
+    from .conversations import plain
+
+    return (
+        plain(text)
+        and not text.endswith(("…", "..."))
+        and not re.search(
+            r"(?i)\b[0-9a-f]{12,40}\b|^(?:BLOCKED|ACCEPTED|LIMITED|ATTENTION|RESOLVED)\b|^(?:Traceback|Result rejected|[{\[])",
+            text,
+        )
+    )
 
 
 def discussion(m):
@@ -21,30 +22,17 @@ def discussion(m):
         return m
     if m.get("legacy_reply") or m.get("followup") or m.get("review"):
         return m
-    # Preserve the agent's original words for older Leader findings. Never
-    # impersonate an agent using a server-authored status or technical report.
-    if not m.get("execution_only") and m["author"] != "captain":
-        if m["text"].startswith(("Assignment investigation · ", "Leader review · ")):
-            text = excerpt(m["text"].partition(" · ")[2])
-        elif (
-            m.get("report_id")
-            and (m.get("attention") or m.get("sprint_outcome"))
-            and not m.get("feedback", {}).get("dismissed")
-        ):
-            text = excerpt(m["text"].partition("\n")[2]).strip(" *·-")
-            if text.upper() in (
-                "ATTENTION",
-                "ACCEPTED",
-                "BLOCKED",
-                "LIMITED",
-                "CLEAR",
-                "PASS",
-                "OK",
-            ):
-                return None
-        else:
-            return None
-        if text:
+    # An execution record is never a chat message. Specialist reviews have
+    # a separate Captain-facing opening line. Only show it in full.
+    if (
+        m.get("report_id")
+        and m["author"] != "captain"
+        and (m.get("attention") or m.get("sprint_outcome"))
+        and not m.get("feedback", {}).get("dismissed")
+    ):
+        first = m["text"].partition("\n")[2].partition("\n")[0].strip()
+        text = re.sub(r"(?i)^ATTENTION\s*·\s*", "", first)
+        if re.match(r"(?i)^@?Captain[, ]", text) and conversational(text):
             return dict(m, system=False, text=text, report_id=None)
     return None
 
@@ -232,22 +220,19 @@ def say(s, j, text, attention=False):
     topics.after_reply(s, r, {}, msg, p, work_update=True)
 
 
-GUIDE = """Keep the full technical record in your result. For a meaningful handoff, concrete finding, blocker, request for a decision or final outcome, end the result string with a separate line 'Project message: ' followed by one or two short first-person sentences for your teammates. Explain what changed and the next step. Write naturally without headings, status codes, job IDs or logs. Ask @Captain a specific question only when necessary. Omit for routine transitions, planning and repeated information. Keep required verdicts first. Do not include private data."""
+GUIDE = """Keep the full technical record in your result. For a meaningful handoff, concrete finding, blocker, request for a decision or final outcome, end the result string with a separate line 'Project message: ' followed by one or two short first-person sentences for your teammates. Use at most 420 characters. Say what you did, what is missing and what you recommend next. Never refer to yourself by name or paste the review. Write naturally without headings, status codes, job IDs or logs. Ask @Captain a specific question only when necessary. Omit for routine transitions, planning and repeated information. Keep required verdicts first. Do not include private data."""
 
 
 def share(s, j):
     result = j["result"].strip()
     if not result or result.startswith(("#general ", "#topic ")):
         return
-    explicit = re.search(r"(?im)^Project message:\s*([^\n]+)\s*\Z", result)
+    explicit = re.search(r"(?im)^Project message:[ \t]*([^\n]+)\s*\Z", result)
     final = j.get("review_of") or j.get("investigation") == "Reconcile"
-    if explicit:
-        text = explicit[1].strip()
-    elif final or j.get("handoff"):
-        text = excerpt(result)
-    else:
+    if not explicit:
         return
-    if not text or text.startswith(("{", "[", "Traceback", "Result rejected.")):
+    text = explicit[1].strip()
+    if not conversational(text):
         return
     attention = "@captain" in text.lower() or bool(
         final and re.match(r"(?i)^[*# ]*(BLOCKED|ATTENTION|DECISION)\b", result)

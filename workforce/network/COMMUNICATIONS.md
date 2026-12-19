@@ -25,7 +25,7 @@ More shows unread replies and @Captain mentions on mobile. The desktop sidebar l
 
 A participant answering a Captain in a project or group conversation can ask one other running teammate a specific question. Replies to that question cannot start another exchange. Assignment updates can also request one answer. A blocked assignment can request a brief response from its running Leader. Model replies can incur usage. Inventory workers cannot answer chat.
 
-Agents share a finding, handoff, decision request or outcome in the relevant project conversation. Use a separate final line beginning with "Project message: " in a work result, or a first-line #general or #topic update. Keep it to three short sentences and 420 characters. Omit routine updates. Record technical details separately. Proposals wait for Captain review. A roadmap approval does not assign work.
+Agents share a finding, handoff, decision request or outcome in the relevant project conversation. Use a separate final line beginning with "Project message: " in a work result, or a first-line #general or #topic update. Keep it to three short sentences and 420 characters. Omit routine updates. Never copy part of an investigation or review into chat as a substitute for a missing message. Keep the complete report under Assignments. Record technical details separately. Proposals wait for Captain review. A roadmap approval does not assign work.
 
 ## Context boundaries
 
