@@ -59,8 +59,9 @@ def capture(s, j):
         ended=j.get("ended"),
         accepted=accepted(j),
     )
-    if j.get("artifact"):
-        entry["commit"] = j["artifact"].get("commit", "")
+    art = j.get("artifact") or j.get("checkpoint_artifact")
+    if art:
+        entry["commit"] = art["commit"]
 
 
 def attempts(s, j):

@@ -1474,7 +1474,7 @@ class Workspace(model.Store):
             governance.adopt(s, s["jobs"][out["id"]])
         if actor and op == "finish" and len(s["events"]) > before:
             job = s["jobs"][d["id"]]
-            if d.get("artifact") and job["state"] == "done":
+            if d.get("artifact") and job["state"] in ("done", "attention"):
                 check(
                     job.get("paths")
                     and (
@@ -1483,7 +1483,19 @@ class Workspace(model.Store):
                     ),
                     "Untrusted artifact.",
                 )
-                job["artifact"] = d["artifact"]
+                art = d["artifact"]
+                if job.get("checkpoint_artifact"):
+                    prior = job.pop("checkpoint_artifact")
+                    check(art["base"] == prior["commit"], "Correction lost its prior revision.")
+                    job.setdefault("prior_artifacts", []).append(prior)
+                    art["delta_files"] = art["files"]
+                    art["review_base"] = prior.get("review_base", prior["base"])
+                    art["files"] = list(dict.fromkeys(prior["files"] + art["files"]))
+                if job["state"] == "done":
+                    job["artifact"] = art
+                else:
+                    # Unaccepted work is visible to the Leader, never deliverable.
+                    job.update(checkpoint_artifact=art, resume_from=art["commit"])
             governance.attach(
                 s,
                 job,

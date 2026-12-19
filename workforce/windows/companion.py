@@ -8,7 +8,7 @@ HOME = Path(__file__).resolve().parent
 sys.path.insert(0, str(HOME))
 import worker, relay, engines
 
-VERSION = "0.6.1"
+VERSION = "0.6.2"
 
 
 def exchange(folder, payload):
@@ -286,10 +286,24 @@ class Child:
                     "-",
                 ]
             else:
-                cmd[cmd.index("--tools") + 1] = "Read,Glob,Grep,Edit,Write"
-                cmd += ["--permission-mode", "acceptEdits"]
+                # Only offer fixed .NET operations for the approved check project.
+                cli_tools = "Read,Glob,Grep,Edit,Write"
+                project = "checks/Checks.csproj"
+                if (any(project == v or project.startswith(v + "/") for v in paths)
+                        and project in source["files"] and shutil.which("dotnet.exe")):
+                    commands = [
+                        "dotnet build checks/Checks.csproj -c Release",
+                        "dotnet run --project checks/Checks.csproj -c Release --no-build",
+                    ]
+                    bundle["windows_checks"] = commands
+                    cmd += ["--allowedTools", *["Bash(" + v + ")" for v in commands]]
+                    cli_tools += ",Bash"
+                cmd[cmd.index("--tools") + 1] = cli_tools
+                cmd += ["--permission-mode", "acceptEdits", "--setting-sources", "",
+                        "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}']
+
             bundle["development"] = (
-                "Windows development. Edit only approved_paths in this isolated checkout. Use local tools to build and verify relevant behavior when supported. Keep outputs in bin or obj. Do not publish, deploy or claim checks you did not run. If blocked, explain why and return ok=false. The service verifies files and commits."
+                "Windows development. Edit only approved_paths in this isolated checkout. Use windows_checks exactly as listed through Bash when available. The service handles Git. Report keyboard and automation checks separately from actual Narrator observations. Keep outputs in bin or obj. Do not publish, deploy or claim checks you did not run. If blocked, explain why and return ok=false. The service verifies files and commits."
             )
         beat()
         answer = worker.run_cli(
@@ -302,8 +316,13 @@ class Child:
             bundle,
             beat,
         )
-        if paths and answer.get("ok", True):
-            answer.update(changes=changes(root, source, paths), base=source["base"])
+        if paths:
+            try:
+                answer.update(changes=changes(root, source, paths), base=source["base"])
+            except ValueError:
+                if answer.get("ok", True):
+                    raise
+                # Keep a blocked response intact even if no patch can be returned.
         return answer
 
 

@@ -231,6 +231,12 @@ def packet(s, x, j, out):
         out["leader_correction"] = j["correction"]
     if j.get("recovery_for"):
         prev = s["jobs"][j["recovery_for"]]
+        out["verification_tools"] = {
+            aid: "Windows project build and check runner via Bash. Narrator speech requires separate observation."
+            for aid in s["projects"][x["project"]]["team"]
+            if s.get("_machines", {}).get(s["agents"][aid].get("host_id"), {}).get("companion") == "0.6.2"
+            and any("checks/Checks.csproj" == path or "checks/Checks.csproj".startswith(path + "/") for path in prev.get("paths", []))
+        }
         out["failure"] = {
             k: prev.get(k)
             for k in ("agent", "task", "paths", "attempt", "result", "correction")

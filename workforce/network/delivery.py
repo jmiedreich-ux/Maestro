@@ -136,6 +136,31 @@ def file_path(tree, name, allowed):
     return path
 
 
+@contextlib.contextmanager
+def review_sources(artifacts):
+    """Materialize exact server receipts, never the Leader's unrelated worktree."""
+    from . import development
+    with tempfile.TemporaryDirectory(dir=ROOT) as folder:
+        root = Path(folder)
+        index = []
+        for i, art in enumerate(artifacts):
+            base = cache(art["repo"])
+            rev = art["commit"]
+            check(source_review.SHA.fullmatch(rev) and
+                  git(base, "rev-parse", rev + "^") == art["base"],
+                  "Task revision does not match its recorded parent.")
+            dest = root / str(i + 1)
+            dest.mkdir()
+            with checkout(base, rev) as tree:
+                work, files = development.prepare(tree, dest, rev)
+                check(set(art["files"]) <= files.keys(), "Missing reviewed source.")
+            (dest / "baseline.json").unlink()
+            index.append(dict(path="." if len(artifacts) == 1 else str(work.relative_to(root)), revision=rev,
+                              parent=art["base"], files=art["files"], checks=art["checks"]))
+        yield (root if len(index) > 1 else root / "1" / "work"), index
+
+
+
 def run(cfg, root, bundle, beat):
     import engines, worker
 
@@ -155,6 +180,17 @@ def run(cfg, root, bundle, beat):
     from . import development, crew
 
     job = bundle["job"]
+    if execution.get("review_sources"):
+        with review_sources(execution["review_sources"]) as (work, index):
+            bundle["source_review"] = dict(
+                revisions=index, layout="Current directory is the single revision" if len(index)==1
+                else "Each path is relative to the current directory",
+                instructions="Inspect these exact task snapshots. Git metadata is intentionally absent. "
+                "Local commits are made by the server. Distinguish source inspection from test evidence."
+            )
+            if job.get("investigation") or job.get("review_of") or job.get("linked_review"):
+                return worker.run_cli(config, work, bundle, beat)
+            return crew.run(bundle, work, tools, beat)
     if job.get("investigation") or job.get("review_of") or job.get("linked_review"):
         return worker.run_cli(config, root, bundle, beat)
     if execution["approved_paths"]:
@@ -179,7 +215,7 @@ def patch(artifact, source):
             "diff",
             "--no-ext-diff",
             "--no-textconv",
-            artifact["base"],
+            artifact.get("review_base", artifact["base"]),
             artifact["commit"],
             "--",
             safe(path),
@@ -228,7 +264,8 @@ def payload(s, name, ref):
             return dict(artifacts=[], publish=False)
     ids = [s["jobs"][i] for x in rows for i in x["jobs"]]
     return dict(
-        artifacts=[j["artifact"] for j in ids if j.get("artifact")],
+        artifacts=[a for j in ids if j.get("artifact")
+                   for a in [*j.get("prior_artifacts", []), j["artifact"]]],
         publish=bool(
             rows
             and rows[0]["sprint"]
@@ -265,7 +302,7 @@ def execute(event, data):
                     .strip("\0")
                     .split("\0")
                 )
-                == set(a["files"]),
+                == set(a.get("delta_files", a["files"])),
                 "Commit and approved file list differ.",
             )
             git(tree, "cherry-pick", "--no-commit", a["commit"])

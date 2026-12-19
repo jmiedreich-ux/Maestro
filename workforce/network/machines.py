@@ -260,15 +260,16 @@ def route(store, s, owner, request, artifact=None):
             if k
             in ("id", "lease", "result", "ok", "lesson", "checkpoint", "fabric_return")
         }
-        if job.get("paths") and d.get("ok") and job["state"] == "running":
+        if job.get("paths") and (d.get("ok") or artifact) and job["state"] == "running":
             check(
                 artifact and artifact["repo"] == job["repository"],
                 "No verified source return.",
             )
-            d.update(
-                artifact=artifact,
-                result=d["result"][:29800] + "\nLocal commit " + artifact["commit"],
-            )
+            result, marker, note = d["result"].rpartition("\nProject message: ")
+            if not marker or "\n" in note.strip() or len(note) > 420:
+                result, marker, note = d["result"], "", ""
+            d.update(artifact=artifact, result=result[:29800] + "\nLocal commit "
+                     + artifact["commit"] + marker + note)
     return store.transition(s, aid, op, d)
 
 
@@ -281,7 +282,7 @@ def exchange(store, run, key, payload):
         return run("machine_call", dict(request=req, artifact=artifact), key)
 
     if op != "source" and not (
-        op == "finish" and data.get("ok") and data.get("changes")
+        op == "finish" and data.get("changes")
     ):
         return call(payload)
     job = call(dict(payload, op="source"))

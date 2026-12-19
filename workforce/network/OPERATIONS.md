@@ -1,5 +1,9 @@
 # Workforce Server operations
 
+## Source handoff
+
+The Leader reviews a temporary source snapshot from the task commit, with one directory per revision when several exist. The server supplies the commit IDs and parents. A blocked Windows return may preserve a private checkpoint for correction. It cannot be integrated on its own. A corrected return starts at that checkpoint, and review covers the cumulative diff. CLI result envelopes may be plain JSON or fenced JSON with a trailing project message. An explicit false completion flag takes precedence over successful process exit.
+
 ## Model availability
 
 Settings → Available models controls workspace agents, specialists, skill tests and temporary overrides. Workforce → agent → Settings lists only approved versions reported by that machine. Select a version explicitly. A blank version or a disabled selection pauses new work and replies until a valid model is selected. Existing settings are retained, and a running call can finish. Inventory requires no language model.

@@ -683,6 +683,16 @@ def claim(s, out):
         task_owner=j["agent"] if j["paths"] else "",
         ownership_rule="The component map guides coordination. The assigned developer owns only the approved paths for this task. Permanent ownership stays unchanged.",
     )
+    if j["agent"] == s["projects"][x["project"]]["lead"] and not j["paths"] and not j.get("planning"):
+        artifacts = []
+        for ident in x["jobs"]:
+            task = s["jobs"][ident]
+            art = task.get("artifact") or task.get("checkpoint_artifact")
+            if art and task["project"] == x["project"] and task["assignment"] == x["id"]:
+                check(art["repo"] == project_repo(s["projects"][x["project"]]), "Review repository changed.")
+                artifacts.append(art)
+        if artifacts:
+            out["execution"]["review_sources"] = artifacts
     if not j.get("planning"):
         from .project_chat import GUIDE
 

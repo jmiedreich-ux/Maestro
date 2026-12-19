@@ -22,6 +22,7 @@ def identity(bundle):
         bundle["session"]["thread"],
         bundle["execution"]["route"],
         bundle["project"]["lead"],
+        *[a["commit"] for a in bundle["execution"].get("review_sources", [])],
     )
 
 
@@ -221,19 +222,7 @@ def run(bundle, root, tools, beat, write=False):
         if leader:
             check(sid, "Provider did not identify its session.")
             saved(path, str(uuid.UUID(sid)))
-        try:
-            data = json.loads(
-                answer.strip().removeprefix("```json").removesuffix("```").strip()
-            )
-        except ValueError:
-            data = {"result": answer}
-        check(
-            isinstance(data, dict)
-            and isinstance(data.get("result"), str)
-            and data["result"].strip(),
-            "Expected a written result.",
-        )
-        check(isinstance(data.get("ok", True), bool), "Invalid completion status.")
+        data = worker.parse_result(answer)
         notes = data.pop("messages", [])
         if isinstance(notes, list) and notes:
             msgs = [
