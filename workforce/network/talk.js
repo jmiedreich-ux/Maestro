@@ -848,7 +848,7 @@ window.talk = (() => {
       (group && p && roster.some(id=>!p.team.includes(id))) ||
       (!publicRoom && (!canChat(agent) || (p && !p.team.includes(key))));
     const hint = publicRoom
-      ? "Type @ to mention a participant."
+      ? (topic?esc(agentName(p.lead))+" coordinates replies. Type @ to ask someone directly.":"Type @ to mention a participant.")
       : !ready(agent)
         ? "The agent is unavailable. Your message will wait up to an hour for a reply."
         : "Replies use your model account. Your assignment allowance stays the same.";
@@ -860,7 +860,7 @@ window.talk = (() => {
             ? "Project membership changed. Start a new group."
             : "A current member with an enabled CLI is required.") +
         "</div>"
-      : `<div id="tc-reply"></div><form id="tc-form"><div id="tc-suggest" role="listbox" aria-label="Participants" hidden></div><textarea aria-controls="tc-suggest" aria-autocomplete="list" aria-expanded="false" aria-label="Message" rows="2" maxlength="3000" required placeholder="${thread ? "Reply in thread" : publicRoom ? (group?"Message group":topic?"Message "+esc(agentName(topic.members[0])):"Message project") : "Write to " + esc(agent.name)}"></textarea><div class="row"><div class="actions"><select name="intent" aria-label="Intent"><option>Discuss</option><option>Suggest</option></select></div><button class="primary" type="submit">Send</button></div><small>${hint}</small></form>`;
+      : `<div id="tc-reply"></div><form id="tc-form"><div id="tc-suggest" role="listbox" aria-label="Participants" hidden></div><textarea aria-controls="tc-suggest" aria-autocomplete="list" aria-expanded="false" aria-label="${topic ? "Message conversation" : "Message"}" rows="2" maxlength="3000" required placeholder="${thread ? "Reply in thread" : publicRoom ? (group?"Message group":topic?"Message conversation":"Message project") : "Write to " + esc(agent.name)}"></textarea><div class="row"><div class="actions"><select name="intent" aria-label="Intent"><option>Discuss</option><option>Suggest</option></select></div><button class="primary" type="submit">Send</button></div><small>${hint}</small></form>`;
     const cleanup=kind==="channel"&&p?.status!=="archived"?(topic?(topic.state==="Completed"?"":action("topicState","Complete","Completed")):action("tidy","Clear…")):"";
     const toolbar=publicRoom?cleanup+(topic?action("topicSummary","Summary",topic.id):"")+filterButton()+(p&&!topic?action("catchup","Catch up"):"")+(group?action("participants","Members"):""):"";
     return `<div class="tc-shell" data-kind="${kind}">${left}<div class="tc-chat"><div class="tc-head"><div class="grow"><h2>${esc(name)}</h2><small>${esc(sub)}</small></div>${extra}${toolbar}</div><div id="topic-live" role="status">${topic?.working?.length?esc(topic.working.filter(v=>!v.includes("reply queued")&&!v.includes("is responding")).join(" · ")):""}</div><div id="tc-thread"></div><div class="tc-new"><button id="tc-latest" type="button" data-talk="latest" hidden>New messages ↓</button></div><div id="tc-log" aria-label="Messages" role="log"></div>${form}</div>${right}</div>`;

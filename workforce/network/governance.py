@@ -559,7 +559,9 @@ def claim(s, out):
     receipts.capture(s, j)
     if j.get("planning"):
         out["planning_objective"] = x["task"]
-        out["leader_instructions"] = acceptance.PLANNING
+        from .project_chat import PLAN_CHAT
+
+        out["leader_instructions"] = acceptance.PLANNING + "\n" + PLAN_CHAT
         for key in (
             "routing",
             "queued",
@@ -701,6 +703,9 @@ def attach(s, j, children, d):
             at=j["ended"],
         )
         x["progress"] = time.time()
+        from .project_chat import acknowledge
+
+        acknowledge(s, j)
         log(s, "Acceptance criteria", parts["purpose"][:170], x["project"])
         from .conversations import notice
 

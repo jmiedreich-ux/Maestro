@@ -46,7 +46,7 @@ def names(s, p, text):
     return [a for a in roster(s, p) if matches(a)]
 
 
-def title(text):
+def legacy_title(text):
     line = re.sub(r"\s+", " ", text).strip()
     line = re.sub(
         r"(?i)^(?:@[\w.-]+[, ]+|please |can we |could you |let.s |we need to )+",
@@ -56,6 +56,46 @@ def title(text):
     if len(line) > 64:
         line = line[:64].rsplit(" ", 1)[0] + "…"
     return line[:1].upper() + line[1:] or "Project discussion"
+
+
+def title(text):
+    line = legacy_title(text)
+    if len(line) <= 44 and not line.endswith("…"):
+        return line
+    if re.search(r"(?i)\b(acceptance|accepted)\b", text) and re.search(
+        r"(?i)\b(contradiction|contradictory|blocked|false approval)\b", text
+    ):
+        return "Acceptance review bug"
+    # Prefer a complete clause or a compact subject to a clipped sentence.
+    subject = re.split(
+        r"(?i)[,;:?!]|\s+(?:is|are|was|were|runs|does|cannot|fails|has|needs|should|could|when|because|although|but|with|that|which)\b",
+        line,
+    )[0]
+    subject = re.sub(r"(?i)^(?:the |a |an |captain,?\s+)", "", subject).strip(" .…")
+    if len(subject) < 6:
+        subject = line
+    words = subject.split()[:6]
+    while len(words) > 1 and (
+        len(" ".join(words)) > 44
+        or words[-1].lower() in ("of", "to", "the", "and", "for", "in", "on", "a", "an")
+    ):
+        words.pop()
+    result = " ".join(words).strip(" .…")
+    return (
+        result[:1].upper() + result[1:]
+        if 3 <= len(result) <= 44
+        else "Project discussion"
+    )
+
+
+def display_title(item):
+    if (
+        not item.get("custom_title")
+        and item["title"].endswith("…")
+        and item["title"] == legacy_title(item["objective"])
+    ):
+        return title(item["objective"])
+    return item["title"]
 
 
 def create(s, p, text, agents, author="captain"):
@@ -177,7 +217,8 @@ def overview(s, r, item):
         else state
     )
     return dict(
-        **{k: v for k, v in item.items() if k != "signals"},
+        **{k: v for k, v in item.items() if k not in ("signals", "title")},
+        title=display_title(item),
         status=status,
         working=list(dict.fromkeys(working)),
         attention=len(alerts),
@@ -255,6 +296,7 @@ def operation(s, d):
     check(d["version"] == item["version"], "Conversation changed. Refresh and retry.")
     if action == "edit":
         item["title"] = field(d, "title", 84)
+        item["custom_title"] = True
         item["objective"] = field(d, "objective", 550)
         members = list(dict.fromkeys(d["members"]))
         check(
@@ -303,10 +345,10 @@ def post(s, p, r, d, quoted, initial=None):
             targets = initial
         elif d.get("target"):
             targets = [d["target"]]
+        elif item:
+            targets = [p["lead"]]
         elif quoted and not quoted.get("system") and quoted["author"] != "captain":
             targets = [quoted["author"]]
-        elif item:
-            targets = [item["members"][0]]
         else:
             targets = []
     check(

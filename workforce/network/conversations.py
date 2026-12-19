@@ -145,6 +145,8 @@ def mentions(s, p, text):
 
 
 def team_post(s, job, actor, tag, text):
+    if not project_chat.conversational(text):
+        return False
 
     p = s["projects"][job["project"]]
     signal = (
@@ -162,11 +164,13 @@ def team_post(s, job, actor, tag, text):
         else project_room(p["id"])
     )
     post = append(s, r, actor, text)
+    signal = signal or re.match(r"(?i)^(blocked|attention)\b", text)
     post.update(
         mention=bool(signal) or post["mention"],
         attention=bool(signal) or post["mention"],
     )
     topics.after_reply(s, r, {}, post, p, work_update=True)
+    return True
 
 
 def question(s, p, actor, text, post, members=None):
@@ -803,7 +807,7 @@ def claim(s, actor, out):
         ]
         project["conversation_oversight"] = [
             dict(
-                title=v["title"],
+                title=topics.display_title(v),
                 state=topics.overview(s, r, v)["status"],
                 summary=topics.brief(s, r)["latest"][-1:],
             )
@@ -878,6 +882,9 @@ def claim(s, actor, out):
             and not m.get("system"),
             catchup=m.get("catchup", False),
             coordination=m.get("coordination", False),
+            coordinates_topic=bool(
+                kind == "channel" and room in topics.index(s) and actor == p["lead"]
+            ),
         ),
     )
     # Never expose private operating context to channels or unassigned Leaders.
@@ -1658,9 +1665,8 @@ class Workspace(model.Store):
                     and tag.startswith("#")
                     and tag[1:] in (*CHANNELS, "topic")
                     and tag != "#decisions"
-                    and project_chat.conversational(text)
+                    and team_post(s, j, actor, tag[1:], text)
                 ):
-                    team_post(s, j, actor, tag[1:], text)
                     for e in s["events"][before:]:
                         if e["kind"] == "result":
                             e["summary"] = text
