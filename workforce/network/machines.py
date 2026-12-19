@@ -233,6 +233,7 @@ def route(store, s, owner, request, artifact=None):
             check(
                 job["state"] == "running"
                 and job.get("paths")
+                and g.scoped_writer(s, x, job)
                 and x["state"] == "Active"
                 and p["status"] == "active"
                 and aid in p["team"]

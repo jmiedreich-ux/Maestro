@@ -34,7 +34,7 @@ def beat(s, actor, j, d, out, returning=False):
         from . import governance as g
 
         check(
-            not g.protected(p) and g.project_repo(p) == j["repository"],
+            g.scoped_writer(s, x, j) and not g.protected(p) and g.project_repo(p) == j["repository"],
             "Project permissions changed.",
         )
     if d.get("crew_progress") and j.get("paths"):
@@ -146,7 +146,7 @@ def order(s, x, job):
     )
     request["recovery_for"] = job["id"]
     g.register(s, x, request, 0, [], {})
-    x.update(state="Active", recovering=request["id"])
+    x.update(state="Active", recovering=request["id"], progress=time.time())
     operations.log(s, "Leader recovery", job["id"], p["id"])
     return True
 
@@ -235,10 +235,16 @@ def packet(s, x, j, out):
             k: prev.get(k)
             for k in ("agent", "task", "paths", "attempt", "result", "correction")
         }
-        out["leader_instructions"] = j["task"]
-    if j.get("paths"):
+        out["leader_instructions"] = j["task"] + (
+            " A qualified team member may take temporary responsibility for the original paths. "
+            "Consider actual host tools and skills, regardless of permanent ownership."
+        )
+    if j.get("paths") or j.get("recovery_for"):
         out["development_team"] = [
-            dict(id=a, role=s["agents"][a]["role"], name=s["agents"][a]["name"])
+            dict(id=a, role=s["agents"][a]["role"], name=s["agents"][a]["name"],
+                 host=s["agents"][a].get("machine"), os=s["agents"][a].get("os"),
+                 skills=s["agents"][a].get("skills", ""),
+                 runtime=s["agents"][a].get("runtime"))
             for a in s["projects"][x["project"]]["team"]
             if (s["agents"][a].get("local") or s["agents"][a].get("host_id"))
             and s["agents"][a]["enabled"]

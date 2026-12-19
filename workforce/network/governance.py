@@ -428,13 +428,35 @@ def overlap(a, b):
     return a == b or a.startswith(b + "/") or b.startswith(a + "/")
 
 
+def scoped_writer(s, x, j):
+    from .delivery import validate_paths
+
+    p = s["projects"][x["project"]]
+    agent = s["agents"].get(j["agent"])
+    if not (
+        agent and agent["enabled"] and j["agent"] in p["team"]
+        and j["project"] == x["project"] and j["assignment"] == x["id"]
+        and j["id"] in x["jobs"] and j.get("paths")
+        and (agent["role"] in ("Developer", "MCL Engineer")
+             or (agent["role"] == "Leader" and j["agent"] == p["lead"]))
+    ):
+        return False
+    try:
+        paths = validate_paths(j["paths"])
+        roots = validate_paths(x["paths"])
+    except ValueError:
+        return False
+    return all(any(path == root or path.startswith(root + "/") for root in roots)
+               for path in paths)
+
+
 def eligible(s, j):
     b = book(s)
     if b["paused"]:
         return False
     x = b["plans"].get(j.get("assignment"))
     if not x:
-        return True
+        return not j.get("paths")
     if x["state"] != "Active":
         return False
     if x.get("recovering") and j["id"] != x["recovering"]:
@@ -518,21 +540,11 @@ def eligible(s, j):
                 overlap(v, w) for v in j["paths"] for w in other.get("paths", [])
             ):
                 return False
-        for row in b["owners"].get(x["project"], {}).values():
-            if any(overlap(v, w) for v in j["paths"] for w in row["paths"]) and a[
-                "id"
-            ] not in (row["primary"], row["secondary"]):
-                if j["agent"] == p["lead"] and not j.get("batch"):
-                    j["delegate_only"] = True
-                    continue
-                hold(
-                    s,
-                    x,
-                    "Component belongs to "
-                    + topics.label(s, row["primary"])
-                    + ". Route it to its owner or secondary.",
-                )
-                return False
+        # Authority follows the scoped task, never the union of matching map entries.
+        # Recheck roster and path containment even for a valid, previously queued task.
+        if not scoped_writer(s, x, j):
+            hold(s, x, "Team membership or approved write scope changed.")
+            return False
     try:
         spec = allowed_route(s, a, j.get("temporary"), pol)
         check(
@@ -588,10 +600,6 @@ def claim(s, out):
     spec = allowed_route(s, s["agents"][j["agent"]], j.get("temporary"), pol)
     j["engine"] = spec
     receipts.capture(s, j)
-    if j.get("delegate_only"):
-        out["leader_instructions"] = (
-            "Delegate the approved work to its recorded owners with disjoint paths. Do not implement outside ownership."
-        )
     if j.get("planning"):
         out["planning_objective"] = x["task"]
         from .project_chat import PLAN_CHAT
@@ -672,6 +680,8 @@ def claim(s, out):
         route=spec,
         assignment=x["id"],
         ownership=book(s)["owners"].get(x["project"], {}),
+        task_owner=j["agent"] if j["paths"] else "",
+        ownership_rule="The component map guides coordination. The assigned developer owns only the approved paths for this task. Permanent ownership stays unchanged.",
     )
     if not j.get("planning"):
         from .project_chat import GUIDE
@@ -825,7 +835,9 @@ def attach(s, j, children, d):
         seen = x.setdefault("fingerprints", {})
         seen[fingerprint] = seen.get(fingerprint, 0) + 1
         x["failures"] = max(seen.values())
-        if not j.get("review_of") and not j.get("investigation") and not x.get("case"):
+        if not j.get("review_of") and not j.get("investigation") and (
+            not x.get("case") or (j.get("paths") and x["case"]["phase"] == "Reported")
+        ):
             enqueue(s, "Reconcile", x["id"])
             return
         hold(
@@ -1200,11 +1212,10 @@ def reconcile(s, lib, x):
                     r"(?im)^[\s*#_>!-]*(BLOCKED|DECISION|ATTENTION)\b", r["answer"]
                 )
             ):
-                hold(
-                    s,
-                    x,
-                    "The reviewer flagged a concern without a verified repair location.",
-                )
+                if not x.get("case"):
+                    investigation.begin(s, x, ["Review concern needs Leader diagnosis: " + r["id"]], checks)
+                else:
+                    hold(s, x, "The reviewer flagged a concern without a verified repair location.")
                 return
             continue
         finding = next(
@@ -1267,7 +1278,10 @@ def reconcile(s, lib, x):
             for j in tasks
         )
     ):
-        hold(s, x, "No verified source change for the approved development scope.")
+        if not x.get("case"):
+            investigation.begin(s, x, ["No verified source change for the approved development scope."], checks)
+        else:
+            hold(s, x, "No verified source change for the approved development scope.")
         return
     for j in tasks:
         art = j.get("artifact")
@@ -1481,7 +1495,29 @@ def action(s, lib, d):
     else:
         x = b["plans"].get(d.get("id"))
         check(x and x["project"] == pid, "Choose a deliverable.")
-        if act == "scope":
+        if act == "resumeDelegation":
+            # Resume only a legacy ownership hold, with the Leader's original choice.
+            check(
+                x["state"] == "Attention"
+                and x.get("reason", "").startswith("Component belongs to ")
+                and not b["paused"] and p["status"] == "active"
+                and x["agent"] == p["lead"] and x.get("criteria")
+                and (not x["sprint"] or x["sprint"] == sprint(s, pid)["current"]),
+                "This is not a pending ownership hold.",
+            )
+            jobs = [s["jobs"][i] for i in x["jobs"]]
+            pending = [j for j in jobs if j["state"] == "queued" and j.get("paths")]
+            check(pending and not any(j["state"] == "running" for j in jobs)
+                  and all(scoped_writer(s, x, j) for j in pending),
+                  "Check delegated work and paths before resuming.")
+            now = time.time()
+            if x.get("case", {}).get("phase") == "Reported":
+                b.setdefault("prior_cases", {}).setdefault(x["id"], []).append(x.pop("case"))
+            x.update(state="Active", reason="", progress=now, started=now)
+            for j in pending:
+                check(eligible(s, j), "The delegated task is not ready to resume.")
+            enqueue(s, "Reconcile", x["id"])
+        elif act == "scope":
             from .delivery import validate_paths
 
             paths = validate_paths(d["paths"])

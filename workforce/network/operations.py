@@ -6,7 +6,7 @@ from pathlib import Path
 from model import check, uid, approved_catalog
 from . import specialists as sp
 
-VERSION = "0.8.1"
+VERSION = "0.8.2"
 DEFAULTS = dict(
     corrections=3,
     failures=2,

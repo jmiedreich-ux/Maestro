@@ -157,7 +157,7 @@ def run(cfg, root, bundle, beat):
     job = bundle["job"]
     if job.get("investigation") or job.get("review_of") or job.get("linked_review"):
         return worker.run_cli(config, root, bundle, beat)
-    if execution["approved_paths"] and not job.get("delegate_only"):
+    if execution["approved_paths"]:
         return development.develop(bundle, tools, beat)
     if job["agent"] == bundle["project"]["lead"]:
         return crew.run(bundle, root, tools, beat)

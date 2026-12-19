@@ -111,6 +111,7 @@ window.workforceOps=(()=>{
       (!x.jobs.length?'<div class="actions">'+["Now","Next sprint","Backlog"].filter(w=>w!==x.state).map(w=>button("move",w==="Now"?"Start now":w,x.id)).join("")+'</div>':"")+
       lines(x.jobs.map(i=>state.jobs[i]).filter(Boolean).map(j=>esc(name(j.agent)+" · "+j.state+" · "+j.task.slice(0,90))+note([j.engine?.model,j.engine?.level,j.artifact?.commit?.slice(0,10)].filter(Boolean).join(" · "))+
         (!j.planning&&["queued","attention"].includes(j.state)?button("delegate","Task settings",j.id):"")))+
+      (x.state==="Attention"&&x.reason?.startsWith("Component belongs to ")?button("resumeDelegation","Resume delegated work",x.id):"")+
       (x.state==="Attention"&&(x.case?.phase!=="Reported"||x.jobs.some(i=>state.jobs[i]?.review_of&&state.jobs[i].state==="attention"))?button("extend",x.case?.phase==="Reported"?"Review again":"Allow more attempts",x.id):"")+'</details>').join("");
     const sections=[["Current work",list.filter(x=>x.jobs.length&&x.state!=="Completed")],["Next sprint",list.filter(x=>x.state==="Next sprint")],["Backlog",list.filter(x=>x.state==="Backlog")]];
     const owners=Object.entries(o.owners?.[p.id]||{});
@@ -206,6 +207,7 @@ window.workforceOps=(()=>{
         const d=x.case.judgment;
         return window.githubDesk.fromMessage([d.title||"Engineering follow-up",d.revisit,"Source assignment "+id].join("\n\n"),p);
       }
+      if(act==="resumeDelegation")return call({action:act,project:p.id,id});
       if(act==="policy")return policy(id);
       if(act==="schedule")return show("Recurring checks",number("hours","Engineering review interval in hours",o.review_hours,720)+note("Zero turns off recurring engineering review. Event-driven checks continue. Scheduled reviews use the configured model and may be billed."),"Save",d=>call({action:act,hours:Number(d.hours)}));
       if(act==="start")return show("Start next sprint",select("count","After this sprint",[{id:"1",name:"Stop and report"},{id:"2",name:"Continue for one more sprint"},{id:"-1",name:"Continue until scheduled work runs out"}],"1")+check("publish","Publish verified source to a new GitHub sprint branch on completion","yes",false)+note("Only scheduled work is included. Backlog remains untouched."),"Start",d=>call({action:act,project:id,count:Number(d.count),publish:!!d.publish}));
