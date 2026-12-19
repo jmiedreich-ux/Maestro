@@ -6,6 +6,12 @@ Every project opens to its shared Project chat. Messages without a specific conv
 
 Drag the divider or focus it and use the arrow keys. The toggle beside the title collapses or restores the list. List width, visibility and pins are stored with this browser's workspace preferences. The sidebar searches conversations and people. Search in the top bar filters loaded messages. The details button opens project links and participants. More actions on a message includes threads and decisions where available.
 
+## Phone chat
+
+Tap the menu or conversation title, or swipe right across the messages, to open Conversations. Select a project or General, search for a conversation or agent, or use the compose icon. The navigation bar is available in the switcher. The top-right menu opens project links and lets you pin a conversation on this device. Project chat stays first.
+
+Press and hold a message to reply, copy, defer or create work. More actions includes threads and decisions where available. The last message also has a visible actions button. Drafts and reading positions are saved separately for each conversation and thread on this device.
+
 ## Live updates
 
 Desktop and mobile keep the current controls in place when data changes on the same screen. You can keep typing, leave sections expanded, and read older messages as replies arrive. Use New messages to jump to the latest reply. Changing projects or conversations opens the selected context with its own draft.
