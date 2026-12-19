@@ -3,10 +3,10 @@
 from collections import Counter
 import logging, threading, time, sqlite3, contextlib, os
 from pathlib import Path
-from model import check, uid
+from model import check, uid, approved_catalog
 from . import specialists as sp
 
-VERSION = "0.7.1"
+VERSION = "0.7.2"
 DEFAULTS = dict(
     corrections=3,
     failures=2,
@@ -364,6 +364,18 @@ def transition(s, lib, op, d):
                         isinstance(v, list)
                         and all(isinstance(i, str) and len(i) < 130 for i in v),
                         "Choose available models.",
+                    )
+                    available = {
+                        mid
+                        for agent in s["agents"].values()
+                        for entry in approved_catalog(
+                            s, agent.get("control", {}).get("catalog", {})
+                        ).values()
+                        for mid in entry["models"]
+                    }
+                    check(
+                        set(v) - set(limits(s, pid)["allowed"]) <= available,
+                        "Only add approved models reported by a machine.",
                     )
                 else:
                     check(type(v) == bool, "Invalid policy value.")

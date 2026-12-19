@@ -17,7 +17,7 @@ window.workforceOps=(()=>{
   function policy(pid){
     const cfg=config(pid),rev=ops().revision;
     const models=new Set();
-    values(A).filter(a=>a.local&&(!pid||P[pid].team.includes(a.id))).forEach(a=>values(a.control?.catalog).forEach(c=>Object.keys(c.models).forEach(m=>models.add(m))));
+    values(A).filter(a=>(a.local||a.host_id)&&(!pid||P[pid].team.includes(a.id))).forEach(a=>values(a.control?.catalog).forEach(c=>Object.keys(c.models).forEach(m=>models.add(m))));
     show(pid?"Project execution limits":"Execution limits",note(pid?P[pid].name+" · Overrides workspace defaults":"Workspace defaults · New runs and tasks")+
       '<div class="op-inputs">'+Object.entries(timerNames).map(([k,v])=>number(k,v,cfg[k],ops().caps[k],["corrections","reassignments","changes","cloud"].includes(k)?0:1)).join("")+'</div>'+
       summary("Dynamic model routing",check("routing","Permit task-only overrides","yes",cfg.routing)+check("escalate","Permit provider changes","yes",cfg.escalate)+check("prefer_local","Prefer a local route when suitable","yes",cfg.prefer_local)+
@@ -26,7 +26,7 @@ window.workforceOps=(()=>{
         [...models].map(m=>check("allowed",m,m,cfg.allowed.includes(m))).join(""))+
       (pid?check("inherit","Return to workspace defaults","yes",false):""),"Save",async(d,f)=>{
         const settings=Object.fromEntries(Object.keys(timerNames).map(k=>[k,Number(d[k])]));
-        Object.assign(settings,{routing:!!d.routing,prefer_local:!!d.prefer_local,escalate:!!d.escalate,effort:d.effort,allowed:f.getAll("allowed")});
+        Object.assign(settings,{routing:!!d.routing,prefer_local:!!d.prefer_local,escalate:!!d.escalate,effort:d.effort,allowed:[...cfg.allowed.filter(m=>!models.has(m)),...f.getAll("allowed")]});
         await call({action:"policy",project:pid,version:rev,settings:d.inherit?{}:settings});
       });
   }
@@ -141,16 +141,23 @@ window.workforceOps=(()=>{
     function options(){
       const a=A[agent?.value||p.lead];
       const routes=[{id:"default",name:"Permanent configuration"}];
-      if(cfg.routing&&a.local)for(const [runtime,c] of Object.entries(a.control?.catalog||{})){
-        for(const m of Object.keys(c.models))if(cfg.allowed.includes(m)&&(cfg.escalate||runtime===a.runtime))routes.push({id:JSON.stringify([runtime,m]),name:m});
+      const levels=["minimal","low","medium","high","xhigh","max"];
+      const withinLimit=level=>levels.includes(level)&&levels.indexOf(level)<=levels.indexOf(cfg.effort);
+      if(cfg.routing&&(a.local||a.host_id)&&!a.needsModel){
+        for(const [runtime,c] of Object.entries(a.control?.catalog||{})){
+          if(!cfg.escalate&&runtime!==a.runtime)continue;
+          for(const [m,efforts] of Object.entries(c.models)){
+            if(cfg.allowed.includes(m)&&efforts.some(withinLimit))
+              routes.push({id:JSON.stringify([runtime,m]),name:m});
+          }
+        }
       }
       $("#op-routes").innerHTML=select("choice","Task model",routes,job?.temporary?.model?JSON.stringify([job.temporary.runtime,job.temporary.model]):"default")+'<div id="op-effort"></div>';
       const pick=modal.querySelector("[name=choice]");
       pick.onchange=()=>{
-        const levels=["minimal","low","medium","high","xhigh","max"];
         if(pick.value==="default"){$("#op-effort").innerHTML="";return;}
         const [runtime,m]=JSON.parse(pick.value);
-        const available=a.control.catalog[runtime].models[m].filter(x=>levels.indexOf(x)<=levels.indexOf(cfg.effort));
+        const available=a.control.catalog[runtime].models[m].filter(withinLimit);
         $("#op-effort").innerHTML=select("level","Reasoning effort",[{id:"default",name:"Automatic (up to medium)"},...available],job?.temporary?.level||"default");
       };
       pick.onchange();

@@ -740,6 +740,7 @@ def claim(s, actor, out):
     if out.get("mode") != "running":
         return
     c = s["agents"][actor]["control"]
+    model.require_model(s, c["route"])
     if c["route"]["runtime"] not in c["tools"]:
         return
     requests = [(r, m) for r, m in pending(s) if m["target"] == actor]
@@ -1064,6 +1065,7 @@ def progress(s):
 
 class Workspace(model.Store):
     def transition(self, s, actor, op, d):
+        s.setdefault("_specialists", {})
         if op in ("machine_call", "machine_register", "machine_developer"):
             from . import machines
 
@@ -1525,6 +1527,7 @@ class Workspace(model.Store):
             from . import machines
 
             out.pop("_machines", None)
+            out["agents"] = {k: model.agent_choices(s, a) for k, a in s["agents"].items()}
             out["machines"] = machines.hosts(s)
             out.pop("_operations", None)
             out["operations"] = operations.overview(s, getattr(self, "library", None))
@@ -1544,11 +1547,13 @@ class Workspace(model.Store):
             )
             if out.get("mode") == "running":
                 try:
+                    model.require_model(s, out["route"])
                     model.validate_host(control, out["route"])
                     control.pop("blocked", None)
                 except ValueError as err:
                     control["blocked"] = str(err)
                     out["mode"] = "stopped"
+                    out.pop("route", None)
             if out.get("mode") == "running":
                 deferred.deliver(s, actor)
             claim(s, actor, out)

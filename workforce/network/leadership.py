@@ -206,7 +206,8 @@ def availability(a):
         **pick(a, "id name role skills runtime model level enabled"),
         online=time.time() - a.get("seen", 0) < 35,
         mode=c.get("mode", "unmanaged"),
-        available_runtimes=[k for k in c.get("tools", {}) if k in model.engines.TOOLS],
+        available_runtimes=list(c.get("catalog", {})),
+        approved_models={k: v["models"] for k, v in c.get("catalog", {}).items()},
     )
 
 
@@ -217,7 +218,7 @@ You are automatically the lead. A repository is a reference only. No cloning or 
 On edit, omit unchanged fields. Supplying team replaces the entire team except the leader.
 Only manage projects you lead. Never assign the Director. A missing capability should be reported with staffing or training options. Use assign with the project Leader as agent. Route specialist work from the Leader assignment.
 A leader assignment may delegate and review within that project's allowance.
-Use runtime apply for an installed provider, then start separately. Leave inventory agents alone.
+Use runtime apply with an explicit approved model from the target machine, then start separately. Leave inventory agents alone.
 Use learn for reusable practice, workspace preference, or a project convention. Keep private
 project information within its own project. Never propose credentials, secrets or security changes.
 Example: {"summary":"Raise project priority","actions":[{"op":"edit_project","project":"Release","priority":"High"}]}
@@ -276,7 +277,7 @@ def briefing(s, actor, project):
         scope=pid or "workspace",
         projects=facts,
         agents=[
-            availability(a)
+            availability(model.agent_choices(s, a))
             for a in s["agents"].values()
             if not project or a["id"] in project["team"]
         ],

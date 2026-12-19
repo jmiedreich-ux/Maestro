@@ -86,6 +86,9 @@ def hosts(s):
             )
         )
     for row in rows:
+        row["catalog"] = model.approved_catalog(s, row["catalog"] or {})
+        row["tools"] = list(row["catalog"])
+        row["ready"] = row["ready"] and bool(row["tools"])
         row["busy"] = sum(
             j["state"] == "running" and j["agent"] in row["agents"]
             for j in s["jobs"].values()
@@ -108,6 +111,7 @@ def provision(s, d):
         tools={k: k for k in row["tools"]},
         seen=time.time(),
     )
+    model.require_model(s, spec)
     model.validate_host(control, spec)
     projects = d.get("projects", [])
     check(

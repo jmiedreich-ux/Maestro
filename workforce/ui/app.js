@@ -606,7 +606,7 @@ function paint() {
 const field = (key, label, value = "", area = false, optional = false) =>
   `<label>${label}${area ? `<textarea name="${key}" rows="4" ${optional ? "" : "required"}>${esc(value)}</textarea>` : `<input name="${key}" value="${esc(value)}" ${optional ? "" : "required"}>`}</label>`;
 const select = (key, label, items, value) =>
-  `<label>${label}<select name="${key}" required>${items.map((x) => `<option value="${esc(x.id || x)}" ${value === (x.id || x) ? "selected" : ""}>${esc(x.name || x)}</option>`).join("")}</select></label>`;
+  `<label>${label}<select name="${key}" required>${items.map((x) => `<option value="${esc(x.id ?? x)}" ${value === (x.id || x) ? "selected" : ""}>${esc(x.name || x)}</option>`).join("")}</select></label>`;
 const check = (key, label, v, yes) =>
   `<label class="check"><input type="checkbox" name="${key}" value="${v}" ${yes ? "checked" : ""}>${esc(label)}</label>`;
 function createAssignment(project,objective="",choices=vals(P),review,origin={}){
@@ -664,7 +664,7 @@ function runtimeSettings(a,compact=false) {
     show(
       "Runtime settings",
       body +
-        `<p>${recent ? "No verified CLI models reported. Check this machine’s runtime and sign-in." : local ? "Refresh in a moment." : "An existing remote worker needs the upgraded runtime to report its CLIs."}</p><div class="actions">${move}${btn("runtimeRefresh", "Refresh", "refresh-cw", "primary", id)}</div>` +
+        `<p>${recent ? "No approved model available. Check Settings and this machine’s CLI sign-in." : local ? "Refresh in a moment." : "An existing remote worker needs the upgraded runtime to report its CLIs."}</p><div class="actions">${move}${btn("runtimeRefresh", "Refresh", "refresh-cw", "primary", id)}</div>` +
         (c.route ? btn("stopAgent", "Stop agent", "", "danger", id) : ""),
     );
     return;
@@ -715,15 +715,15 @@ function runtimeSettings(a,compact=false) {
       const item=c.catalog[name],model=form.elements.model,level=form.elements.level;
       const selected=first&&name===picked.runtime;
       const options=Object.keys(item.models);
-      model.innerHTML='<option value="">CLI default</option>'+options.map(v=>'<option value="'+esc(v)+'">'+esc(v)+'</option>').join("");
+      model.innerHTML='<option value="" disabled selected>Choose a model</option>'+options.map(v=>'<option value="'+esc(v)+'">'+esc(v)+'</option>').join("");
       function updateLevel(initial){
         const values=item.models[model.value]||[];
         level.innerHTML='<option value="">CLI default</option>'+values.map(v=>'<option>'+esc(v)+'</option>').join("");
         if(initial&&picked.level)level.value=picked.level;
-        level.disabled=!values.length;
-        $("#policy").textContent=initial&&((picked.model&&model.selectedIndex<0)||(picked.level&&level.selectedIndex<0))?"Saved selection unavailable. Choose a replacement.":model.value?(values.length?"":"This version has no adjustable effort."):"Choose a version to set effort.";
+        level.disabled=!model.value||!values.length;
+        $("#policy").textContent=initial&&((picked.model&&!model.value)||(picked.level&&level.selectedIndex<0))?"Saved selection unavailable. Choose a replacement.":model.value?(values.length?"":"This version has no adjustable effort."):"Choose a version to set effort.";
       }
-      if(selected)model.value=picked.model||"";
+      if(selected&&options.includes(picked.model))model.value=picked.model;
       model.onchange=()=>updateLevel(false);
       updateLevel(selected);
       $("#toolPath").textContent=host+" · "+name+" "+item.version;
@@ -766,7 +766,7 @@ function runtimeSettings(a,compact=false) {
     const buttons = [...form.querySelectorAll("button")];
     buttons.forEach((b) => (b.disabled = true));
     try {
-      if(verified&&["apply","applyStart","test"].includes(action)&&(form.elements.model.selectedIndex<0||form.elements.level.selectedIndex<0))throw Error("Choose an available model and effort.");
+      if(verified&&["apply","applyStart","test"].includes(action)&&(!form.elements.model.value||form.elements.level.selectedIndex<0))throw Error("Choose an available model and effort.");
       const payload = {
         id,
         action,

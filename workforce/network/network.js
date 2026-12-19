@@ -35,7 +35,7 @@ window.maestroNetwork = (() => {
     return head+'<div class="wf-settings">'+quota+
       '<section class="panel pad wf-usage"><h3>Maestro cloud activity · '+total+(total===1?' request':' requests')+'</h3>'+
       (activity||"<p>No cloud requests recorded for specialists or skill tests yet.</p>")+'<small>These counts exclude ordinary chat and assignments. The limits above cover each connected account.</small></section>'+
-      panel("Available models",'<div class="pad"><p>Choose models for specialists and skill tests.</p><div class="wf-model-sets">'+groups+'</div><button type="button" class="primary" data-catalog="save">Save availability</button></div>')+'</div>';
+      panel("Available models",'<div class="pad"><p>Choose models for all agents, skill tests and temporary overrides. Each machine must also support the selected version.</p><div class="wf-model-sets">'+groups+'</div><button type="button" class="primary" data-catalog="save">Save availability</button></div>')+'</div>';
   }
   document.addEventListener("change",e=>{
     if(e.target.matches(".wf-settings [name=allowed]")&&providerInfo){
@@ -50,7 +50,7 @@ window.maestroNetwork = (() => {
     try{
       if(b.dataset.catalog==="save"){
         await request("POST","specialists/availability",{enabled:[...chosenModels],version:providerInfo.version});
-        toast("Model availability saved.");
+        await refresh(true);toast("Model availability saved.");
       }
       providerInfo=null;modelError="";paint();
     }catch(err){toast(err.message);}finally{b.disabled=false;}
@@ -138,7 +138,7 @@ window.maestroNetwork = (() => {
   const href=(a,section="overview")=>"#team/"+esc(a.id)+"/"+section;
   function summary(a){
     const local=!!a.history;
-    const model=local?a.model:a.runtime==="Host inventory"?"No model":a.model||a.control?.route?.model||a.runtime+" default";
+    const model=local?a.model:a.runtime==="Host inventory"?"No model":a.model||a.control?.route?.model||(a.needsModel?"Not selected":a.runtime+" default");
     const connected=local?a.online:!!(a.enabled&&online(a));
     const status=pill(connected?"Online":"Offline",connected?"good":"");
     const jobs=local?a.history:J.filter(j=>j.agent===a.id);
@@ -148,6 +148,7 @@ window.maestroNetwork = (() => {
     if(current)activity=[current.status||(current.state==="running"?"Working":"Queued"),P[current.project]?.name].filter(Boolean).join(" · ");
     if(trials.some(x=>x.status==="Running"))activity="Testing skills";
     else if(trials.some(x=>x.status==="Queued"))activity="Test queued";
+    if(a.needsModel&&a.enabled)activity="Choose a model";
     return {model,status,activity};
   }
   function identity(a,profile=false){
@@ -299,14 +300,15 @@ window.maestroNetwork = (() => {
           panel("Work history",jobRows(J.filter(j=>j.agent===a.id)),experience)+sessions(a);
         break;
       case "Settings":
+        if(a.needsModel)body='<p role="status">Work is paused until you choose an approved model for this agent.</p>';
         if(phone()&&!local){
           const editable=a.runtime!=="Host inventory"&&Object.keys(a.control?.catalog||{}).length&&state.now-a.control.seen<30;
-          body=box("Model and runtime",text(a.runtime==="Host inventory"?"Host inventory runs without a language model.":engineName(a))+
+          body+=box("Model and runtime",text(a.needsModel?"Choose a model":a.runtime==="Host inventory"?"Host inventory runs without a language model.":engineName(a))+
             (editable?actions(btn("mobileModel","Model settings","","",a.id)):"")+
             "<small>Pairing and access controls are available on desktop.</small>");
           break;
         }
-        body=box("Runtime",(a.id==="dee"?text(["Engineering Oversight",a.model,a.reasoning].filter(Boolean).join(" · "))+text(["Sprint Review",a.sprint_model||a.model,a.sprint_model?a.sprint_reasoning:a.reasoning].filter(Boolean).join(" · ")):text(local?[a.runtime,a.model,a.reasoning,a.effort].filter(Boolean).join(" · "):[engineName(a),a.machine,a.os,a.seen?elapsed(a.seen):"No heartbeat yet",a.service].filter(Boolean).join(" · ")))+
+        body+=box("Runtime",(a.id==="dee"?text(["Engineering Oversight",a.model,a.reasoning].filter(Boolean).join(" · "))+text(["Sprint Review",a.sprint_model||a.model,a.sprint_model?a.sprint_reasoning:a.reasoning].filter(Boolean).join(" · ")):text(local?[a.runtime,a.model,a.reasoning,a.effort].filter(Boolean).join(" · "):[engineName(a),a.machine,a.os,a.seen?elapsed(a.seen):"No heartbeat yet",a.service].filter(Boolean).join(" · ")))+
           actions(local?special(a,"settings","Model & guidance"):btn("runtime","Runtime settings","plug","",a.id)+
             (a.local||a.control?.route?"":btn("switch","Switch model","refresh-cw","",a.id))+btn("connect","Connect worker","plug","",a.id)));
         if(a.id==="librarian")body+=box("Knowledge escalation",text(a.escalation_model?[a.escalation_model,a.escalation_effort,a.daily_limit+" calls per 24 hours",a.cooldown+" min between calls"].join(" · "):"Off · local only")+text((a.opinion_history||[]).length+" calls in the last 24 hours")+(a.opinion_history||[]).slice(0,5).map(v=>text([new Date(v.at*1000).toLocaleString(),v.model,v.category,v.status].join(" · "))).join(""));
@@ -416,7 +418,7 @@ window.maestroNetwork = (() => {
       (projects.length?'<fieldset><legend>Projects</legend>'+projects.map(p=>check("projects",p.name,p.id,false)).join("")+'</fieldset>':"")+
       '<small>Starts on the selected machine. Project permissions stay in place. Model use may be billed.</small></div>',"Create developer",async (d,form)=>{
         d.projects=form.getAll("projects");
-        if(d.model==="default")d.model="";
+        if(!d.model)throw Error("Choose an approved model.");
         if(d.level==="default")d.level="";
         const result=await request("POST","machines/developers",d);
         modal.close();await refresh(true);location.hash="team/"+result.id;
@@ -427,8 +429,8 @@ window.maestroNetwork = (() => {
       modal.querySelector("#dev-route").innerHTML=select("runtime","Provider",h.tools,h.tools[0])+'<div id="dev-model"></div>';
       const models=()=>{
         const data=h.catalog[input("runtime").value].models;
-        modal.querySelector("#dev-model").innerHTML=select("model","Model",Object.keys(data).map(m=>({id:m,name:m==="default"?"Provider default":m})),Object.keys(data)[0])+'<div id="dev-effort"></div>';
-        const efforts=()=>{const levels=data[input("model").value];modal.querySelector("#dev-effort").innerHTML=levels.length?select("level","Reasoning effort",levels,levels.includes("medium")?"medium":levels[0]):"";};
+        modal.querySelector("#dev-model").innerHTML=select("model","Model",[{id:"",name:"Choose a model"},...Object.keys(data).map(m=>({id:m,name:m}))],"")+'<div id="dev-effort"></div>';
+        const efforts=()=>{const levels=data[input("model").value]||[];modal.querySelector("#dev-effort").innerHTML=levels.length?select("level","Reasoning effort",levels,levels.includes("medium")?"medium":levels[0]):"";};
         input("model").onchange=efforts;efforts();
       };
       input("runtime").onchange=models;models();

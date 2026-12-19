@@ -58,7 +58,7 @@ window.talk = (() => {
     a.enabled &&
     ["Codex CLI", "Claude Code CLI", "Qwen CLI"].includes(a.runtime);
   const ready = (a) =>
-    canChat(a) &&
+    canChat(a) && !a.needsModel &&
     a.control?.mode === "running" &&
     state.now - a.control.seen < 35;
   const currentPlan = (p) => data().plans[p.id] || [];

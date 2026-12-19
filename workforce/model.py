@@ -246,6 +246,56 @@ def worker_catalog(tools, data):
     return result
 
 
+def model_allowed(s, runtime, mid):
+    """Settings uses display names. Compare provider-qualified, exact CLI versions."""
+    import re
+
+    if runtime == "Host inventory":
+        return True
+    if "_specialists" not in s and "_talk" not in s:
+        return True  # Standalone Workforce has no Network Settings.
+    if not mid or mid == "default":
+        return False
+    allowed = s.get("_specialists", {}).get("allowed", [])
+    if runtime == "Codex CLI":
+        return "Codex / " + mid in allowed
+    if runtime == "Claude Code CLI":
+        match = re.fullmatch(r"claude-(opus|haiku|sonnet|fable)-(\d+(?:-\d{1,3}){0,2})(?:-\d{8})?", mid)
+        if not match:
+            return False
+        label = match[1].title() + " " + match[2].replace("-", ".")
+        return "Claude / " + label in allowed
+    return runtime == "Qwen CLI" and mid in allowed and " / " not in mid
+
+
+def approved_catalog(s, catalog):
+    result = {}
+    for runtime, entry in catalog.items():
+        models = {mid: levels for mid, levels in entry["models"].items()
+                  if model_allowed(s, runtime, mid)}
+        if models:
+            result[runtime] = dict(entry, models=models)
+    return result
+
+
+def require_model(s, spec):
+    check(model_allowed(s, spec["runtime"], spec.get("model")),
+          "Choose an approved model in Workforce before running this agent.")
+
+
+def agent_choices(s, a):
+    """Project available choices without changing the machine report or saved profile."""
+    agent = dict(a)
+    if a.get("control"):
+        c = a["control"]
+        agent["control"] = dict(c, catalog=approved_catalog(s, c.get("catalog", {})))
+    agent["engines"] = [r for r in a.get("engines", [])
+                        if model_allowed(s, r["runtime"], r.get("model"))]
+    agent["needsModel"] = not model_allowed(s, a["runtime"], a.get("model"))
+    return agent
+
+
+
 def validate_host(c, spec):
     check(time.time() - c.get("seen", 0) < 30, "Worker is offline")
     if "catalog" not in c:
@@ -308,7 +358,11 @@ def controls(s, a, op, d):
             a["seen"] = c["seen"]
         check_req = c.get("check")
         if check_req and check_req["state"] == "waiting":
-            if time.time() - check_req["created"] > 30:
+            if time.time() - check_req["created"] > 30 or (
+                check_req["live"] and not model_allowed(
+                    s, check_req["route"]["runtime"], check_req["route"]["model"]
+                )
+            ):
                 check_req["state"] = "expired"
             else:
                 check_req["state"] = "testing"
@@ -341,6 +395,7 @@ def controls(s, a, op, d):
     if action in ("auth", "test", "apply"):
         spec = engines.validate(d)
         if action != "auth":
+            require_model(s, spec)
             validate_host(c, spec)
         check(
             spec["runtime"] in c.get("tools", {}),
@@ -369,6 +424,7 @@ def controls(s, a, op, d):
         c.pop("check", None)
     elif action == "original":
         check(not a.get("local"), "Only paired workers have an original configuration")
+        require_model(s, c.get("previous", engine(a)))
         a.update(**c.get("previous", engine(a)))
         c.update(mode="original")
         c.pop("route", None)
@@ -379,6 +435,7 @@ def controls(s, a, op, d):
     else:
         check(c.get("route"), "Apply settings before starting the agent")
         check(c["route"]["runtime"] in c.get("tools", {}), "Selected CLI unavailable")
+        require_model(s, c["route"])
         validate_host(c, c["route"])
         c.update(mode="running")
     c["revision"] = uid()
@@ -518,6 +575,9 @@ def dispatch(s, actor, op, d, eligible=None):
             a["ready"] = [
                 pid for pid, p in P.items() if actor in p["team"] and pid in paths
             ]
+            if not model_allowed(s, a["runtime"], a.get("model")):
+                a["matched"] = False
+                return {}
             if not a["matched"]:
                 return {}
             running = {
@@ -724,6 +784,7 @@ def dispatch(s, actor, op, d, eligible=None):
             "Use Runtime settings for managed agents",
         )
         selected = engine(d)
+        require_model(s, selected)
         check(time.time() - a.get("seen", 0) < 30, "Worker is offline")
         check(
             selected in a.get("engines", []),

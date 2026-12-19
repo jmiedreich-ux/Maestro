@@ -24,6 +24,7 @@ def engineer(s):
     lead = s["agents"][p["lead"]]
     c = lead.get("control", {})
     check(lead.get("local") and c.get("route"), "Choose a local development runtime.")
+    model.require_model(s, c["route"])
     model.validate_host(c, c["route"])
     a = model.dispatch(
         s,
@@ -217,6 +218,8 @@ def plan(s, p, task, when="Now", room="", paths=None, agent="", route=None):
         "New assignments must go to the project Leader.",
     )
     target = p["lead"]
+    if route:
+        allowed_route(s, s["agents"][target], route, limits(s, pid))
     check(
         target in p["team"] and topics.capable(s, target),
         "Choose an available team member.",
@@ -283,6 +286,8 @@ def launch(s, x):
 
 
 def register(s, x, j, depth, paths, route):
+    if route and depth:
+        allowed_route(s, s["agents"][j["agent"]], route, limits(s, x["project"]))
     j.update(assignment=x["id"], depth=depth, paths=paths, temporary=route)
     x["jobs"].append(j["id"])
     if x.get("room"):
@@ -357,9 +362,28 @@ def hold(s, x, reason):
     m.update(mention=True, attention=True, seen=False, assignment=x["id"])
 
 
+def task_choices(s, a, policy):
+    if not policy["routing"] or not model.model_allowed(s, a["runtime"], a.get("model")):
+        return {}
+    choices = {}
+    for runtime, entry in model.approved_catalog(s, a.get("control", {}).get("catalog", {})).items():
+        if runtime != a["runtime"] and not policy["escalate"]:
+            continue
+        available = {}
+        for mid, levels in entry["models"].items():
+            efforts = [v for v in levels if EFFORT.index(v) <= EFFORT.index(policy["effort"])]
+            if mid in policy["allowed"] and efforts:
+                available[mid] = efforts
+        if available:
+            choices[runtime] = dict(entry, models=available)
+    return choices
+
+
 def allowed_route(s, a, r, policy):
+    permanent = model.engine(a)
+    model.require_model(s, permanent)
     if not r:
-        return model.engine(a)
+        return permanent
     check(
         isinstance(r, dict)
         and policy["routing"]
@@ -367,17 +391,7 @@ def allowed_route(s, a, r, policy):
         "Task routing unavailable on this host.",
     )
     spec = model.engines.validate(r)
-    enabled = s.get("_specialists", {}).get("allowed")
-    if enabled is not None:
-        available = {
-            label.split(" / ", 1)[1]
-            if label.startswith("Codex / ")
-            else "claude-"
-            + label.split(" / ", 1)[1].lower().replace(" ", "-").replace(".", "-")
-            for label in enabled
-            if label.startswith(("Codex / ", "Claude / "))
-        }
-        check(spec["model"] in available, "Model disabled in workspace settings.")
+    model.require_model(s, spec)
     if not spec["level"]:
         supported = (
             a["control"]
@@ -672,7 +686,7 @@ def claim(s, out):
     )
     out["runtime_choices"] = (
         {
-            aid: a.get("control", {}).get("catalog", {})
+            aid: task_choices(s, a, pol)
             for aid, a in s["agents"].items()
             if aid in s["projects"][x["project"]]["team"]
             and (a.get("local") or a.get("host_id"))

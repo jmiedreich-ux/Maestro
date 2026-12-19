@@ -99,6 +99,7 @@ def overview(s, x, exclude=""):
                 and a.get("matched", False)
                 and pid in a["ready"]
                 and time.time() - a["seen"] < 35
+                and model.model_allowed(s, a["runtime"], a.get("model"))
                 and a.get("control", {}).get("mode") != "stopped",
             )
         )

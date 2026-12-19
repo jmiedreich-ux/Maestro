@@ -1,4 +1,10 @@
-# Workforce Server 0.5.0 operations
+# Workforce Server operations
+
+## Model availability
+
+Settings → Available models controls workspace agents, specialists, skill tests and temporary overrides. Workforce → agent → Settings lists only approved versions reported by that machine. Select a version explicitly. A blank version or a disabled selection pauses new work and replies until a valid model is selected. Existing settings are retained, and a running call can finish. Inventory requires no language model.
+
+Project and workspace execution limits can narrow temporary choices further. Overrides require a valid permanent selection and are checked again at dispatch. Changing available models does not rewrite saved profiles or override lists.
 
 ## 0. Service and orchestration
 
