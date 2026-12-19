@@ -15,7 +15,7 @@ Open **Summary** to see the objective, marked decisions, open questions, linked 
 
 The server shows queued and responding agents and actual linked assignment transitions. Creating an assignment from a message in the same project preserves its conversation link and isolates its job session. The Leader can review shared conversation summaries in the private project catch-up. Agents receive the current conversation, relevant approved project decisions and applicable guidance. Private chats and unrelated discussion history remain separate.
 
-An agent can raise a concrete blocker or request a decision using #topic on the first line of a work result. A significant specialist finding can also initiate discussion. The server looks for a linked assignment, previous incident or strong keyword overlap in the same project before opening a conversation. This matching is heuristic. New discussions are unread. Routine progress remains in activity and sprint reviews stay in Project chat.
+An agent can raise a concrete blocker or request a decision using #topic on the first line of a work result. A significant specialist finding can also initiate discussion. The server looks for a linked assignment, previous incident or strong keyword overlap in the same project before opening a conversation. This matching is heuristic. New discussions are unread. Routine progress stays with the assignment. DEE shares a short sprint conclusion and the full review stays in history.
 
 ## Work and decisions
 
@@ -25,7 +25,7 @@ More shows unread replies and @Captain mentions on mobile. The desktop sidebar l
 
 A participant answering a Captain in a project or group conversation can ask one other running teammate a specific question. Replies to that question cannot start another exchange. Assignment updates can also request one answer. A blocked assignment can request a brief response from its running Leader. Model replies can incur usage. Inventory workers cannot answer chat.
 
-The team sees assignment status, agent and a short excerpt of the approved work objective. Raw results stay out of the feed. An agent can publish a short update on the first line of its assignment output using #general. Shared agent replies should use up to three short sentences and 420 characters. Decisions and milestone status changes appear in the shared conversation. Proposals wait for Captain review. A roadmap approval does not assign work.
+Agents share a finding, handoff, decision request or outcome in the relevant project conversation. Use a separate final line beginning with "Project message: " in a work result, or a first-line #general or #topic update. Keep it to three short sentences and 420 characters. Omit routine updates. Record technical details separately. Proposals wait for Captain review. A roadmap approval does not assign work.
 
 ## Context boundaries
 
@@ -35,15 +35,17 @@ Catch up starts a private Leader request with current shared project facts and u
 
 Privacy is enforced by the hub at the application level. All paired consoles sharing a Captain login have the same access. The configured worker and provider process selected context. Keep credentials out of messages. Use Workforce to check runtime availability. An unanswered request waits up to an hour. A claimed reply times out after two minutes. Cancelling a reply cannot reverse provider usage.
 
-## Project activity
+## Finishing conversations and finding work history
 
-Open Project activity above the project conversation for routine assignment transitions, recorded decisions and confirmed milestone changes. The feed starts collapsed, shows the newest events first and loads older entries separately. The number counts activity records, not unread requests. The agent filter applies to both lists. Reply on an update quotes it in project chat.
+Choose **Complete** on a named conversation after the work and replies finish. Find it under **Completed** and select **Reopen conversation** to continue. On a phone, open the conversation options with •••.
 
-Discussion, blockers, mentions, reviews and existing thread roots stay in the conversation. Routine events do not increment chat unread counts. Original records, decisions, assignment history and Leader catch-up context are preserved. Private and group conversations are unchanged.
+In Project chat choose **Clear…** then **Hide read messages**. This applies across devices. Unread messages, pending replies, unresolved requests and their threads remain. **Mark resolved** acknowledges a request without approving any work. Choose **Clear…** then **Restore hidden messages** to bring back the original conversation. Clearing never deletes a record or completes a task.
+
+Under **Assignments**, expand a task and choose **Execution history** for attempts, evidence, findings and delivery. **Sprint history** groups associated assignments and reviews. **Independent reviews** holds reports outside assignments. Routine events stay out of project conversations and their unread counts. Existing original records, decisions and private chats are retained.
 
 ## Message actions and Deferred
 
-Open ••• on a direct, group, project or thread message, or a project activity update. Reply stays in the conversation. Start or open a thread, create an assignment, propose a milestone, defer, or copy the text. Available actions depend on the conversation and active projects.
+Open ••• on a direct, group, project or thread message. Reply stays in the conversation. Start or open a thread, create an assignment, propose a milestone, defer, or copy the text. Available actions depend on the conversation and active projects.
 
 Under Defer, Remind me saves a private reminder. To request a Leader follow-up, confirm the named recipient and selected text. When due, the selected Leader receives that quotation in the corresponding private conversation on a running sync. A changed Leader requires review. A follow-up asks for advice and creates no assignment.
 
@@ -59,12 +61,12 @@ Issues reads open and closed GitHub issues directly. Choose Issues in a linked p
 
 Create assignment asks for a project and objective. The project Leader coordinates it. The server rejects stale recipients. A Leader weighs component familiarity, demonstrated skills, model capabilities and availability. The Leader can execute work, coordinate a team, or call one independent text specialist. An unavailable recipient or insufficient allowance puts work in attention. A capability gap calls for a staffing or training recommendation. A Leader cannot assign DEE.
 
-Choose Create issue from ••• on a message or activity update. Review the repository and its visibility, title and description before proceeding. Only the selected text pre-fills the draft. Review creates a pending proposal. Approve sends the reviewed fields to GitHub. Open the result in Issues.
+Choose Create issue from ••• on a message or from an execution record. Review the repository and its visibility, title and description before proceeding. Only the selected text pre-fills the draft. Review creates a pending proposal. Approve sends the reviewed fields to GitHub. Open the result in Issues.
 
 Desktop message actions open next to the selected message. Use the arrow keys to move, Enter to choose and Escape to close. On phones, the same actions open in a touch sheet.
 
 ### Project report feedback
 
-Close the menu without changing anything, or choose **No action needed** to acknowledge a linked specialist report. Find it in Project activity unless it has an active discussion. **Undo dismissal** restores its previous attention state. **Correct record** adds a project-visible Captain correction. Edit or clear it later. Original evidence and earlier corrections are retained. Future project context uses the correction and omits dismissed findings. Neither action approves work, creates an assignment or changes a GitHub issue.
+Close the menu without changing anything, or choose **No action needed** to acknowledge a linked specialist report. Find the report under Assignments in the associated history. **Undo dismissal** restores its previous attention state. **Correct record** adds a project-visible Captain correction. Edit or clear it later. Original evidence and earlier corrections are retained. Future project context uses the correction and omits dismissed findings. Neither action approves work, creates an assignment or changes a GitHub issue.
 
-Sprint reviews always appear in main project chat with a summary and **View report**. Expand the Librarian and Code & Fidelity Reviewer sections for independent evidence. Routine background checks stay in Project activity. Choosing **No action needed** can move a sprint report there too.
+The sprint history retains the full review and related evidence. Acknowledging a finding keeps the original available there.

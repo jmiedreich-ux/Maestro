@@ -7,6 +7,7 @@ import time
 import model
 from . import (
     specialists,
+    project_chat,
     topics,
     operations,
     governance,
@@ -161,7 +162,10 @@ def team_post(s, job, actor, tag, text):
         else project_room(p["id"])
     )
     post = append(s, r, actor, text)
-    post.update(mention=bool(signal) or post["mention"], attention=bool(signal))
+    post.update(
+        mention=bool(signal) or post["mention"],
+        attention=bool(signal) or post["mention"],
+    )
     topics.after_reply(s, r, {}, post, p, work_update=True)
 
 
@@ -237,51 +241,7 @@ def visible(m):
 
 
 def routine_ids(rows):
-    """Keep discussions, thread roots and attention signals in the conversation."""
-    roots = {x["parent"] for x in rows if x.get("parent")}
-    result = set()
-    for m in rows:
-        if (
-            not m.get("system")
-            or (
-                m["text"].startswith("DEE · Sprint review\n")
-                and not m.get("feedback", {}).get("dismissed")
-            )
-            or m["id"] in roots
-            or any(
-                m.get(k)
-                for k in (
-                    "parent",
-                    "mention",
-                    "review",
-                    "coordination",
-                    "status",
-                    "target",
-                )
-            )
-        ):
-            continue
-        # Earlier notices predate the explicit classification. Only recognize known
-        # successful transitions; unknown notices belong in chat by default.
-        if "routine" in m:
-            routine = m["routine"]
-        else:
-            tag, sep, _ = m["text"].partition(" · ")
-            routine = sep and (
-                tag in ("Assigned", "Started", "Completed", "Closed")
-                if m.get("job")
-                else tag
-                in (
-                    "Decision",
-                    "Decision updated",
-                    "Milestone approved",
-                    "Milestone completed",
-                    "Milestone overridden",
-                )
-            )
-        if routine:
-            result.add(m["id"])
-    return result
+    return {m["id"] for m in rows if not project_chat.discussion(m)}
 
 
 def summary(s):
@@ -290,13 +250,15 @@ def summary(s):
     for room, rows in data["rooms"].items():
         if not rows:
             continue
-        routine = routine_ids(rows) if room.startswith("channel.") else set()
-        unseen = [m for m in rows if not m["seen"] and m["id"] not in routine]
+        raw = rows
+        if room.startswith("channel."):
+            rows = project_chat.displayed(raw)
+        unseen = [m for m in rows if not m["seen"]]
         rooms[room] = dict(
-            last=rows[-1]["at"],
+            last=rows[-1]["at"] if rows else 0,
             version=topics.index(s).get(room, {}).get("version", 0),
             feedback=sum(m.get("feedback", {}).get("version", 0) for m in rows),
-            activity=len(routine),
+            cleared=sum(bool(m.get("cleared")) for m in raw),
             answering=sum(m.get("status") == "answering" for m in rows),
             unread=len(unseen),
             mentions=sum(m["mention"] for m in unseen),
@@ -317,7 +279,13 @@ def summary(s):
                 )
                 for r, rows in data["rooms"].items()
                 for m in rows
-                if not m["seen"] and m["mention"]
+                if not m["seen"]
+                and m["mention"]
+                and (
+                    not r.startswith("channel.")
+                    or project_chat.discussion(m)
+                    and not m.get("cleared")
+                )
             ],
             key=lambda x: x["at"],
             reverse=True,
@@ -424,15 +392,17 @@ def owner(s, op, d):
                 check(end >= 0, "Message no longer available")
             view = d.get("view")
             selected = rows[:end]
-            if view:
+            if kind == "channel":
                 check(
-                    kind == "channel" and view in ("discussion", "activity"),
-                    "Choose a project feed",
+                    view in (None, "discussion", "activity"),
+                    "Choose project discussion",
                 )
                 routine = routine_ids(rows)
-                selected = [
-                    m for m in selected if (m["id"] in routine) == (view == "activity")
-                ]
+                selected = (
+                    project_chat.displayed(selected) if view != "activity" else []
+                )
+            elif view:
+                raise ValueError("Choose project discussion")
             page = [visible(m) for m in selected[-60:]]
             if view == "discussion":
                 quoted = {m.get("reply_to") for m in page} & routine
@@ -504,9 +474,7 @@ def owner(s, op, d):
                     msg["reply_to"] = quoted["id"]
                 response = governance.command(s, p, room, text, msg, quoted)
                 if response:
-                    note = append(s, room, "captain", response)
-                    note.update(system=True, seen=False)
-                    return visible(msg)
+                    return dict(visible(msg), confirmation=response)
                 rows.pop()
             return topics.post(s, p, room, d, quoted)
         target = d.get("target", "") if shared else key
@@ -782,7 +750,17 @@ def claim(s, actor, out):
         lease=model.token(),
     )
     rows = book(s)["rooms"][room]
-    recalled = {} if m.get("catchup") else memory.recall(s, rows, m)
+    recalled = (
+        {}
+        if m.get("catchup")
+        else memory.recall(
+            s,
+            project_chat.displayed(rows)
+            if kind == "channel" and not m.get("system")
+            else rows,
+            m,
+        )
+    )
     if m.get("reply_to"):
         ref = next((x for x in rows if x["id"] == m["reply_to"]), None)
         if ref:
@@ -1013,8 +991,6 @@ def progress(s):
             and not j.get("investigation")
             and j["state"] == "attention"
         )
-        if not first and j["state"] == "attention" and not dest and not investigating:
-            dest = topics.route(s, p, j["agent"], j["task"], j, "job/" + j["id"])
         msg = notice(
             s,
             p,
@@ -1148,6 +1124,10 @@ class Workspace(model.Store):
 
     def handle(self, s, actor, op, d):
         expire(s)
+        if not actor and op == "execution_history":
+            return project_chat.history(s, d["project"], d["kind"], d["id"])
+        if not actor and op == "tidy_chat":
+            return project_chat.tidy(s, d["room"], d["action"], d["message"])
         if not actor and op == "topic":
             return topics.operation(s, d)
         if not actor and op == "report_feedback":
@@ -1161,8 +1141,13 @@ class Workspace(model.Store):
         if not actor and op == "entry":
             m = deferred.source(s, d["room"], d["message"])
             return dict(
-                **visible(m),
-                activity=m["id"] in routine_ids(book(s)["rooms"][d["room"]]),
+                **visible(
+                    (project_chat.discussion(m) or m)
+                    if d["room"].startswith("channel.")
+                    else m
+                ),
+                activity=d["room"].startswith("channel.")
+                and not project_chat.discussion(m),
             )
         if not actor and op in (
             "history",
@@ -1617,10 +1602,7 @@ class Workspace(model.Store):
                 if "routing" in out:
                     out["routing"]["oversight"] = []
                     out["routing"]["assignment_reviews"] = []
-            out["conversation_rules"] = (
-                GUIDE
-                + " If the team needs a specific update, start your result with #general and one short team update. Report meaningful progress, a concrete blocker, or a specific review request. Never include private discussions, credentials or raw output. To ask for advice, mention one teammate by @name and ask a question. Put evidence on later lines. For a material new blocker, conflict, regression or decision requiring the Captain, use #topic followed by the specific problem, impact and question on one line. Reuse the current discussion. Never start a topic for routine progress. Otherwise omit the update."
-            )
+            out["conversation_rules"] = GUIDE + " " + project_chat.GUIDE
             rows = [
                 dict(
                     channel=r.split(".")[-1],
@@ -1629,8 +1611,8 @@ class Workspace(model.Store):
                     at=x["at"],
                 )
                 for r, messages in book(s)["rooms"].items()
-                if r == out["job"].get("room", project_room(p["id"]))
-                for x in messages[-12:]
+                if r == (out["job"].get("room") or project_room(p["id"]))
+                for x in project_chat.displayed(messages)[-12:]
                 if not x.get("feedback", {}).get("dismissed")
             ]
             out["project_discussion"] = memory.ranked(
@@ -1665,9 +1647,15 @@ class Workspace(model.Store):
                     e["attempt"] = j["attempt"]
             if j["state"] in ("done", "attention") and j.get("result"):
                 first = j["result"].splitlines()[0]
+                if (
+                    not j.get("planning")
+                    and s["agents"][actor]["runtime"] in model.engines.TOOLS
+                ):
+                    project_chat.share(s, j)
                 tag, _, text = first.partition(" ")
                 if (
-                    tag.startswith("#")
+                    not j.get("planning")
+                    and tag.startswith("#")
                     and tag[1:] in (*CHANNELS, "topic")
                     and tag != "#decisions"
                     and plain(text)

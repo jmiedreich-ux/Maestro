@@ -144,7 +144,9 @@ def outstanding(m):
 
 
 def overview(s, r, item):
-    rows = s["_talk"]["rooms"].get(r, [])
+    from .project_chat import displayed
+
+    rows = displayed(s["_talk"]["rooms"].get(r, []))
     linked = jobs(s, r)
     alerts = [m for m in rows if outstanding(m)]
     working = [
@@ -191,7 +193,9 @@ def brief(s, r, until=None):
         rows = rows[
             : next((i for i, m in enumerate(rows) if m["id"] == until), len(rows))
         ]
-    rows = [m for m in rows if not m.get("feedback", {}).get("dismissed")]
+    from .project_chat import displayed
+
+    rows = [m for m in displayed(rows) if not m.get("feedback", {}).get("dismissed")]
 
     def excerpt(m):
         return dict(

@@ -286,13 +286,14 @@ def advance(s, x, lib):
             judgment.record(s, lib, x, answer)
         except (ValueError, OSError, sqlite3.Error) as err:
             log(s, "Decision record unavailable", type(err).__name__, p["id"])
-    notice(
+    note = notice(
         s,
         p,
         "Assignment investigation · " + answer[:2800],
         j["agent"],
         room=x.get("room") or None,
     )
+    note.update(execution_only=True, assignment=x["id"])
     affected = [s["jobs"][i] for i in case["original"]]
     required = {rid for v in affected for rid in knowledge.required(s, v)}
     ready = {

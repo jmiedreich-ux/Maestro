@@ -3,6 +3,11 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 
+class Tidy(BaseModel):
+    action: Literal["clear", "restore", "resolve"]
+    message: str = ""
+
+
 class Topic(BaseModel):
     action: Literal["create", "edit", "summary", "state", "flag", "resolve", "decision"]
     project: str
@@ -100,6 +105,16 @@ def mount(api, store):
     def entry(room: str, message: str):
         return change("entry", room=room, message=message)
 
+    @api.get("/projects/{project}/execution/{kind}/{ident}")
+    def execution(
+        project: str, kind: Literal["sprint", "assignment", "review"], ident: str
+    ):
+        return change("execution_history", project=project, kind=kind, id=ident)
+
+    @api.post("/conversations/{room}/tidy")
+    def tidy(room: str, d: Tidy):
+        return change("tidy_chat", room=room, **d.model_dump())
+
     @api.post("/conversations/topics")
     def topic(d: Topic):
         return change("topic", **d.model_dump())
@@ -118,9 +133,7 @@ def mount(api, store):
 
     @api.get("/conversations/{room}/feed/{view}")
     @api.get("/conversations/{room}/feed/{view}/{before}")
-    def project_feed(
-        room: str, view: Literal["discussion", "activity"], before: str = ""
-    ):
+    def project_feed(room: str, view: Literal["discussion"], before: str = ""):
         return change("history", room=room, view=view, before=before)
 
     @api.post("/conversations/{room}/messages", status_code=201)

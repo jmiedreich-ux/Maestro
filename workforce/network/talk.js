@@ -97,7 +97,7 @@ window.talk = (() => {
     const rows = items
       .filter(
         (e) =>
-          !e.text.startsWith("Started ·") &&
+          !e.project && !e.job && !e.text.startsWith("Started ·") &&
           !e.text.startsWith("Queued for ") &&
           !e.text.startsWith("Runtime ·") &&
           e.kind !== "relay",
@@ -144,7 +144,7 @@ window.talk = (() => {
   }
   function activity() {
     const f = parts()[1] || "all";
-    const events = state.events.filter((e) =>
+    const events = state.events.filter(e=>!e.project&&!e.job).filter((e) =>
       f === "review"
         ? e.kind === "alert" && !e.dismissed &&
           (!e.job || state.jobs[e.job]?.state === "attention")
@@ -159,7 +159,7 @@ window.talk = (() => {
     return (
       title(
         "Activity",
-        "Decisions, completed work and anything that needs your attention.",
+        "Workspace events. Open a project’s Assignments for work history.",
       ) +
       '<div class="tc-tabs">' +
       [
@@ -167,7 +167,6 @@ window.talk = (() => {
         ["overnight", "Last 8 hours"],
         ["today", "Last 24 hours"],
         ["review", "Needs review"],
-        ["decisions", "Planning & direction"],
         ["logs", "Technical details"],
       ]
         .map(([id, label]) => link("activity/" + id, label, f === id))
@@ -260,6 +259,7 @@ window.talk = (() => {
   function projectPage(p, overview) {
     let [, tab = "conversation", topic] = parts();
     if(tab==="channels")tab="conversation";
+    if(tab==="activity")tab="assignments";
     if(tab==="planning"){
       const id=P[p.id].team.includes(topic)||data().rooms[dm(topic,p.id)]?topic:p.lead;
       window.history.replaceState(null,"","#messages/"+id+"/"+p.id);
@@ -272,14 +272,13 @@ window.talk = (() => {
       ["conversation","Conversations"+count(total("channel."+p.id+"."))],
       ["overview","Overview"],
       ["roadmap", "Roadmap" + count(plansPending(p).length)],
-      ["assignments", "Assignments"],
+      ["assignments", "Assignments"+count(Object.values(state.operations?.plans||{}).filter(x=>x.project===p.id&&x.state==="Attention").length)],
       ...(issueRepo?[["issues","Issues"]]:[]),
       ["decisions", "Decisions"],
       ["team", "Team"],
       ["deferred","Deferred"+count(later().filter(x=>x.project===p.id&&x.attention).length)],
       ["architecture","Architecture"],
       ["files", "Files"],
-      ["activity", "Activity"],
     ];
     const section=tabs.find(([key])=>key===tab)||tabs[0];
     const nav =
@@ -321,13 +320,11 @@ window.talk = (() => {
         body = sprintNotice(p.id)+roadmap(p);
         break;
       case "issues":body=issueRepo?window.githubDesk.screen(p,issueRepo[1]):empty("Link a repository in project settings.");break;
-      case "assignments":
-        body = window.workforceOps.board(p)+panel(
-          "Task history",
-          jobRows(jobs),
-          btn("task", "Assign work", "plus", "primary", p.id),
-        );
+      case "assignments":{
+        const older=jobs.filter(j=>!j.assignment);
+        body=window.workforceOps.board(p)+(older.length?'<details class="panel pad"><summary>Earlier tasks</summary>'+jobRows(older)+'</details>':"");
         break;
+      }
       case "team":
         body = panel(
           "Leader",
@@ -351,12 +348,6 @@ window.talk = (() => {
         const others=p.team.filter(id=>id!==p.lead);
         if(others.length)body+=panel("Project team",others.map(id=>'<div class="line">'+avatar(A[id])+link(id,esc(A[id].name))+" · "+esc(A[id].role)+link("messages/"+id+"/"+p.id,"Message")+"</div>").join(""));
 
-        break;
-      case "activity":
-        body =
-          '<div class="panel">' +
-          feed(state.events.filter((e) => e.project === p.id)) +
-          "</div>";
         break;
       case "decisions":
         body = decisions(p);
@@ -586,7 +577,6 @@ window.talk = (() => {
     path=location.hash;
     const saved=shelf.pages[path];
     if(changed&&saved) view.querySelectorAll("details").forEach((el,i)=>el.open=saved.open.includes(i));
-    if(jump?.activity&&jump.room===room&&$(".tc-activity"))$(".tc-activity").open=true;
     if(changed)window.scrollTo(0,saved?.y||0);
     if(initial&&saved?.review)window.leaderDesk?.resume(saved.review);
     persist();
@@ -617,7 +607,7 @@ window.talk = (() => {
     const bar=$("#tc-reply");
     if(!bar)return;
     const ref=findMessage(reply);
-    bar.innerHTML=reply?action("cancelReply","↩ "+(ref?esc((ref.system?"Project update":agentName(ref.author))+" · "+ref.text.slice(0,45)):"Reply to message")+" ×"):"";
+    bar.innerHTML=reply?action("cancelReply","↩ "+(ref?esc((ref.system?"Earlier record":agentName(ref.author))+" · "+ref.text.slice(0,45)):"Reply to message")+" ×"):"";
   }
   function suggest(area){
     const menu=$("#tc-suggest");
@@ -671,7 +661,6 @@ window.talk = (() => {
     ?"feed/discussion"+(before?"/"+before:"")
     :before?"before/"+before:"messages");
 
-  let activityState={room:"",rows:[],more:false,top:0,sequence:0};
   const later=()=>data().deferred||[];
   const dueCount=()=>later().filter(x=>x.attention).length;
   const laterName=x=>x.when==="sprint"?"Next sprint":x.when==="someday"?"Someday":new Date(x.due*1000).toLocaleString();
@@ -730,14 +719,13 @@ window.talk = (() => {
     modal.querySelectorAll("[data-sr]").forEach(b=>b.onclick=()=>openReport(options.find(x=>x.id===b.dataset.sr)));
   }
   const moreActions=id=>'<button type="button" class="link tc-quick" aria-label="Message actions" aria-haspopup="dialog" data-talk="quick" data-value="'+esc(id)+'">•••</button>';
-  const findMessage=id=>history.find(x=>x.id===id)||(activityState.room===room&&activityState.rows.find(x=>x.id===id))||(threadSource?.room===room&&threadSource.message.id===id?threadSource.message:null);
+  const findMessage=id=>history.find(x=>x.id===id)||(threadSource?.room===room&&threadSource.message.id===id?threadSource.message:null);
   let threadSource=null;
   function quick(m,anchor){
     if(!m)return;
-    const activity=activityState.room===room&&activityState.rows.some(x=>x.id===m.id)&&!thread;
     const replies=history.some(x=>x.parent===m.id);
     const active=vals(P).some(p=>p.status==="active");
-    const controls=($("#tc-form")?action(activity?"discuss":"reply","Reply",m.id,""):"")+
+    const controls=($("#tc-form")?action("reply","Reply",m.id,""):"")+
       (!thread? action("thread",replies||m.parent?"Open thread":"Start thread",m.parent||m.id,""):"")+
       (active?action("convert","Create assignment",m.id,"")+action("draft","Propose milestone",m.id,""):"")+
       action("createIssue","Create issue",m.id,"")+action("defer","Defer",m.id,"")+
@@ -745,6 +733,7 @@ window.talk = (() => {
         action(m.feedback?.dismissed?"restore":"dismiss",m.feedback?.dismissed?"Undo dismissal":"No action needed",m.id,"")+
         action("correct",m.feedback?.note?"Edit correction":"Correct record",m.id,""):"")+
       (topicAt(room)?action((m.attention||m.status==="failed")&&!m.resolved?"resolve":"flag",(m.attention||m.status==="failed")&&!m.resolved?"Mark resolved":"Needs attention",m.id,"")+action("decision",m.decision?"Unmark decision":"Mark decision",m.id,""):"")+
+      (!topicAt(room)&&room.startsWith("channel.")&&(m.attention||m.review||(m.author!=="captain"&&m.text.includes("?")))&&!m.resolved?action("handled","Mark resolved",m.id,""):"")+
       action("copyMessage","Copy text",m.id,"");
     window.chatView.sheet("Message actions",controls,"sheet",anchor);
   }
@@ -831,75 +820,10 @@ window.talk = (() => {
     const r=op==="dfReply"?x.dest:x.room;
     const entry=await request("GET",apiPath(r,"entry/"+(op==="dfReply"?(x.response||x.sent):x.message)));
     if(op==="dfEdit")return deferForm(r,entry,x);
-    jump={room:r,id:entry.id,parent:entry.parent,activity:entry.activity};
+    if(entry.activity||entry.cleared)return show("Saved original",'<p class="op-text">'+esc(entry.text)+'</p>',"");
+    jump={room:r,id:entry.id,parent:entry.parent};
     const [kind,pid,who]=r.split(".");
     location.hash=kind==="channel"?destination(pid,who):kind==="group"?"messages/group/"+who:"messages/"+who+"/"+pid;
-  }
-  function activityPanel(r){
-    if(!r.startsWith("channel.")||thread)return "";
-    const n=info(r).activity||0;
-    if(!n)return "";
-    if(activityState.room!==r)activityState={room:r,rows:[],more:false,top:0,sequence:0};
-    return '<details class="tc-activity" id="activity-'+esc(r.split(".")[1])+'">'+
-      '<summary>Project activity <span>'+n+'</span></summary>'+
-      '<div class="tc-feed" role="region" aria-label="Routine project updates" tabindex="0"></div></details>';
-  }
-  function drawActivity(){
-    const list=$(".tc-feed");
-    if(!list||activityState.room!==room)return;
-    const rows=activityState.rows.filter(x=>!members().length||members().includes(x.author));
-    list.innerHTML=(rows.map(x=>
-      '<div class="tc-event" data-activity="'+esc(x.id)+'"><div class="grow"><small>'+esc(day(x.at)+" · "+stamp(x.at))+'</small><div>'+
-      (reportCard(x)||mark(x.text))+'</div></div>'+(moreActions(x.id))+'</div>'
-    ).join("")||empty("No activity matches the current filter."))+
-      (activityState.more?action("olderActivity","Earlier activity"):"");
-    list.scrollTop=activityState.top;
-    if(activityState.mark)list.querySelector('[data-activity="'+CSS.escape(activityState.mark)+'"]')?.classList.add("tc-highlight");
-    if(jump?.activity&&jump.room===room){
-      const node=list.querySelector('[data-activity="'+CSS.escape(jump.id)+'"]');
-      if(node){activityState.mark=jump.id;node.classList.add("tc-highlight");list.scrollTop+=node.getBoundingClientRect().top-list.getBoundingClientRect().top;jump=null;}
-      else if(activityState.more)loadActivity(true);
-      else jump=null;
-    }
-    list.onscroll=()=>{if(list.isConnected)activityState.top=list.scrollTop;};
-  }
-  async function loadActivity(older=false){
-    const box=$(".tc-activity"),list=$(".tc-feed"),current=activityState;
-    if(!box?.open||current.room!==room||!list)return;
-    const seq=++current.sequence;
-    const before=older?current.rows.at(-1)?.id:"";
-    if(!current.rows.length)list.textContent="Loading activity…";
-    try{
-      const page=await request("GET",apiPath(room,"feed/activity"+(before?"/"+before:"")));
-      if(current!==activityState||seq!==activityState.sequence||!box.isConnected)return;
-      const rows=page.messages.reverse();
-      if(before)current.rows.push(...rows);
-      else{
-        const cut=current.rows.findIndex(x=>x.id===rows.at(-1)?.id);
-        if(cut>=0&&current.rows.length>cut+1){
-          current.rows=rows.concat(current.rows.slice(cut+1));
-          drawActivity();return;
-        }
-        current.rows=rows;
-      }
-      current.more=page.more;
-      drawActivity();
-    }catch(e){
-      if(box.isConnected)list.innerHTML=empty(esc(e.message))+action("refreshActivity","Retry");
-    }
-  }
-  function bindActivity(){
-    const box=$(".tc-activity");
-    if(!box)return;
-    if(jump?.room===room&&jump.activity)box.open=true;
-    box.ontoggle=()=>{
-      if(!box.isConnected)return;
-      if(box.open){
-        if(activityState.rows.length&&!jump?.activity)drawActivity();
-        loadActivity();
-      }
-      snapshot();
-    };
   }
   function chat(r, p, left, name, sub, right = "", extra = "") {
     if (room !== r) {
@@ -907,7 +831,6 @@ window.talk = (() => {
       thread = threads.get(r)||"";
       focus=null;
       history = [];
-      if(activityState.room!==r)activityState={room:"",rows:[],more:false,top:0,sequence:0};
       revision = "";
       loaded = false;
       more = false;
@@ -938,8 +861,9 @@ window.talk = (() => {
             : "A current member with an enabled CLI is required.") +
         "</div>"
       : `<div id="tc-reply"></div><form id="tc-form"><div id="tc-suggest" role="listbox" aria-label="Participants" hidden></div><textarea aria-controls="tc-suggest" aria-autocomplete="list" aria-expanded="false" aria-label="Message" rows="2" maxlength="3000" required placeholder="${thread ? "Reply in thread" : publicRoom ? (group?"Message group":topic?"Message "+esc(agentName(topic.members[0])):"Message project") : "Write to " + esc(agent.name)}"></textarea><div class="row"><div class="actions"><select name="intent" aria-label="Intent"><option>Discuss</option><option>Suggest</option></select></div><button class="primary" type="submit">Send</button></div><small>${hint}</small></form>`;
-    const toolbar=publicRoom?(topic?action("topicSummary","Summary",topic.id):"")+filterButton()+(p&&!topic?action("catchup","Catch up"):"")+(group?action("participants","Members"):""):"";
-    return `<div class="tc-shell" data-kind="${kind}">${left}<div class="tc-chat"><div class="tc-head"><div class="grow"><h2>${esc(name)}</h2><small>${esc(sub)}</small></div>${extra}${toolbar}</div><div id="topic-live" role="status">${topic?.working?.length?esc(topic.working.filter(v=>!v.includes("reply queued")&&!v.includes("is responding")).join(" · ")):""}</div>${activityPanel(r)}<div id="tc-thread"></div><div class="tc-new"><button id="tc-latest" type="button" data-talk="latest" hidden>New messages ↓</button></div><div id="tc-log" aria-label="Messages" role="log"></div>${form}</div>${right}</div>`;
+    const cleanup=kind==="channel"&&p?.status!=="archived"?(topic?(topic.state==="Completed"?"":action("topicState","Complete","Completed")):action("tidy","Clear…")):"";
+    const toolbar=publicRoom?cleanup+(topic?action("topicSummary","Summary",topic.id):"")+filterButton()+(p&&!topic?action("catchup","Catch up"):"")+(group?action("participants","Members"):""):"";
+    return `<div class="tc-shell" data-kind="${kind}">${left}<div class="tc-chat"><div class="tc-head"><div class="grow"><h2>${esc(name)}</h2><small>${esc(sub)}</small></div>${extra}${toolbar}</div><div id="topic-live" role="status">${topic?.working?.length?esc(topic.working.filter(v=>!v.includes("reply queued")&&!v.includes("is responding")).join(" · ")):""}</div><div id="tc-thread"></div><div class="tc-new"><button id="tc-latest" type="button" data-talk="latest" hidden>New messages ↓</button></div><div id="tc-log" aria-label="Messages" role="log"></div>${form}</div>${right}</div>`;
   }
   function drawLog() {
     const log = $("#tc-log");
@@ -988,7 +912,7 @@ window.talk = (() => {
           const controls=(!thread&&replies.length?action("thread",replies.length+(replies.length===1?" reply":" replies")+count(replies.filter(x=>!x.seen).length),m.id):"")+moreActions(m.id);
           return (
             head +
-            `<article class="tc-msg ${m.system?"tc-update":""} ${captain ? "from-owner" : "from-agent"} ${grouped ? "grouped" : ""}" data-msg="${m.id}">${grouped ? "<time>" + stamp(m.at) + "</time>" : who}<div class="grow">${m.system ? '<div class="tc-author"><b>'+(m.followup?"Deferred follow-up":"Project update")+'</b><time>'+stamp(m.at)+'</time></div>' : grouped ? "" : '<div class="tc-author"><b>' + esc(agentName(m.author)) + "</b><small>" + esc(captain ? "Captain" : person(m.author)?.role||"Project member") + "</small><time>" + stamp(m.at) + "</time>" + (m.intent === "Suggest" ? pill("Suggestion") : "") + "</div>"}${m.activity_quote?'<div class="tc-quote">↩ Project update · '+esc(m.activity_quote)+"</div>":ref&&(captain||!adjacent)?'<div class="tc-quote">↩ '+esc(agentName(ref.author)+" · "+ref.text.slice(0,65))+"</div>":""}${m.decision?pill("Decision","good"):""}${m.attention&&!m.resolved&&!m.feedback?.dismissed?pill("Needs attention","warn"):""}${m.linked_job?pill("Assigned","good"):""}${reportCard(m)||"<p>"+mark(m.text)+"</p>"}${window.leaderDesk?.inline(m.review) || ""}${status ? '<div class="tc-status">' + esc(status) + (m.status === "failed" ? action("retry", "Retry", m.id) + action("cancel", "Dismiss", m.id) : m.status === "cancelled" ? "" : action("cancel", "Cancel reply", m.id)) + "</div>" : ""}<div class="tc-tools ${replies.length ? "shown" : ""}">${controls}</div></div></article>`
+            `<article class="tc-msg ${m.system?"tc-update":""} ${captain ? "from-owner" : "from-agent"} ${grouped ? "grouped" : ""}" data-msg="${m.id}">${grouped ? "<time>" + stamp(m.at) + "</time>" : who}<div class="grow">${m.system ? '<div class="tc-author"><b>'+(m.followup?"Deferred follow-up":"Project update")+'</b><time>'+stamp(m.at)+'</time></div>' : grouped ? "" : '<div class="tc-author"><b>' + esc(agentName(m.author)) + "</b><small>" + esc(captain ? "Captain" : person(m.author)?.role||"Project member") + "</small><time>" + stamp(m.at) + "</time>" + (m.intent === "Suggest" ? pill("Suggestion") : "") + "</div>"}${m.activity_quote?'<div class="tc-quote">↩ Earlier record · '+esc(m.activity_quote)+"</div>":ref&&(captain||!adjacent)?'<div class="tc-quote">↩ '+esc(agentName(ref.author)+" · "+ref.text.slice(0,65))+"</div>":""}${m.decision?pill("Decision","good"):""}${m.attention&&!m.resolved&&!m.feedback?.dismissed?pill("Needs attention","warn"):""}${m.linked_job?pill("Assigned","good"):""}${reportCard(m)||"<p>"+mark(m.text)+"</p>"}${window.leaderDesk?.inline(m.review) || ""}${status ? '<div class="tc-status">' + esc(status) + (m.status === "failed" ? action("retry", "Retry", m.id) + action("cancel", "Dismiss", m.id) : m.status === "cancelled" ? "" : action("cancel", "Cancel reply", m.id)) + "</div>" : ""}<div class="tc-tools ${replies.length ? "shown" : ""}">${controls}</div></div></article>`
           );
         })
         .join("") || empty(loaded ? (selected.length?"No matching messages in this view.":"No messages yet.") : "Loading messages…"));
@@ -1071,7 +995,6 @@ window.talk = (() => {
       $("#tc-scope").onchange = (e) =>
         (location.hash =
           "messages/" + room.split(".")[2] + "/" + e.target.value);
-    bindActivity();
     window.chatView.setup(thread);
     if(!loaded||revision===JSON.stringify(info(room)))drawLog();
     else $("#tc-log").setAttribute("aria-busy","true");
@@ -1087,7 +1010,7 @@ window.talk = (() => {
       throw e;
     }
     if (token !== generation) return;
-    const cut = history.findIndex((m) => m.id === page.messages[0]?.id);
+    const cut = room.startsWith("channel.")&&revision&&JSON.parse(revision).cleared!==info(room).cleared?-1:history.findIndex((m) => m.id === page.messages[0]?.id);
     if (cut > 0) history = history.slice(0, cut).concat(page.messages);
     else {
       history = page.messages;
@@ -1096,9 +1019,9 @@ window.talk = (() => {
     if(thread&&!history.some(x=>x.id===thread)){
       const entry=await request("GET",apiPath(room,"entry/"+thread));
       if(token!==generation)return;
-      if(entry.activity)threadSource={room,message:entry};
+      if(entry.activity||entry.cleared)threadSource={room,message:entry};
     }
-    const wanted=[jump?.room===room&&!jump.activity?jump.id:positions.get(key())?.id,threadSource?.room===room&&threadSource.message.id===thread?"":thread,activityState.room===room&&activityState.rows.some(x=>x.id===reply)?"":reply].filter(Boolean);
+    const wanted=[jump?.room===room&&!jump.activity?jump.id:positions.get(key())?.id,threadSource?.room===room&&threadSource.message.id===thread?"":thread,reply].filter(Boolean);
     while(more&&history.length&&wanted.some(id=>!history.some(m=>m.id===id))){
       const older=await request("GET",timeline(room,history[0].id));
       if(token!==generation)return;
@@ -1122,7 +1045,6 @@ window.talk = (() => {
       side.innerHTML=topicList(P[projectId],room.split(".")[2]);
       side.querySelectorAll("details").forEach(v=>{if(open.includes(v.querySelector("summary").textContent.split(" · ")[0]))v.open=true;});
     }
-    if($(".tc-activity")?.open)loadActivity();
     syncLog(++generation).catch((e) => toast(e.message));
     return true;
   }
@@ -1165,7 +1087,7 @@ window.talk = (() => {
     busy.add(draftKey);
     form.querySelector("button[type=submit]").disabled = true;
     try {
-      await request("POST", apiPath(r, "messages"), data);
+      const sent=await request("POST", apiPath(r, "messages"), data);if(sent?.confirmation)toast(sent.confirmation);
       if (key() === draftKey) {
         const current = $("#tc-form textarea");
         if (current?.value.trim() === text) {
@@ -1192,12 +1114,29 @@ window.talk = (() => {
       await refresh(true);
     };
   }
+  async function tidy(r,action,message=""){
+    const result=await request("POST",apiPath(r,"tidy"),{action,message});
+    if(modal.open)modal.close();
+    if(room===r){
+      capture();++generation;revision="";history=[];loaded=false;more=false;
+      if(action==="clear"){thread="";threads.delete(r);reply="";positions.delete(key());}
+    }
+    await refresh(true);
+    if(action==="clear")toast(result.count?"Read messages hidden. Restore from Clear…":"No read messages to hide.");
+  }
   async function click(op, id, anchor) {
     const p = P[projectId],
       m = findMessage(id),
       item = p && currentPlan(p).find((x) => x.id === id);
     const path = (s) => docPath(projectId, s);
     const x=topicAt(room);
+    if(op==="tidy"&&p&&room===channel(p,"general")){
+      const r=room,hidden=info(r).cleared||0;
+      return show("Clear project chat",'<p>Hide read messages across devices. Unread messages, open requests and pending replies stay visible. Assignments and execution history are unchanged.</p>'+
+        (hidden?'<div class="actions">'+action("restoreChat","Restore hidden messages ("+hidden+")")+'</div>':""),"Hide read messages",()=>tidy(r,"clear"));
+    }
+    if(op==="restoreChat"&&p)return tidy(room,"restore");
+    if(op==="handled"&&p)return tidy(room,"resolve",id);
     if(op==="topicNew")return topicForm(P[id]);
     if(op==="topicSummary"&&x)return topicSummary(p,x);
     if(op==="topicEdit"&&x)return topicForm(p,x);
@@ -1218,9 +1157,8 @@ window.talk = (() => {
       async function save(action,note=""){
         const updated=await request("POST","report-feedback",{room:source,message:m.id,version:m.feedback?.version||0,action,note});
         Object.assign(m,updated);
-        if(room===source){revision="";drawActivity();drawLog();}
+        if(room===source){revision="";drawLog();}
         await refresh(true);
-        if(room===source)await loadActivity();
         toast(action==="dismiss"?"No action needed. Undo from the report menu.":action==="restore"?"Report restored.":action==="clear"?"Correction removed.":"Correction saved.");
       }
       if(op!=="correct")return save(op);
@@ -1234,13 +1172,6 @@ window.talk = (() => {
       try{await navigator.clipboard.writeText(m.text);toast("Copied.");}
       catch{show("Copy text",'<textarea readonly>'+esc(m.text)+'</textarea>',"");modal.querySelector("textarea").select();}
       return;
-    }
-    if(op==="olderActivity"||op==="refreshActivity")return loadActivity(op==="olderActivity");
-    if(op==="discuss"){
-      const panel=$(".tc-activity");
-      if(!panel||activityState.room!==room||!activityState.rows.some(x=>x.id===id))return;
-      panel.open=false;
-      return click("reply",id);
     }
     if(op==="latest"){const log=$("#tc-log");log.scrollTop=log.scrollHeight;notify=false;$("#tc-latest").hidden=true;snapshot();return;}
     if(op==="reply"||op==="cancelReply"){

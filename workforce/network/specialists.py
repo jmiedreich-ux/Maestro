@@ -1313,6 +1313,10 @@ def run(s, lib, op, d):
                     topics.index(s)[dest]["state"] = "Active"
                 post["author"] = x["agent"]
                 topics.index(s)[dest]["version"] += 1
+            if answer and x["kind"] == "Sprint review" and not x.get("comparison"):
+                post.update(author=x["agent"], sprint_outcome=True)
+            if urgent and answer and "?" in answer.splitlines()[0]:
+                post["author"] = x["agent"]
             post["report_id"] = x["id"]
             post["report_model"] = x["model"]
             if x.get("contributors"):

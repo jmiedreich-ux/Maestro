@@ -6,7 +6,7 @@ from pathlib import Path
 from model import check, uid
 from . import specialists as sp
 
-VERSION = "0.5.9"
+VERSION = "0.5.10"
 DEFAULTS = dict(
     corrections=3,
     failures=2,
@@ -284,6 +284,28 @@ def overview(s, lib):
         owners=b["owners"],
         sprints=reliability.board(s, lib, b),
         plans=g.visible(s),
+        reviews=[
+            dict(
+                id=r["id"],
+                project=r["project"],
+                kind=r["kind"],
+                at=r["at"],
+                status=r["status"],
+            )
+            for r in sp.records(s)
+            if r["kind"]
+            in (
+                "Sprint review",
+                "Code review",
+                "Monitoring",
+                "Knowledge audit",
+                "Consultation",
+            )
+            and not r.get("managed_scope")
+            and not r.get("parent_review")
+            and not r.get("assignment")
+            and not r.get("job")
+        ],
         staffing={
             pid: capacity.overview(
                 s, dict(project=pid, paths=[], created=0, id="", room="")

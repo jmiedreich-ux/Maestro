@@ -271,7 +271,7 @@ function home() {
     (projects.length ? "" : hero) +
     (window.talk?.inbox() || "") +
     metrics +
-    `<div class="grid"><div>${projects.length ? panel("Projects", projects.slice(0, 6).map(projectRow).join(""), more("projects")) : ""}${panel("Recent activity", feed(state.events, 5), more("activity"))}</div><div>${panel("Workforce", roster(agents.slice(0, 7)), btn("agent", "Add agent", "plus", "link"))}${agents.length ? more("team") : ""}</div></div>`
+    `<div class="grid"><div>${projects.length ? panel("Projects", projects.slice(0, 6).map(projectRow).join(""), more("projects")) : ""}${window.talk?"":panel("Recent activity", feed(state.events, 5), more("activity"))}</div><div>${panel("Workforce", roster(agents.slice(0, 7)), btn("agent", "Add agent", "plus", "link"))}${agents.length ? more("team") : ""}</div></div>`
   );
 }
 function project(p) {
@@ -302,7 +302,7 @@ function project(p) {
           ? btn("task", "Assign work", "plus", "primary", p.id)
           : ""),
     ) +
-    `<div class="grid"><div>${panel("Project brief", `<div class="pad"><div class="text">${esc(p.goal)}</div><small>${esc(p.repo)} · Project ID ${p.id}</small>${p.rules ? '<h3>Team rules</h3><p class="text">' + esc(p.rules) + "</p>" : ""}${p.notes ? '<h3>Project memory</h3><p class="text">' + esc(p.notes) + "</p>" : ""}</div>`, act("message", "Leave note", "message-square"))}${panel("Assignments", jobRows(jobs))}</div><div>${panel("Project team", roster(p.team.map((x) => A[x])))}${panel("Leader allowance", `<div class="pad">${p.budget} assignments remaining<p>Each delegation and return to the leader uses one slot.</p>${btn("refill", "Reset to 24", "", "link", p.id)}</div>`)}${panel(
+    `<div class="grid"><div>${panel("Project brief", `<div class="pad"><div class="text">${esc(p.goal)}</div><small>${esc(p.repo)} · Project ID ${p.id}</small>${p.rules ? '<h3>Team rules</h3><p class="text">' + esc(p.rules) + "</p>" : ""}${p.notes ? '<h3>Project memory</h3><p class="text">' + esc(p.notes) + "</p>" : ""}</div>`, act("message", "Leave note", "message-square"))}${window.talk?"":panel("Assignments", jobRows(jobs))}</div><div>${panel("Project team", roster(p.team.map((x) => A[x])))}${panel("Leader allowance", `<div class="pad">${p.budget} assignments remaining<p>Each delegation and return to the leader uses one slot.</p>${btn("refill", "Reset to 24", "", "link", p.id)}</div>`)}${window.talk?"":panel(
       "Activity",
       feed(
         state.events.filter((e) => e.project === p.id),

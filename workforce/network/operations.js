@@ -96,7 +96,7 @@ window.workforceOps=(()=>{
         (c.issue_status==="Draft available"?button("draftIssue","Review issue draft",x.id):""));
     };
     const rows=items=>items.map(x=>'<details class="op-fold"><summary>'+esc(x.task.slice(0,110))+' '+note((x.disposition==="LIMITED"?"Completed with limitations":x.state)+" · "+name(x.agent))+'</summary>'+
-      text(x.task)+(x.criteria?summary("Purpose and acceptance criteria",note(name(x.criteria.leader)+" · "+date(x.criteria.at))+text(x.criteria.purpose)+"<b>Required</b>"+text(x.criteria.required)+"<b>Limitations and blockers</b>"+text(x.criteria.limitations)):x.planning_job?note("Awaiting Leader plan"):"")+(x.limitations?.length?summary("Documented limitations",x.limitations.map(text).join("")):"")+decision(x)+(x.case?note("Leader assessment · "+(x.case.outcome||x.case.phase)+" · Server status · "+x.effective):"")+text(x.reason||x.receipt)+note(x.jobs.length+" tasks · "+x.cycles+" corrections · "+x.calls+" cloud task calls")+
+      text(x.task)+(x.jobs.length?button("assignmentHistory","Execution history",x.id):"")+(x.criteria?summary("Purpose and acceptance criteria",note(name(x.criteria.leader)+" · "+date(x.criteria.at))+text(x.criteria.purpose)+"<b>Required</b>"+text(x.criteria.required)+"<b>Limitations and blockers</b>"+text(x.criteria.limitations)):x.planning_job?note("Awaiting Leader plan"):"")+(x.limitations?.length?summary("Documented limitations",x.limitations.map(text).join("")):"")+decision(x)+(x.case?note("Leader assessment · "+(x.case.outcome||x.case.phase)+" · Server status · "+x.effective):"")+text(x.reason||x.receipt)+note(x.jobs.length+" tasks · "+x.cycles+" corrections · "+x.calls+" cloud task calls")+
       (x.dependency?text("Linked evidence · "+x.dependency.status+" · "+x.dependency.job)+note(x.dependency.why):"")+
       (x.staffing_note?summary("Staffing recommendation",text(x.staffing_note.Staffing)+text(x.staffing_note.Impact)):"")+
       (x.usage_counts?summary("Evidence and usage",note(x.usage_counts.reviews+" related checks including sprint reviews · "+x.usage_counts.cloud+" cloud · "+x.usage_counts.failed+" failed · "+x.usage_counts.retries+" retried")+lines(Object.values(x.manifests||{}).map(m=>esc(m.job+" / "+m.attempt+" · "+m.runtime+" · "+m.requested_model+" · "+m.requested_effort)+note("Reported model · "+m.resolved+" · CLI "+(m.cli||"unknown")+" · handbook "+m.version)+note(m.history.length+" prior attempts · "+m.omitted+" older omitted · "+m.digest)+note(m.missing.join(" · "))))):"")+
@@ -112,6 +112,8 @@ window.workforceOps=(()=>{
       '<div class="actions">'+(ss.current?button("stopAfter","Stop after sprint",p.id):sections[1][1].length?button("start","Start next sprint",p.id,"primary"):"")+button("plan","Plan work",p.id)+button("policy","Limits",p.id)+'</div>'+
       summary("Team capacity",lines((o.staffing?.[p.id]||[]).map(a=>esc(a.name+" · "+(!a.ready?"Offline or unavailable":a.capacity==="full"?"Queue full":a.capacity==="waiting"?"Committed":"Available"))+note(a.running+" running · "+a.queued+" queued · "+a.other_running+" active elsewhere · delegation queue limit "+a.queue_limit))))+
       sections.map(([label,v])=>'<h3>'+label+' · '+v.length+'</h3>'+(rows(v)||note("No assignments"))).join("")+
+      ((ss.current||ss.history?.length)?summary("Sprint history",lines([...(ss.current?[button("sprintHistory","Sprint "+ss.number+" · "+(ss.display||ss.state),ss.current)]:[]),...(ss.history||[]).map((v,i)=>button("sprintHistory","Sprint "+(i+1)+" · "+date(v.at),v.id)).reverse()])):"")+
+      ((o.reviews||[]).some(v=>v.project===p.id)?summary("Independent reviews",lines(o.reviews.filter(v=>v.project===p.id).reverse().map(v=>button("reviewHistory",v.kind+" · "+date(v.at),v.id)))):"")+
       summary("Completed",rows(list.filter(x=>x.state==="Completed"))||note("Nothing completed yet"))+
       summary("Component ownership · "+owners.length,lines(owners.map(([k,v],i)=>button("owner",k,String(i))+note(name(v.primary)+(v.secondary?" · secondary "+name(v.secondary):"")+(v.manual?" · Captain override":""))))||note("Waiting for a mapped component"))+'</div>');
   }
@@ -153,6 +155,34 @@ window.workforceOps=(()=>{
     const el=e.target.closest("[data-ops]");if(!el)return;
     const {ops:act,id}=el.dataset,o=ops(),p=P[route];
     try{
+      if(["assignmentHistory","sprintHistory","reviewHistory"].includes(act)){
+        const scope=act.replace("History","");
+        const result=await window.maestroNetwork.request("GET","projects/"+p.id+"/execution/"+scope+"/"+id);
+        if(route!==p.id)return;
+        const html=result.rows.map((r,i)=>{
+          const tools=(r.reference?button("feedback",r.feedback?.dismissed?"Undo dismissal":"No action needed",i)+button("correction","Correct record",i):"")+
+            (p.repo&&r.text&&window.githubDesk?button("historyIssue","Create issue",i):"");
+          return summary(r.label,note(date(r.at)+(r.model?" · "+r.model:""))+
+            (r.feedback?.note?text("Captain correction · "+r.feedback.note):"")+
+            (r.report?'<div class="sr-body">'+window.talk.formatted(r.text||"")+'</div>':text(r.text))+
+            (r.commit?note(r.commit):"")+(tools?'<div class="actions">'+tools+'</div>':""));
+        }).join("");
+        show(scope==="sprint"?"Sprint history":"Execution history",'<div class="op-box execution-history">'+(html||note("No work recorded yet."))+'</div>',"");
+        modal.querySelectorAll("[data-ops]").forEach(b=>b.onclick=async event=>{
+          event.stopPropagation();
+          const r=result.rows[Number(b.dataset.id)],op=b.dataset.ops;
+          async function save(action,note=""){
+            await api({...r.reference,action,note},"report-feedback");
+            modal.close();await refresh(true);
+          }
+          try{
+            if(op==="historyIssue")return await window.githubDesk.fromMessage(r.feedback?.note||r.text,p,async()=>{});
+            if(op==="feedback")return await save(r.feedback?.dismissed?"restore":"dismiss");
+            show("Correct record",'<label>Captain correction<textarea name="note" maxlength="1200" '+(r.feedback?.note?"":"required")+'>'+esc(r.feedback?.note||"")+'</textarea></label>'+note("The original stays available. Clear the text to remove a correction."),"Save",d=>save(d.note.trim()?"correct":"clear",d.note.trim()));
+          }catch(err){toast(err.message);}
+        });
+        return;
+      }
       if(act==="evaluation"){
         const x=o.plans[id],ev=x.case.evaluation;
         return show("Engineering judgment",select("status","Outcome",["Inconclusive","Useful","False positive","Missed opportunity"],ev?.status||"Inconclusive")+field("note","Evidence",ev?.note||"",true,true),"Save",d=>call({action:act,id,project:x.project,status:d.status,note:d.note}));

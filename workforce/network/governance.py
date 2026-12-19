@@ -632,6 +632,10 @@ def claim(s, out):
         assignment=x["id"],
         ownership=book(s)["owners"].get(x["project"], {}),
     )
+    if not j.get("planning"):
+        from .project_chat import GUIDE
+
+        out["project_communication"] = GUIDE
     capacity.packet(s, x, j, out)
     if j.get("investigation") or j.get("planning"):
         return
@@ -997,7 +1001,7 @@ def reconcile(s, lib, x):
                 s["projects"][x["project"]],
                 "Leader review · " + j["result"][:2400],
                 j["agent"],
-            )
+            ).update(execution_only=True, assignment=x["id"])
             if j.get("acceptance_gate"):
                 status = acceptance.verdict(j["result"])
                 if status not in acceptance.APPROVED:
