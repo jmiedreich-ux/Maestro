@@ -8,7 +8,7 @@ HOME = Path(__file__).resolve().parent
 sys.path.insert(0, str(HOME))
 import worker, relay, engines
 
-VERSION = "0.6.0"
+VERSION = "0.6.1"
 
 
 def exchange(folder, payload):
@@ -65,6 +65,47 @@ def desktop():
     return bool(h)
 
 
+def claude_models(path):
+    """Read the installed CLI's picker without submitting a conversation."""
+    request = dict(type="control_request", request_id="catalog",
+                   request=dict(subtype="initialize"))
+    with tempfile.TemporaryDirectory() as folder:
+        result = subprocess.run(
+            [path, "-p", "--input-format", "stream-json", "--output-format",
+             "stream-json", "--verbose", "--tools", "", "--no-session-persistence",
+             "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
+             "--setting-sources", "", "--disable-slash-commands"],
+            input=(json.dumps(request) + "\n").encode(),
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=folder,
+            timeout=18, creationflags=subprocess.CREATE_NO_WINDOW, check=True,
+        )
+    models = {}
+    for line in result.stdout.splitlines():
+        if not line.startswith(b"{"):
+            continue
+        msg = json.loads(line)
+        reply = msg.get("response") or {}
+        if msg.get("type") != "control_response" or reply.get("request_id") != "catalog":
+            continue
+        for item in (reply.get("response") or {}).get("models", []):
+            value = item.get("value", "")
+            match = re.fullmatch(
+                r"(Opus|Sonnet|Haiku|Fable) (\d+(?:\.\d+){0,2})",
+                item.get("displayName", ""),
+            )
+            if not match:
+                continue
+            family = match[1].lower()
+            mid = "claude-" + family + "-" + match[2].replace(".", "-")
+            if value == family:
+                value = mid
+            elif not re.fullmatch(re.escape(mid) + r"(?:-\d{8})?", value):
+                continue
+            levels = item.get("supportedEffortLevels") or []
+            models[value] = [v for v in engines.LEVELS["Claude Code CLI"] if v in levels]
+    return models
+
+
 def discover():
     catalog = {}
     for name, path in engines.discover().items():
@@ -83,8 +124,11 @@ def discover():
                             if i["effort"] in engines.LEVELS[name]
                         ]
             else:
-                # Advertise only the installed provider's default, not guessed versions.
-                if "--model" in output(path, "--help"):
+                try:
+                    models = claude_models(path)
+                except (OSError, subprocess.SubprocessError, ValueError, TypeError, AttributeError) as exc:
+                    logging.warning("Claude picker: %s", type(exc).__name__)
+                if not models and "--model" in output(path, "--help"):
                     models = {"default": []}
             if models:
                 catalog[name] = dict(version=version, models=models)
