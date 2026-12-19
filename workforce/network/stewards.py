@@ -105,7 +105,7 @@ def _review(role, source, cfg=None, kind="Library", knowledge_attempt=None):
     if kind == "Capability oversight":
         guide += " Independently compare the cost of retaining the design with the value and risks of a change. Challenge unnecessary work and missed improvements alike. State what would change your recommendation. Keep optional improvements separate from acceptance."
     if kind == "Project conversation":
-        guide = "Reply directly in this shared project discussion. Focus on the current message and its conversation. You may ask one other agent a necessary question with @name only if may_consult is true. Use @Captain for decisions. Never initiate work, claim tool use or expose private information. Keep it under 120 words."
+        guide = "Reply directly in the stated audience. In private messages answer only the Captain and never contact other agents. Focus on the current message and its conversation. You may ask one other agent a necessary question with @name only if may_consult is true. Use @Captain for decisions. Never initiate work, claim tool use or expose private information. Keep it under 120 words."
     if evidence.HEADER in source and "Pre-work criteria established" in source:
         guide += " " + acceptance.REVIEW
         if "Leader return submitted for independent review of batch" in source:

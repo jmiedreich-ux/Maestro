@@ -1,5 +1,11 @@
 # Conversations in Maestro Network
 
+## Desktop project chat
+
+Every project opens to its shared Project chat. Messages without a specific conversation stay there. Use the pencil for a new shared discussion. New discussions are pinned on this browser. Pin or unpin other conversations with the pin beside the name. Deferred and resolved discussions remain accessible. Team and Workspace entries open private project conversations. The project chat never receives those replies automatically. A private group is available in Project chat options.
+
+Drag the divider or focus it and use the arrow keys. The toggle beside the title collapses or restores the list. List width, visibility and pins are stored with this browser's workspace preferences. The sidebar searches conversations and people. Search in the top bar filters loaded messages. The details button opens project links and participants. More actions on a message includes threads and decisions where available.
+
 ## Live updates
 
 Desktop and mobile keep the current controls in place when data changes on the same screen. You can keep typing, leave sections expanded, and read older messages as replies arrive. Use New messages to jump to the latest reply. Changing projects or conversations opens the selected context with its own draft.

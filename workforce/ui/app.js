@@ -415,7 +415,7 @@ function liveKey(el) {
     key=liveKey(el.querySelector("input,select,textarea"));
   if (!key && el.matches("details"))
     key=el.querySelector("summary")?.textContent.split(" · ")[0].trim();
-  if (!key && el.matches("button")) key=[d.action,d.talk,d.mc,d.id,d.op,d.gh,d.lib,d.item].join("/");
+  if (!key && el.matches("button")) key=[d.action,d.talk,d.mc,d.id,d.op,d.gh,d.lib,d.item,d.desk,d.ref].join("/");
   return el.nodeName+":"+(key||el.classList[0]||"");
 }
 
@@ -437,7 +437,7 @@ function livePatch(root,markup) {
     if(keep && el.matches("input,textarea"))return;
     if(keep && el.matches("select") && (el===active ||
         Array.from(next.options).some(o=>o.value===el.value)))return;
-    const keepAttr=name=>name==="open"&&el.matches("details")||
+    const keepAttr=name=>name==="hidden"&&el.matches("#ds-info,#ds-find")||name==="open"&&el.matches("details")||
       name==="hidden"&&el.matches("[data-match],[data-search],#mcl-empty,#lib-empty");
     for(const attr of Array.from(el.attributes))
       if(!keepAttr(attr.name)&&!next.hasAttribute(attr.name))el.removeAttribute(attr.name);

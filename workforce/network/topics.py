@@ -457,7 +457,8 @@ def claim_specialist(s, lib):
         if a not in sp.ROLES or m["status"] != "waiting":
             continue
         kind, p, key = c.scope(s, r)
-        if kind != "channel" or p["status"] == "archived":
+        private = kind == "dm" and key == a and p is not None
+        if (kind != "channel" and not private) or p["status"] == "archived":
             m["status"] = "failed"
             continue
         cfg = sp.context(s, lib, a)
@@ -472,7 +473,8 @@ def claim_specialist(s, lib):
         ctx = dict(
             message=m["text"],
             speaker=label(s, m["author"]),
-            may_consult=m["author"] == "captain",
+            audience="Private with Captain" if private else "Shared project",
+            may_consult=not private and m["author"] == "captain",
             quoted=memory.effective(ref)[:900] if ref else "",
             history=memory.recall(s, rows, m),
             project=scoped_project(s, p, r, m),
@@ -507,6 +509,7 @@ def special_reply(s, d):
             m["status"] = "answered"
             reply = c.append(s, r, a, text[:3000], m["parent"])
             reply.update(reply_to=m["id"], mention=True)
-            after_reply(s, r, m, reply, p)
+            if r.startswith("channel."):
+                after_reply(s, r, m, reply, p)
             return True
     return False

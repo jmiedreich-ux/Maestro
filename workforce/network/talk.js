@@ -55,7 +55,7 @@ window.talk = (() => {
   const docPath = (pid, suffix) => "projects/" + pid + "/" + suffix;
   const apiPath = (r, suffix) => "conversations/" + r + "/" + suffix;
   const canChat = (a) =>
-    a.enabled &&
+    a?.enabled &&
     ["Codex CLI", "Claude Code CLI", "Qwen CLI"].includes(a.runtime);
   const ready = (a) =>
     canChat(a) && !a.needsModel &&
@@ -225,6 +225,7 @@ window.talk = (() => {
         const ids=f.getAll("members");
         if(!ids.length)throw Error("Choose someone to respond.");
         const result=await topicCall(p,x,x?"edit":"create",{...d,members:ids});
+        if(!x&&wide())pinRoom(result.room,true);
         modal.close();await refresh(true);location.hash=destination(p.id,result.room.split(".")[2]);
       });
     modal.querySelectorAll("[name=members]").forEach(el=>{
@@ -256,8 +257,179 @@ window.talk = (() => {
       });
   }
 
-  function projectPage(p, overview) {
+  // Desktop project conversations reuse the same room IDs, transcript and composer.
+  const wide=()=>matchMedia("(min-width:801px)").matches;
+  const deskPrefs=()=>shelf.desktop??={pins:[],width:314,closed:false};
+  let sideSearch="",sideProject="",sideOffset=0;
+  const paths={
+    pin:"M9 3h6l-1 6 4 4v2H6v-2l4-4-1-6M12 15v7",
+    list:"M3 4h18v16H3zM9 4v16",
+    search:"M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6",
+    send:"M3 3l18 9-18 9 4-9-4-9M7 12h14",
+    write:"M14 5H4v15h15V10M10 14l1-4 9-9 3 3-9 9-4 1",
+    info:"M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 11v6M12 7v.4",
+    more:"M5 12h.2M12 12h.2M19 12h.2",
+    down:"M6 9l6 6 6-6",
+    gear:"M9 3l1-2h4l1 2 3 1 2 0 2 4-2 2v4l2 2-2 4-3-1-2 2-1 2h-4l-1-2-3-2-2 1-2-4 2-2v-4L2 8l2-4h3zM16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0"
+  };
+  const glyph=k=>paths[k]?'<svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path stroke-width="'+(k==="more"?3.6:1.7)+'" d="'+paths[k]+'"/></svg>':ico(k);
+  const dbtn=(op,label,i,value="",extra="")=>'<button type="button" class="ds-icon" data-desk="'+op+'" data-ref="'+esc(value)+'" title="'+esc(label)+'" aria-label="'+esc(label)+'" '+extra+'>'+glyph(i)+'</button>';
+  function pinRoom(r,yes){
+    const prefs=deskPrefs();
+    prefs.pins=prefs.pins.filter(id=>id!==r);
+    if(yes)prefs.pins.unshift(r);
+    persist();
+  }
+  function deskList(p){
+    const main=channel(p,"general"), pins=deskPrefs().pins;
+    const list=[{r:main,title:"Project chat",href:p.id,sub:"Everyone in this project",icon:"users"}];
+    for(const x of vals(data().topics||{}).filter(x=>x.project===p.id))
+      list.push({r:channel(p,x.id),href:destination(p.id,x.id),title:x.title,sub:x.objective,status:x.state});
+    for(const g of groupList().filter(g=>g.project===p.id))
+      list.push({r:"group."+p.id+"."+g.id,href:"messages/group/"+g.id,title:g.name,sub:"Private group",icon:"users"});
+    const people=[...p.team.map(person).filter(Boolean),...(state.specialists||[])];
+    const directs=people.map(a=>({a,r:dm(a.id,p.id),href:"messages/"+a.id+"/"+p.id,title:agentName(a.id),sub:a.role}));
+    list.push(...directs.filter(x=>pins.includes(x.r)));
+    const q=sideSearch.trim().toLowerCase();
+    const matches=x=>!q||[x.title,x.sub,info(x.r).preview].join(" ").toLowerCase().includes(q);
+    const row=x=>{
+      const m=info(x.r),active=room===x.r,pinned=pins.includes(x.r);
+      const t=m.last?(day(m.last)===day(Date.now()/1000)?stamp(m.last):new Date(m.last*1000).toLocaleDateString([],{month:"short",day:"numeric"})):"";
+      const preview=m.preview?(m.speaker==="captain"?"You":agentName(m.speaker))+": "+m.preview:x.sub;
+      return '<div class="ds-entry'+(active?" chosen":"")+'" data-stable="'+esc(x.r)+'"><a href="#'+esc(x.href)+'" '+(active?'aria-current="page"':'')+'>'+
+        (x.a?avatar(x.a):glyph(x.icon||"message-square"))+
+        '<span><b>'+esc(x.title)+'</b><small>'+esc(preview)+'</small></span><span class="ds-meta">'+(t?'<time>'+esc(t)+'</time>':'')+badge(x.r)+'</span></a>'+
+        (x.r===main?"":dbtn("pin",(pinned?"Unpin ":"Pin ")+x.title,"pin",x.r,'aria-pressed="'+pinned+'"'))+'</div>';
+    };
+    const section=(label,items,fold=false)=>{
+      const visible=items.filter(matches);
+      if(!visible.length)return "";
+      const body=visible.map(row).join("");
+      return fold?'<details data-stable="'+label+'" '+(q||visible.some(x=>x.r===room)?"open":"")+'><summary>'+label+" · "+visible.length+'</summary>'+body+'</details>':'<section data-stable="'+label+'"><h3>'+label+'</h3>'+body+'</section>';
+    };
+    const regular=list.slice(1).filter(x=>!pins.includes(x.r)).sort((a,b)=>(info(b.r).last||0)-(info(a.r).last||0));
+    const pinned=pins.map(r=>list.find(x=>x.r===r)).filter(Boolean);
+    const groups=section("Conversations",[list[0],...pinned,...regular.filter(x=>!["Completed","Deferred"].includes(x.status))])+
+      section("Team",directs.filter(x=>!x.a.history&&!x.a.mcl&&!pins.includes(x.r)))+
+      section("Workspace",directs.filter(x=>(x.a.history||x.a.mcl)&&!pins.includes(x.r)))+
+      section("Deferred",regular.filter(x=>x.status==="Deferred"),true)+
+      section("Resolved",regular.filter(x=>x.status==="Completed"),true);
+    return groups||'<p class="ds-none">No matching conversations or agents.</p>';
+  }
+  function deskFrame(p,tabs,body,head){
+    const pref=deskPrefs();
+    if(sideProject!==p.id){sideProject=p.id;sideSearch="";sideOffset=0;}
+    const tab=(id,label)=>link(p.id+"/"+id,label);
+    const more=tabs.filter(([id])=>!["conversation","assignments","issues","files"].includes(id)).map(([id,label])=>tab(id,label)).join("");
+    const people=room.startsWith("dm.")?[person(room.split(".")[2])].filter(Boolean):
+      (topicAt(room)?.members||data().groups?.[room.split(".")[2]]?.members||p.team).map(person).filter(Boolean);
+    const infoPanel='<div class="ds-info" id="ds-info" hidden><div class="row"><h2>Details</h2>'+dbtn("info","Close details","x")+'</div><h3>'+esc(p.name)+'</h3>'+
+      '<p>'+esc(topicAt(room)?.objective||(room.startsWith("channel.")?"Shared with the project":room.startsWith("dm.")?"Private conversation":"Private group"))+'</p>'+
+      people.map(a=>'<a href="#team/'+esc(a.id)+'/overview">'+avatar(a)+esc(agentName(a.id))+'</a>').join("")+
+      '<h3>Project</h3>'+more+'<div class="ds-manage">'+head+'</div></div>';
+    const tools='<div class="ds-tabs">'+link(p.id,"Conversations",true)+tab("assignments","Assignments")+
+      tab("sprint","Sprint")+(tabs.some(x=>x[0]==="issues")?tab("issues","Issues"):"")+tab("files","Files")+
+      '<span class="grow"></span>'+dbtn("find","Search loaded messages","search")+dbtn("info","Conversation details","info","","aria-controls=ds-info")+'</div>';
+    return '<div class="ds-layout" data-project="'+esc(p.id)+'" data-closed="'+pref.closed+'" style="--ds-width:'+Number(pref.width)+'px">'+
+      '<div id="ds-side"><div class="ds-project"><label><strong>'+esc(p.name)+'</strong>'+glyph("down")+'<select aria-label="Switch project" id="ds-project">'+vals(P).filter(v=>v.status!=="archived"||v.id===p.id).map(v=>'<option value="'+esc(v.id)+'" '+(v===p?"selected":"")+'>'+esc(v.name)+'</option>').join("")+'</select></label>'+
+      (p.status==="archived"?"":dbtn("compose","New conversation","write",p.id))+'</div><label class="ds-search">'+glyph("search")+'<input id="ds-query" type="search" placeholder="Find a conversation" aria-label="Find a conversation or agent" value="'+esc(sideSearch)+'"></label>'+
+      '<div id="ds-list">'+deskList(p)+'</div></div>'+
+      '<div role="separator" aria-label="Conversation list width" aria-orientation="vertical" tabindex="0" id="ds-resize" aria-valuemin="240" aria-valuemax="520" aria-valuenow="'+Number(pref.width)+'"></div>'+
+      '<div class="ds-center">'+tools+'<input id="ds-find" type="search" placeholder="Search loaded messages" aria-label="Search loaded messages" hidden>'+body+'</div>'+infoPanel+'</div>';
+  }
+  function deskHeader(p,toolbar){
+    const who=room.split(".")[2],dmRoom=room.startsWith("dm.");
+    const ids=dmRoom?[who]:topicAt(room)?.members||data().groups?.[who]?.members||p.team;
+    return '<div class="ds-faces">'+ids.map(person).filter(Boolean).slice(0,4).map(avatar).join("")+'</div>'+
+      '<details id="ds-options"><summary aria-label="Conversation options">'+glyph("more")+'</summary><div>'+
+      (dmRoom?link("team/"+who+"/overview","Agent profile"):"")+toolbar+
+      (room===channel(p,"general")&&p.status!=="archived"?action("group","New private group"):"")+
+      '<button type="button" data-mc="theme-mode">Switch theme</button><button type="button" data-mc="logout">Sign out</button></div></details>';
+  }
+
+  function filterLog(){
+    const q=$("#ds-find")?.value.trim().toLowerCase()||"";
+    for(const row of document.querySelectorAll(".ds-layout #tc-log article"))
+      row.hidden=!!q&&!row.textContent.toLowerCase().includes(q);
+  }
+  function resizeList(w){
+    const pref=deskPrefs(),el=$(".ds-layout");
+    pref.width=Math.max(240,Math.min(520,Math.round(w),window.innerWidth-540));
+    el.style.setProperty("--ds-width",pref.width+"px");
+    $("#ds-resize").setAttribute("aria-valuenow",pref.width);
+  }
+  document.addEventListener("pointerdown",e=>{
+    const handle=e.target.closest("#ds-resize");
+    if(!handle||e.button!==0)return;
+    handle.setPointerCapture(e.pointerId);
+    const origin=$("#ds-side").getBoundingClientRect().left;
+    handle.onpointermove=ev=>resizeList(ev.clientX-origin);
+    handle.onlostpointercapture=()=>{handle.onpointermove=null;persist();};
+  });
+  document.addEventListener("keydown",e=>{
+    if(e.target.id==="ds-resize"&&["ArrowLeft","ArrowRight"].includes(e.key)){
+      e.preventDefault();resizeList($("#ds-side").offsetWidth+(e.key==="ArrowLeft"?-16:16));persist();
+    }
+    if(e.key==="Escape"&&$(".ds-layout")&&!document.querySelector("dialog[open]")){
+      $("#ds-options").open=false;
+      $("#ds-info").hidden=true;
+      $("#ds-find").value="";$("#ds-find").hidden=true;filterLog();
+    }
+  });
+  document.addEventListener("change",e=>{
+    if(e.target.id==="ds-project")location.hash=e.target.value;
+  });
+  document.addEventListener("input",e=>{
+    if(e.target.id==="ds-query"){
+      sideSearch=e.target.value;
+      $("#ds-list").innerHTML=deskList(P[projectId]);
+    }
+    if(e.target.id==="ds-find")filterLog();
+    if(e.target.matches(".ds-layout #tc-form textarea"))sizeComposer();
+  });
+  function sizeComposer(){
+    const el=$(".ds-layout #tc-form textarea");
+    if(el){el.rows=1;el.style.height="auto";el.style.height=Math.min(160,el.scrollHeight)+"px";}
+  }
+  document.addEventListener("click",e=>{
+    const opt=$("#ds-options");
+    if(opt&&!e.target.closest("#ds-options summary"))opt.open=false;
+    const el=e.target.closest("[data-desk]");
+    if(!el)return;
+    const pref=deskPrefs(),id=el.dataset.ref;
+    switch(el.dataset.desk){
+      case "compose":topicForm(P[id]);break;
+      case "pin":
+        pinRoom(id,!pref.pins.includes(id));
+        window.livePatch($("#ds-list"),deskList(P[projectId]));
+        break;
+      case "list":
+        if(!pref.closed)sideOffset=$("#ds-list").scrollTop;
+        pref.closed=!pref.closed;
+        $(".ds-layout").dataset.closed=pref.closed;
+        el.setAttribute("aria-expanded",String(!pref.closed));
+        if(!pref.closed)$("#ds-list").scrollTop=sideOffset;
+        persist();break;
+      case "info":{
+        const panel=$("#ds-info");panel.hidden=!panel.hidden;break;
+      }
+      case "find":{
+        const box=$("#ds-find");box.hidden=!box.hidden;
+        if(box.hidden){box.value="";filterLog();}else box.focus();
+        break;
+      }
+      case "mention":{
+        const area=$("#tc-form textarea"),i=area.selectionStart;
+        area.setRangeText(i&&!/\s/.test(area.value[i-1])?" @":"@",i,area.selectionEnd,"end");
+        area.focus();area.dispatchEvent(new Event("input",{bubbles:true}));break;
+      }
+    }
+  });
+
+
+  function projectPage(p, overview, direct=null) {
     let [, tab = "conversation", topic] = parts();
+    if(direct)tab="conversation";
     if(tab==="channels")tab="conversation";
     if(tab==="activity")tab="assignments";
     if(tab==="planning"){
@@ -270,6 +442,7 @@ window.talk = (() => {
     const jobs = J.filter((j) => j.project === p.id);
     const tabs = [
       ["conversation","Conversations"+count(total("channel."+p.id+"."))],
+      ...(tab==="sprint"?[["sprint","Sprint"]]:[]),
       ["overview","Overview"],
       ["roadmap", "Roadmap" + count(plansPending(p).length)],
       ["assignments", "Assignments"+count(Object.values(state.operations?.plans||{}).filter(x=>x.project===p.id&&x.state==="Attention").length)],
@@ -312,8 +485,22 @@ window.talk = (() => {
     switch (tab) {
       case "conversation":{
         const x=topicAt(channel(p,topic)),selected=x?.id||"general";
+        if(wide()){
+          const r=direct?.r||channel(p,selected);
+          const body=chat(r,p,null,direct?.title||x?.title||"Project chat",direct?.sub||"Shared with the project");
+          return deskFrame(p,tabs,body,head);
+        }
         const sidebar='<div class="tc-side">'+topicList(p,selected)+'</div>';
         body=chat(channel(p,selected),p,sidebar,x?.title||"Project chat",x?[x.status,...x.members.map(agentName)].join(" · "):p.name+" · Shared with the project");
+        break;
+      }
+      case "sprint":{
+        const ss=state.operations?.sprints?.[p.id]||{};
+        const runs=[...(ss.current?[ss.current]:[]),...(ss.history||[]).map(v=>v.id)];
+        body=panel("Sprint",'<div class="pad"><h3>'+esc(ss.current?"Sprint "+ss.number+" · "+(ss.display||ss.state):"No active sprint")+'</h3>'+
+          (ss.current?'<p>'+esc(ss.remaining+" remaining · "+ss.blocked+" blocked")+'</p>':"")+
+          link(p.id+"/assignments","Open assignment board")+
+          runs.map((id,i)=>'<button class="line" data-ops="sprintHistory" data-id="'+esc(id)+'">Sprint '+(ss.number-i)+'</button>').join("")+'</div>');
         break;
       }
       case "roadmap":
@@ -393,13 +580,15 @@ window.talk = (() => {
         "Private conversations with your workforce.",
         btn("agent", "Add agent", "plus", "primary"),
       );
-    const a = people.find((x) => x.id === aid) ||
+    const specialist=(state.specialists||[]).find(x=>x.id===aid);
+    if(specialist&&!P[pid])return title("Select a project","Workspace conversations require a project.")+link("projects","Projects");
+    const a = specialist || people.find((x) => x.id === aid) ||
       people.find(x=>x.id===state.leadership?.primary) || people.find(canChat) || people[0];
     // Pin the visible recipient, even if the default changes while typing.
     if (!aid && state.leadership?.primary===a.id)
       window.history.replaceState(null,"","#messages/"+a.id+"/all");
     const projects = vals(P).filter(
-      (p) => p.team.includes(a.id) || data().rooms[dm(a.id, p.id)],
+      (p) => (specialist?p.id===pid:p.team.includes(a.id)) || data().rooms[dm(a.id, p.id)],
     );
     const p = projects.find((p) => p.id === pid);
     const r = dm(a.id, p?.id);
@@ -428,11 +617,13 @@ window.talk = (() => {
       const g=data().groups?.[pid];
       if(!g)return title("Group unavailable","Select a conversation from Chat.");
       const project=P[g.project];
+      if(project&&wide())return projectPage(project,"",{r:"group."+g.project+"."+g.id,title:g.name,sub:"Private group"});
       return title("Group chat","Selected participants only.")+
         chat("group."+g.project+"."+g.id,project,side,g.name,(project?.name||"General")+" · "+g.members.map(agentName).join(", "));
     }
+    if(wide()&&p)return projectPage(p,"",{r,title:agentName(a.id),sub:"Private · "+(specialist?a.model:a.needsModel?"Choose a model in agent settings":a.role)});
     const scopes =
-      '<select id="tc-scope" aria-label="Conversation context"><option value="all">General</option>' +
+      '<select id="tc-scope" aria-label="Conversation context">'+(specialist?"":'<option value="all">General</option>') +
       projects
         .map(
           (x) =>
@@ -725,7 +916,7 @@ window.talk = (() => {
   const moreActions=id=>'<button type="button" class="link tc-quick" aria-label="Message actions" aria-haspopup="dialog" data-talk="quick" data-value="'+esc(id)+'">•••</button>';
   const findMessage=id=>history.find(x=>x.id===id)||(threadSource?.room===room&&threadSource.message.id===id?threadSource.message:null);
   let threadSource=null;
-  function quick(m,anchor){
+  function quick(m,anchor,secondary=false){
     if(!m)return;
     const replies=history.some(x=>x.parent===m.id);
     const active=vals(P).some(p=>p.status==="active");
@@ -739,6 +930,14 @@ window.talk = (() => {
       (topicAt(room)?action((m.attention||m.status==="failed")&&!m.resolved?"resolve":"flag",(m.attention||m.status==="failed")&&!m.resolved?"Mark resolved":"Needs attention",m.id,"")+action("decision",m.decision?"Unmark decision":"Mark decision",m.id,""):"")+
       (!topicAt(room)&&room.startsWith("channel.")&&(m.attention||m.review||(m.author!=="captain"&&m.text.includes("?")))&&!m.resolved?action("handled","Mark resolved",m.id,""):"")+
       action("copyMessage","Copy text",m.id,"");
+    if($(".ds-layout")){
+      const menu=document.createElement("template");menu.innerHTML=controls;
+      const common=["reply","convert","createIssue","defer","copyMessage","resolve","handled"];
+      const all=Array.from(menu.content.children);
+      const choices=all.filter(b=>secondary!==common.includes(b.dataset.talk));
+      return window.chatView.sheet(secondary?"More actions":"Message actions",choices.map(b=>b.outerHTML).join("")+
+        (secondary||choices.length===all.length?"":action("other","More actions…",m.id,"")),"sheet",anchor);
+    }
     window.chatView.sheet("Message actions",controls,"sheet",anchor);
   }
   function sprintNotice(project=""){
@@ -845,17 +1044,18 @@ window.talk = (() => {
       publicRoom = kind === "channel" || kind==="group",
       group=kind==="group"?data().groups[key]:null,
       roster=group?.members||p?.team||[],
-      agent = A[key];
+      agent = person(key);
     const topic=topicAt(r);
     const blocked =
       p?.status === "archived" ||
       (group && p && roster.some(id=>!p.team.includes(id))) ||
-      (!publicRoom && (!canChat(agent) || (p && !p.team.includes(key))));
+      (!publicRoom && !agent?.history && (!canChat(agent) || (p && !p.team.includes(key))));
     const hint = publicRoom
       ? (topic?esc(agentName(p.lead))+" coordinates replies. Type @ to ask someone directly.":"Type @ to mention a participant.")
-      : !ready(agent)
+      : agent?.history ? "Private reply using "+esc(agent.model) : !ready(agent)
         ? "The agent is unavailable. Your message will wait up to an hour for a reply."
         : "Replies use your model account. Your assignment allowance stays the same.";
+    const desktop=left===null;
     const form = topic?.state==="Completed"?'<div class="tc-block">Completed · '+action("topicState","Reopen conversation","Active")+'</div>':blocked
       ? '<div class="tc-block">Read only · ' +
         (p?.status === "archived"
@@ -864,10 +1064,10 @@ window.talk = (() => {
             ? "Project membership changed. Start a new group."
             : "A current member with an enabled CLI is required.") +
         "</div>"
-      : `<div id="tc-reply"></div><form id="tc-form" data-stable="${esc(thread)}"><div id="tc-suggest" role="listbox" aria-label="Participants" hidden></div><textarea aria-controls="tc-suggest" aria-autocomplete="list" aria-expanded="false" aria-label="${topic ? "Message conversation" : "Message"}" rows="2" maxlength="3000" required placeholder="${thread ? "Reply in thread" : publicRoom ? (group?"Message group":topic?"Message conversation":"Message project") : "Write to " + esc(agent.name)}"></textarea><div class="row"><div class="actions"><select name="intent" aria-label="Intent"><option>Discuss</option><option>Suggest</option></select></div><button class="primary" type="submit">Send</button></div><small>${hint}</small></form>`;
+      : `<div id="tc-reply"></div><form id="tc-form" data-stable="${esc(thread)}"><div id="tc-suggest" role="listbox" aria-label="Participants" hidden></div>${desktop&&publicRoom?dbtn("mention","Mention a participant","message-square"):""}<textarea aria-controls="tc-suggest" aria-autocomplete="list" aria-expanded="false" aria-label="${topic ? "Message conversation" : "Message"}" rows="2" maxlength="3000" required placeholder="${thread ? "Reply in thread" : publicRoom ? (group?"Message group":topic?"Message conversation":"Message project") : "Write to " + esc(agent.name)}"></textarea><div class="row"><div class="actions"><select name="intent" aria-label="Intent"><option>Discuss</option><option>Suggest</option></select></div><button class="primary" aria-label="Send" type="submit">${desktop?glyph("send"):"Send"}</button></div><small>${hint}</small></form>`;
     const cleanup=kind==="channel"&&p?.status!=="archived"?(topic?(topic.state==="Completed"?"":action("topicState","Complete","Completed")):action("tidy","Clear…")):"";
     const toolbar=publicRoom?cleanup+(topic?action("topicSummary","Summary",topic.id):"")+filterButton()+(p&&!topic?action("catchup","Catch up"):"")+(group?action("participants","Members"):""):"";
-    return `<div class="tc-shell" data-stable="${esc(r)}" data-kind="${kind}">${left}<div class="tc-chat"><div class="tc-head"><div class="grow"><h2>${esc(name)}</h2><small>${esc(sub)}</small></div>${extra}${toolbar}</div><div id="topic-live" role="status">${topic?.working?.length?esc(topic.working.filter(v=>!v.includes("reply queued")&&!v.includes("is responding")).join(" · ")):""}</div><div id="tc-thread"></div><div class="tc-new"><button id="tc-latest" type="button" data-talk="latest" hidden>New messages ↓</button></div><div id="tc-log" aria-label="Messages" role="log"></div>${form}</div>${right}</div>`;
+    return `<div class="tc-shell" data-stable="${esc(r)}" data-kind="${kind}">${left||""}<div class="tc-chat"><div class="tc-head">${desktop?dbtn("list","Toggle conversation list","list","","aria-controls=ds-side aria-expanded="+!deskPrefs().closed):""}<div class="grow"><h2>${esc(name)}</h2><small>${esc(sub)}</small></div>${extra}${desktop?deskHeader(p,toolbar):toolbar}</div><div id="topic-live" role="status">${topic?.working?.length?esc(topic.working.filter(v=>!v.includes("reply queued")&&!v.includes("is responding")).join(" · ")):""}</div><div id="tc-thread"></div><div class="tc-new"><button id="tc-latest" type="button" data-talk="latest" hidden>New messages ↓</button></div><div id="tc-log" aria-label="Messages" role="log"></div>${form}</div>${right}</div>`;
   }
   function drawLog() {
     const log = $("#tc-log");
@@ -923,6 +1123,7 @@ window.talk = (() => {
           ? '<div class="empty">No messages yet.<br>'+link(projectId+"/assignments","View assignments needing attention")+'</div>'
           : empty(loaded ? (selected.length?"No matching messages in this view.":"No messages yet.") : "Loading messages…")));
     window.livePatch(log,rendered);
+    filterLog();
     if (thread && !root && more)
       $("#tc-thread").insertAdjacentHTML(
         "beforeend",
@@ -958,6 +1159,7 @@ window.talk = (() => {
     }
   }
   function remember() {
+    if($("#ds-list")&&!deskPrefs().closed)sideOffset=$("#ds-list").scrollTop;
     snapshot();
     const area=$("#tc-form textarea");
     focus=area&&area===document.activeElement?[area.selectionStart,area.selectionEnd]:null;
@@ -1047,6 +1249,7 @@ window.talk = (() => {
     capture();
     window.chatView.dock();
     if(topicAt(room)&&$("#topic-live"))$("#topic-live").textContent=topicAt(room).working.filter(v=>!v.includes("reply queued")&&!v.includes("is responding")).join(" · ");
+    if($("#ds-list")&&P[projectId])window.livePatch($("#ds-list"),deskList(P[projectId]));
     if(room.startsWith("channel.")&&$(".tc-side")&&P[projectId]){
       const side=$(".tc-side"),open=Array.from(side.querySelectorAll("details[open]"),v=>v.querySelector("summary").textContent.split(" · ")[0]);
       window.livePatch(side,topicList(P[projectId],room.split(".")[2]));
@@ -1077,6 +1280,11 @@ window.talk = (() => {
         );
     $(".owner .avatar").textContent = state.owner.slice(0, 1).toUpperCase();
     update().catch((e) => toast(e.message));
+    if($("#ds-list")){
+      $("#ds-list").scrollTop=sideOffset;
+      $("#nav").insertAdjacentHTML("beforeend",'<a id="ds-settings" href="#settings">'+glyph("gear")+'Settings</a>');
+      sizeComposer();
+    }
   }
   async function send(e) {
     e.preventDefault();
@@ -1172,6 +1380,7 @@ window.talk = (() => {
       if(op!=="correct")return save(op);
       return show("Correct record",'<small>Describe what the report got wrong and the correct cause. Project members and future reviews will see your correction. The original stays available.</small><label>Captain correction<textarea name="note" maxlength="1200" '+(m.feedback?.note?"":"required")+'>'+esc(m.feedback?.note||"")+'</textarea></label>'+(m.feedback?.note?"<small>Clear the text to remove your correction.</small>":""),"Save",async d=>{await save(d.note.trim()?"correct":"clear",d.note.trim());modal.close();});
     }
+    if(op==="other")return quick(m,Array.from(document.querySelectorAll("#tc-log .tc-quick")).find(b=>b.dataset.value===id),true);
     if(op==="quick")return quick(m,anchor);
     if(op==="defer")return deferForm(room,m);
     const markHandled=async()=>{if(x&&m?.attention&&!m.resolved)await topicCall(p,x,"resolve",{message:m.id});};
@@ -1201,6 +1410,7 @@ window.talk = (() => {
       show("New group",field("name","Group name")+select("project","Context",[{id:"all",name:"General"},...projects],start)+
         '<small>Select at least two agents. Membership is fixed. Only selected agents can receive this history.</small><div id="group-members">'+choices(start)+'</div>',"Create group",async(d,form)=>{
         const g=await request("POST","conversations/groups",{name:d.name,project:d.project,members:form.getAll("members")});
+        if(wide()&&P[g.project])pinRoom("group."+g.project+"."+g.id,true);
         modal.close();await refresh(true);location.hash="messages/group/"+g.id;
       });
       modal.querySelector("[name=project]").onchange=e=>$("#group-members").innerHTML=choices(e.target.value);
@@ -1379,7 +1589,7 @@ window.chatView = (() => {
   let preferred;
   try { preferred = localStorage.getItem("maestro.theme"); } catch {}
   function applyTheme() {
-    doc.dataset.theme = preferred || (narrow.matches ? "dark" : "light");
+    doc.dataset.theme = preferred || (narrow.matches||find(".ds-layout") ? "dark" : "light");
     document.querySelectorAll('[data-mc="theme"]').forEach(b => b.outerHTML = themeButton());
   }
   applyTheme();
@@ -1430,7 +1640,7 @@ window.chatView = (() => {
       const rect=anchor.getBoundingClientRect();
       panel.className="quick-menu";
       panel.innerHTML='<h2 id="mc-panel-title">'+esc(title)+'</h2>'+html;
-      const glyphs={flag:"circle-alert",resolve:"list-checks",decision:"list-checks",reply:"message-square",discuss:"message-square",thread:"layers",convert:"list-checks",draft:"folder-plus",createIssue:"circle-alert",defer:"timer",dismiss:"list-checks",restore:"rotate-ccw",correct:"pencil",copyMessage:"copy"};
+      const glyphs={other:"chevron-right",handled:"list-checks",flag:"circle-alert",resolve:"list-checks",decision:"list-checks",reply:"message-square",discuss:"message-square",thread:"layers",convert:"list-checks",draft:"folder-plus",createIssue:"circle-alert",defer:"timer",dismiss:"list-checks",restore:"rotate-ccw",correct:"pencil",copyMessage:"copy"};
       for(const el of panel.querySelectorAll("button[data-talk]")){
         const op=el.dataset.talk;
         if(op==="convert"||op==="defer")el.insertAdjacentHTML("beforebegin","<hr>");
@@ -1470,6 +1680,7 @@ window.chatView = (() => {
     if (state) paint();
   });
   function setup(thread) {
+    if(!preferred&&doc.dataset.theme!==(narrow.matches||find(".ds-layout")?"dark":"light"))applyTheme();
     const kind=find(".tc-shell")?.dataset.kind;
     const shared=kind==="channel"||kind==="group";
     const direct=narrow.matches && (shared || route==="messages"&&!!find("#tc-scope"));

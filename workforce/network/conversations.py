@@ -72,6 +72,8 @@ def scope(s, room, write=False):
             )
     elif kind == "channel":
         check(key in CHANNELS or room in topics.index(s), "Unknown conversation")
+    elif kind == "dm" and key in specialists.ROLES:
+        check(p is not None, "Select a project for this workspace agent.")
     else:
         require_entry(s["agents"], key)
         if write and p:
@@ -250,7 +252,8 @@ def routine_ids(rows):
 
 def summary(s):
     data = book(s)
-    rooms = {}
+    # Every project has one shared room, even before its first message.
+    rooms = {project_room(pid): dict(last=0, unread=0) for pid in s["projects"]}
     for room, rows in data["rooms"].items():
         if not rows:
             continue
@@ -258,7 +261,10 @@ def summary(s):
         if room.startswith("channel."):
             rows = project_chat.displayed(raw)
         unseen = [m for m in rows if not m["seen"]]
+        latest = rows[-1] if rows else None
         rooms[room] = dict(
+            preview=memory.clip(memory.effective(latest), 110) if latest else "",
+            speaker=latest["author"] if latest else "",
             last=rows[-1]["at"] if rows else 0,
             version=topics.index(s).get(room, {}).get("version", 0),
             feedback=sum(m.get("feedback", {}).get("version", 0) for m in rows),
@@ -519,7 +525,10 @@ def owner(s, op, d):
                     lead = p["lead"] if p else leadership.primary(s)
                     if lead in eligible:
                         target = lead
-        if target:
+        if kind == "dm" and key in specialists.ROLES:
+            check(sum(x["target"] == key for _, x in pending(s)) < 12,
+                  "This agent has twelve pending replies")
+        elif target:
             a = require_entry(s["agents"], target)
             check(not p or target in p["team"], "Choose a member of this project")
             check(
