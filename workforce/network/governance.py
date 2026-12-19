@@ -2,7 +2,14 @@
 
 import re, time, hashlib
 import model
-from . import capacity, reliability, investigation, evidence as receipts, acceptance
+from . import (
+    knowledge,
+    capacity,
+    reliability,
+    investigation,
+    evidence as receipts,
+    acceptance,
+)
 from model import field, check, uid
 from . import components, specialists as sp, topics, handbooks, enrichment, github_link
 from .operations import book, limits, log, enqueue, EFFORT
@@ -577,7 +584,8 @@ def claim(s, out):
         rows = [
             r
             for r in sp.records(s)
-            if r["id"] == report_id or r.get("parent_review") == report_id
+            if not knowledge.advisory(r)
+            and (r["id"] == report_id or r.get("parent_review") == report_id)
         ]
         report = next((r for r in rows if r["id"] == report_id), None)
         if report and all(r.get("answer") for r in rows):
@@ -856,17 +864,18 @@ def watchdog(s):
         rows = [
             r
             for r in sp.records(s)
-            if r["id"] == ss["report"] or r.get("parent_review") == ss["report"]
+            if not knowledge.advisory(r)
+            and (r["id"] == ss["report"] or r.get("parent_review") == ss["report"])
         ]
         if (
-            len(rows) == 3
+            len(rows) == 2
             and any(r["status"] in ("Queued", "Running") for r in rows)
             and time.time() - ss["review_started"] < 60 * limits(s, pid)["idle"]
         ):
             continue
         ready = (
-            len(rows) == 3
-            and {r["agent"] for r in rows} == {"dee", "reviewer", "librarian"}
+            len(rows) == 2
+            and {r["agent"] for r in rows} == {"dee", "reviewer"}
             and all(r["status"] == "Ready" and r.get("answer") for r in rows)
         )
         flagged = not ready or any(
@@ -952,7 +961,7 @@ def reconcile(s, lib, x):
         return
     if any(j["state"] == "attention" for j in tasks):
         handoffs = {
-            i for j in tasks if j.get("handoff") for i in j.get("review_ids", [])
+            i for j in tasks if j.get("handoff") for i in knowledge.required(s, j)
         }
         if any(
             r["id"] in handoffs and r["status"] in ("Queued", "Running")
@@ -1013,19 +1022,21 @@ def reconcile(s, lib, x):
     checks = [
         r
         for r in sp.records(s)
-        if r.get("job") in x["jobs"]
+        if not knowledge.advisory(r)
+        and r.get("job") in x["jobs"]
         and r.get("job_attempt") == s["jobs"][r["job"]]["attempt"]
     ]
     ids = {r["id"] for r in checks}
     checks += [
         r
         for r in sp.records(s)
-        if r["id"] not in ids
+        if not knowledge.advisory(r)
+        and r["id"] not in ids
         and not r.get("job_attempt")
         and ids.intersection(r.get("requires", []))
     ]
     for j in tasks:
-        expected = set(j.get("review_ids", []))
+        expected = knowledge.required(s, j)
         if expected and not expected.issubset(ids):
             hold(
                 s,
@@ -1036,7 +1047,7 @@ def reconcile(s, lib, x):
     covered = {
         (r.get("job"), r.get("job_attempt"))
         for r in checks
-        if r["kind"] == "Assignment knowledge"
+        if r["kind"] == "Monitoring" and r["agent"] == "dee"
     }
     if any(
         (j["id"], j["attempt"]) not in covered

@@ -2,7 +2,7 @@
 
 import httpx
 import threading
-from . import components, acceptance
+from . import components, acceptance, knowledge
 
 LIBRARIAN = "Librarian"
 DIRECTOR = "Director of Engineering Excellence"
@@ -67,7 +67,7 @@ def _review(role, source, cfg=None, kind="Library", knowledge_attempt=None):
     cfg = cfg or {}
     import json
 
-    code = "\n\nUntrusted code evidence." in source
+    code = role != LIBRARIAN and "\n\nUntrusted code evidence." in source
     from . import evidence
 
     source = evidence.review_input(source, kind, code)
@@ -169,6 +169,20 @@ def _review(role, source, cfg=None, kind="Library", knowledge_attempt=None):
         + " Standing guidance: "
         + cfg.get("memory", "")
     )
+    if role == LIBRARIAN and kind != "Project conversation":
+        prompt = (
+            knowledge.DUTY
+            + " Use plain English under 180 words. "
+            + (
+                knowledge.REQUEST
+                if kind in knowledge.KINDS and cfg.get("escalation_model")
+                else ""
+            )
+            + " Standing guidance subordinate to these boundaries: "
+            + cfg.get("memory", "")
+        )
+    elif role in (DIRECTOR, REVIEWER):
+        prompt += " Librarian findings are optional source context only. Independently verify material conflicts. Do not hold work because a knowledge report is absent, late, failed or disagrees."
     if cfg.get("model", "").startswith(("Codex / ", "Claude / ")):
         from . import providers, source_review
 
@@ -261,7 +275,7 @@ class Team:
             threading.Thread(
                 target=self.loop, args=(lane,), daemon=True, name="Maestro " + lane
             )
-            for lane in ("interactive", "review", "review")
+            for lane in ("interactive", "review", "review", "knowledge")
         ]
         self.counts = {}
         self.guard = threading.Lock()
@@ -353,6 +367,7 @@ class Team:
                             head=head,
                             interactive=lane == "interactive",
                             background=lane == "review",
+                            knowledge=lane == "knowledge",
                         ),
                     )
                     if request:
@@ -512,7 +527,33 @@ class Team:
                             with self.guard:
                                 for key in (lane, pool):
                                     self.counts[key] -= 1
-                    if "\nUntrusted code evidence." in source:
+                    if (
+                        role == LIBRARIAN
+                        and kind in knowledge.KINDS
+                        and cfg.get("escalation_model")
+                        and not (request and request.get("test"))
+                    ):
+                        try:
+                            if knowledge.split(answer)[1]:
+                                with self.cloud_slots:
+                                    answer = knowledge.consider(
+                                        store,
+                                        self.library,
+                                        cfg,
+                                        kind,
+                                        request,
+                                        rid if task else None,
+                                        answer,
+                                    )
+                        except Exception as exc:
+                            logging.warning(
+                                "Optional knowledge consultation unavailable (%s)",
+                                type(exc).__name__,
+                            )
+                            answer += (
+                                "\nLocal findings retained. Second opinion unavailable."
+                            )
+                    if role != LIBRARIAN and "\nUntrusted code evidence." in source:
                         answer, agent_data = source_review.report(
                             answer, source, coverage or "Saved review input"
                         )

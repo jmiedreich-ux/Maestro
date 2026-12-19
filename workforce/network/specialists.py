@@ -5,7 +5,7 @@ import re
 import json
 import httpx
 from model import check, field, uid, event, new_job, require_entry
-from . import stewards as st, providers, acceptance
+from . import stewards as st, providers, acceptance, knowledge
 
 ROLES = {"dee": st.DIRECTOR, "librarian": st.LIBRARIAN, "reviewer": st.REVIEWER}
 NAMES = {"dee": "DEE", "librarian": "Librarian", "reviewer": "Code & Fidelity Reviewer"}
@@ -40,10 +40,15 @@ def ollama_models():
 
 
 def profile(s, k):
-    return dict(
+    cfg = dict(
         dict(model=st.MODEL, memory="", effort="Standard", version=0),
         **s.get("_specialists", {}).get("settings", {}).get(k, {}),
     )
+
+    if k == "librarian":
+        cfg = {**knowledge.DEFAULTS, **cfg, "model": st.QWEN4, "reasoning": ""}
+        cfg.pop("sprint_model", None)
+    return cfg
 
 
 def routed(cfg, kind):
@@ -177,6 +182,8 @@ def dashboard(s, lib):
             else "Idle"
         )
         cfg = profile(s, k)
+        if k == "librarian":
+            cfg["opinion_history"] = knowledge.recent(s, time.time())[::-1]
         ready = (
             online
             and lib.team.available
@@ -291,7 +298,8 @@ def sprint(s, p, reference="", key="", base="", head="", agent="dee"):
             if aid == "reviewer" and row.get("ref"):
                 child["ref"] = row["ref"]
             checks.append(child["id"])
-        row["requires"] = checks
+        row["advisory"] = checks[:1]
+        row["requires"] = checks[1:]
 
 
 def completed(s, j):
@@ -303,7 +311,11 @@ def completed(s, j):
     dependencies = []
     if j["state"] in ("done", "attention") and j.get("result"):
         key = "assignment/" + j["id"] + "/" + str(j["attempt"])
-        if any(x["key"] == key + "/librarian" for x in records(s)):
+        if any(
+            x["key"] == key + "/librarian"
+            or x["key"] == "oversight/" + j["id"] + "/" + str(j["attempt"])
+            for x in records(s)
+        ):
             return
         text = (
             "Objective: "
@@ -348,12 +360,14 @@ def completed(s, j):
         )
         if watch:
             watch.update(
-                requires=dependencies,
+                requires=dependencies[1:],
+                advisory=dependencies[:1],
                 assignment=j["assignment"],
                 job=j["id"],
                 job_attempt=j["attempt"],
             )
             j["review_ids"] = [*dependencies, watch["id"]]
+            j["required_reviews"] = [*dependencies[1:], watch["id"]]
         return
     watch = add(s, "dee", p, "Monitoring") or next(
         x
@@ -363,7 +377,8 @@ def completed(s, j):
         and x["kind"] == "Monitoring"
         and not x.get("key")
     )
-    watch.setdefault("requires", []).extend(dependencies)
+    watch.setdefault("requires", []).extend(dependencies[1:])
+    watch.setdefault("advisory", []).extend(dependencies[:1])
 
 
 def knowledge_sweep(s, lib):
@@ -381,10 +396,23 @@ def knowledge_sweep(s, lib):
 def findings(s, row):
     by_id = {x["id"]: x for x in records(s) if x["project"] == row["project"]}
     notes = []
-    for rid in row.get("requires", []):
+    for rid in row.get("requires", []) + row.get("advisory", []):
+        if rid in row.get("advisory", []) and rid not in by_id:
+            continue
         x = by_id.get(rid)
         if not x:
             notes.append("Missing independent review")
+            continue
+        if knowledge.advisory(x):
+            if (
+                x.get("answer")
+                and x["status"] == "Ready"
+                and not x.get("feedback", {}).get("dismissed")
+            ):
+                notes.append(
+                    "Optional Librarian context, never an acceptance condition · "
+                    + (x.get("feedback", {}).get("note") or x["answer"])[:1600]
+                )
             continue
         fb = x.get("feedback", {})
         if fb.get("dismissed"):
@@ -799,6 +827,7 @@ def claim_test(s):
             packet = test["packet"]
             return dict(
                 packet,
+                test=True,
                 id=r["id"],
                 attempt=r["attempt"],
                 cfg=dict(
@@ -809,6 +838,8 @@ def claim_test(s):
 
 
 def run(s, lib, op, d):
+    if op == "special_reserve":
+        return knowledge.reserve(s, d)
     if op == "special_policy":
         return s.get("_specialists", {}).get("allowed")
     if op == "special_catalog":
@@ -817,6 +848,14 @@ def run(s, lib, op, d):
         allowed = book.get("allowed", info["local"])
         resolved = {info.get("aliases", {}).get(m, m) for m in allowed}
         info["enabled"] = [m for m in info["models"] if m in resolved]
+        info["knowledge_levels"] = {
+            m: [
+                level
+                for level in info["levels"].get(m, [])
+                if knowledge.permitted(s, m, level)
+            ]
+            for m in info["enabled"]
+        }
         info["usage"] = book.get("usage", {})
         info["version"] = book.get("version", 0)
         return info
@@ -827,7 +866,11 @@ def run(s, lib, op, d):
             all(
                 m in d["enabled"]
                 for k in ROLES
-                for m in (profile(s, k)["model"], profile(s, k).get("sprint_model"))
+                for m in (
+                    profile(s, k)["model"],
+                    profile(s, k).get("sprint_model"),
+                    profile(s, k).get("escalation_model"),
+                )
                 if m
             ),
             "Change active specialist models before disabling them.",
@@ -839,6 +882,12 @@ def run(s, lib, op, d):
         usage = book.setdefault(
             d["model"], dict(requests=0, failed=0, measured=0, tokens=0)
         )
+        if d.get("opinion"):
+            for entry in s["_specialists"].get("second_opinions", []):
+                if entry["id"] == d["opinion"] and entry["status"] == "Reserved":
+                    entry.update(
+                        status="Ready" if d["success"] else "Failed", ended=time.time()
+                    )
         usage["requests"] += 1
         usage["failed"] += int(not d["success"])
         usage["measured"] += int(bool(d["usage"]))
@@ -870,6 +919,19 @@ def run(s, lib, op, d):
             memory=field(d, "memory", 2000, True),
             version=d["version"] + 1,
         )
+        if k == "librarian":
+            check(
+                cfg["model"] == st.QWEN4 and not cfg["reasoning"],
+                "The Librarian uses local Qwen4.",
+            )
+            check("_knowledge" in d, "Refresh the Librarian settings.")
+            target = d["_knowledge"]["escalation_model"]
+            check(
+                not target
+                or knowledge.permitted(s, target, d["_knowledge"]["escalation_effort"]),
+                "Workspace limits changed. Refresh before saving.",
+            )
+            cfg.update(d["_knowledge"])
         if k == "dee":
             check(
                 "sprint_model" in d or not profile(s, k).get("sprint_model"),
@@ -947,15 +1009,25 @@ def run(s, lib, op, d):
     if op == "special_claim":
         from . import topics
 
-        reply = topics.claim_specialist(s, lib) if not d.get("background") else {}
+        knowledge_lane = d.get("knowledge", False)
+        reply = (
+            topics.claim_specialist(s, lib)
+            if not d.get("background") and not knowledge_lane
+            else {}
+        )
         if d.get("interactive"):
             return reply
         if reply:
             return reply
-        knowledge_sweep(s, lib)
-        monitor(s, d["changes"])
-        published(s, d.get("head", ""))
+        if not knowledge_lane:
+            knowledge_sweep(s, lib)
+            monitor(s, d["changes"])
+            published(s, d.get("head", ""))
         for x in records(s):
+            if (
+                knowledge.advisory(x) and x["kind"] in knowledge.KINDS
+            ) != knowledge_lane:
+                continue
             if x["status"] == "Running" and x["until"] < time.time():
                 x["status"] = "Queued"
             if x["status"] != "Queued":
@@ -967,7 +1039,9 @@ def run(s, lib, op, d):
             if p["status"] != "active":
                 continue
             if x.get("requires") and any(
-                dep["id"] in x["requires"] and dep["status"] in ("Queued", "Running")
+                dep["id"] in x["requires"]
+                and not knowledge.advisory(dep)
+                and dep["status"] in ("Queued", "Running")
                 for dep in records(s)
             ):
                 continue
@@ -985,11 +1059,11 @@ def run(s, lib, op, d):
             cfg = routed(context(s, lib, x["agent"]), x["kind"])
             from . import reliability
 
-            claims = reliability.gate(s, x)
+            claims = {} if knowledge.advisory(x) else reliability.gate(s, x)
             if claims:
                 cfg["claims"] = claims
                 x["claims"] = claims
-            if x.get("acceptance_gate"):
+            if x.get("acceptance_gate") and not knowledge.advisory(x):
                 cfg["acceptance_gate"] = True
             x.update(
                 captured=True,
@@ -1055,7 +1129,7 @@ def run(s, lib, op, d):
                 attempt=x["attempt"],
                 **packet,
             )
-        return claim_test(s)
+        return {} if knowledge_lane else claim_test(s)
     if op == "special_result":
         from . import topics
 
@@ -1107,11 +1181,12 @@ def run(s, lib, op, d):
             agent_data=agent_data,
         )
         p = s["projects"][x["project"]]
-        if x["kind"] == "Sprint review" and x.get("requires"):
+        if x["kind"] == "Sprint review" and x["agent"] == "dee":
             deps = [
                 r
                 for r in records(s)
-                if r["id"] in x["requires"] and r["project"] == x["project"]
+                if r["id"] in x["requires"] + x.get("advisory", [])
+                and r["project"] == x["project"]
             ]
             x["contributors"] = [
                 dict(
@@ -1124,8 +1199,12 @@ def run(s, lib, op, d):
                 for r in deps
             ]
             if answer and (
-                len(deps) != len(x["requires"])
-                or any(r["status"] != "Ready" for r in deps)
+                not any(
+                    r["agent"] == "reviewer"
+                    and r["status"] == "Ready"
+                    and r.get("answer")
+                    for r in deps
+                )
             ):
                 answer = "ATTENTION · Incomplete independent review. " + answer
                 x["answer"] = answer
@@ -1145,9 +1224,9 @@ def run(s, lib, op, d):
                         x.get("coverage", ""),
                     ),
                 )
-        if x.get("acceptance_gate"):
+        if x.get("acceptance_gate") and not knowledge.advisory(x):
             x["disposition"] = acceptance.verdict(answer)
-        if x.get("claims"):
+        if x.get("claims") and not knowledge.advisory(x):
             from . import reliability
 
             q = x["quality"] = reliability.quality(answer, x["claims"], s)
@@ -1170,7 +1249,11 @@ def run(s, lib, op, d):
                 urgent = x.get("disposition") not in acceptance.APPROVED
             from . import investigation
 
-            if x.get("assignment") or investigation.owned(s, x):
+            if (
+                knowledge.advisory(x)
+                or x.get("assignment")
+                or investigation.owned(s, x)
+            ):
                 urgent = False
             job = s["jobs"].get(x.get("job"))
             dest = job.get("room") if job else None

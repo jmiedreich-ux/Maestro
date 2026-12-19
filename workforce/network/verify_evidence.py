@@ -115,7 +115,20 @@ def verify_dependency(s, ident):
 def verify(path, ident):
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         s = json.loads(db.execute("SELECT data FROM state").fetchone()[0])
+    from . import knowledge
+
     verify_dependency(s, ident)
+    rows = sp.records(s)
+    for key in ops.book(s)["plans"][ident]["jobs"]:
+        job = s["jobs"][key]
+        required = knowledge.required(s, job)
+        for row in rows:
+            if row["id"] in job.get("review_ids", []):
+                check(
+                    (row["id"] in required) != knowledge.advisory(row),
+                    "Review authority mismatch.",
+                )
+    print("Knowledge reports advisory. Engineering reviews preserved.")
     lib = library.Library.__new__(library.Library)
     lib.root = path.parent / "library"
     lib.path = lib.root / "catalog.db"
@@ -323,7 +336,12 @@ def verify(path, ident):
         )
         watch = next(r for r in rows if r["agent"] == "dee")
         check(
-            set(watch["requires"]) == {r["id"] for r in rows if r is not watch},
+            set(watch["requires"])
+            == {r["id"] for r in rows if r["agent"] == "reviewer"}
+            and set(watch["advisory"])
+            == {r["id"] for r in rows if r["agent"] == "librarian"}
+            and set(child["required_reviews"])
+            == {r["id"] for r in rows if r["agent"] != "librarian"},
             "Missing review dependency.",
         )
         check(
@@ -331,7 +349,7 @@ def verify(path, ident):
             "Routing altered outcome.",
         )
         if origin.get("handoff"):
-            for rid in origin["review_ids"]:
+            for rid in origin.get("required_reviews", origin["review_ids"]):
                 actual = s["_specialists"]["inputs"][rid]["source"]
                 check(
                     ev.safe(origin["result"]) in actual

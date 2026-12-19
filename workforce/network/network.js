@@ -61,8 +61,34 @@ window.maestroNetwork = (() => {
     const box=modal.querySelector("#cloud-ok"),input=box.querySelector("input");
     box.hidden=!show;input.checked=false;input.required=show;
   }
+  function librarianForm(x,info,send){
+    const choices=info.enabled.filter(m=>info.knowledge_levels[m]?.length);
+    const stale=x.escalation_model&&(!choices.includes(x.escalation_model)||!info.knowledge_levels[x.escalation_model].includes(x.escalation_effort));
+    const history=x.opinion_history||[];
+    show("Librarian settings",'<b>Local · Qwen4 35B-A3B</b><small>Knowledge advice only. Arthur and engineering reviewers decide acceptance.</small>'+
+      select("effort","Review depth",["Standard","Thorough"],x.effort)+
+      '<label>Second opinion for disputed sources<select name="escalation_model"><option value="">Off · local only</option>'+
+      choices.map(m=>'<option value="'+esc(m)+'" '+(!stale&&m===x.escalation_model?"selected":"")+'>'+esc(m)+'</option>').join("")+'</select></label>'+
+      (stale?'<small>The saved model or effort is unavailable. Saving without a selection switches escalation off.</small>':"")+
+      '<div id="knowledge-limits" hidden><label>Reasoning effort<select name="escalation_effort"></select></label>'+
+      '<label>Maximum calls per rolling 24 hours<input required type="number" min="1" max="30" name="daily_limit" value="'+esc(x.daily_limit)+'"></label>'+
+      '<label>Minutes between calls<input required type="number" min="1" max="1440" name="cooldown" value="'+esc(x.cooldown)+'"></label>'+
+      check("consent","Allow automatic cloud review of a Qwen4 conflict summary (up to 700 characters). It may include project details. Usage may be billed.","yes",false)+'</div>'+
+      '<small>'+history.length+' calls reserved in 24 hours. Failed calls count. No automatic provider fallback.</small>'+
+      field("memory","Standing guidance",x.memory,true,true),"Save",d=>send("settings",{...d,version:x.version,model:"Qwen4 35B-A3B",reasoning:"",consent:d.consent==="yes"}));
+    const f=modal.querySelector("form").elements;
+    const update=()=>{
+      const m=f.escalation_model.value;
+      modal.querySelector("#knowledge-limits").hidden=!m;
+      f.escalation_effort.innerHTML=(info.knowledge_levels[m]||[]).map(v=>'<option '+(v===(x.escalation_model===m?x.escalation_effort:"high")?"selected":"")+'>'+esc(v)+'</option>').join("");
+      f.escalation_effort.required=!!m;
+      f.consent.required=!!m;f.consent.checked=false;
+    };
+    f.escalation_model.onchange=update;update();
+  }
   async function modelForm(x,send){
     const info=await catalog(),names=info.enabled;
+    if(x.id==="librarian")return librarianForm(x,info,send);
     if(!names.length)throw Error("Enable an available model in Settings.");
     const unavailable=[x.model,x.sprint_model].filter(m=>m&&!names.includes(m));
     const invalidEffort=[[x.model,x.reasoning],[x.sprint_model,x.sprint_reasoning]].some(([m,v])=>m&&v&&names.includes(m)&&!info.levels[m]?.includes(v));
@@ -244,7 +270,7 @@ window.maestroNetwork = (() => {
     let body="";
     switch(tab){
       case "Overview":{
-        const duties=({dee:"Checks engineering standards and MCL reuse as projects change. Combines independent reviews into a sprint report in project chat.",librarian:"Reviews shared text revisions and completed work, checks assigned skills weekly and identifies knowledge gaps before sprint reviews.",reviewer:"Reviews completed development work and each sprint against requirements, code and linked screenshots. Reports fidelity gaps independently."})[a.id]||a.skills||"No responsibilities recorded.";
+        const duties=({dee:"Checks engineering standards and MCL reuse as projects change. Combines independent reviews into a sprint report in project chat.",librarian:"Catalogs sources locally, checks assigned skills and flags conflicting guidance. Knowledge findings never approve or block work.",reviewer:"Reviews completed development work and each sprint against requirements, code and linked screenshots. Reports fidelity gaps independently."})[a.id]||a.skills||"No responsibilities recorded.";
         body=box("Responsibilities",text(duties)+(primary?"<p>Primary Leader</p>":"")+
           (a.id==="dee"?"<p>Advisory only.</p>"+actions(special(a,"sprint","Sprint review")+replay+compare):a.id==="reviewer"?actions(special(a,"sprint","Review code")):""));
         if(local)body+=box("Recent activity",history(a,a.history.slice(0,2)));
@@ -283,6 +309,7 @@ window.maestroNetwork = (() => {
         body=box("Runtime",(a.id==="dee"?text(["Engineering Oversight",a.model,a.reasoning].filter(Boolean).join(" · "))+text(["Sprint Review",a.sprint_model||a.model,a.sprint_model?a.sprint_reasoning:a.reasoning].filter(Boolean).join(" · ")):text(local?[a.runtime,a.model,a.reasoning,a.effort].filter(Boolean).join(" · "):[engineName(a),a.machine,a.os,a.seen?elapsed(a.seen):"No heartbeat yet",a.service].filter(Boolean).join(" · ")))+
           actions(local?special(a,"settings","Model & guidance"):btn("runtime","Runtime settings","plug","",a.id)+
             (a.local||a.control?.route?"":btn("switch","Switch model","refresh-cw","",a.id))+btn("connect","Connect worker","plug","",a.id)));
+        if(a.id==="librarian")body+=box("Knowledge escalation",text(a.escalation_model?[a.escalation_model,a.escalation_effort,a.daily_limit+" calls per 24 hours",a.cooldown+" min between calls"].join(" · "):"Off · local only")+text((a.opinion_history||[]).length+" calls in the last 24 hours")+(a.opinion_history||[]).slice(0,5).map(v=>text([new Date(v.at*1000).toLocaleString(),v.model,v.category,v.status].join(" · "))).join(""));
         if(local)body+=box("Access",text("Advisory reviews and consultations. No publishing access."));
         else body+=box("Profile and access",text("Agent ID · "+a.id)+actions(btn("profile","Edit profile","pencil","",a.id)+
           (state.leadership&&a.enabled&&a.role==="Leader"&&!primary?'<button type="button" data-mc="primary" data-leader="'+a.id+'">Make primary</button>':"")+

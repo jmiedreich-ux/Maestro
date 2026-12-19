@@ -4,7 +4,7 @@ import inspect, json, re, time, sqlite3
 from pathlib import Path
 import model, worker, releases
 from . import judgment, acceptance
-from . import specialists as sp, topics
+from . import specialists as sp, topics, knowledge
 from .operations import limits, log
 
 
@@ -194,7 +194,7 @@ def handoff_reviews(s, case):
         rid
         for key in case["original"]
         if s["jobs"][key].get("handoff")
-        for rid in s["jobs"][key].get("review_ids", [])
+        for rid in knowledge.required(s, s["jobs"][key])
     ]
 
 
@@ -294,7 +294,7 @@ def advance(s, x, lib):
         room=x.get("room") or None,
     )
     affected = [s["jobs"][i] for i in case["original"]]
-    required = {rid for v in affected for rid in v.get("review_ids", [])}
+    required = {rid for v in affected for rid in knowledge.required(s, v)}
     ready = {
         r["id"] for r in sp.records(s) if r["status"] == "Ready" and r.get("answer")
     }

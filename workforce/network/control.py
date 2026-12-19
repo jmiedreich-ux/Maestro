@@ -440,6 +440,10 @@ def create_api(hub):
                             {m: d.get("sprint_reasoning", "")},
                             d.get("consent"),
                         )
+                if action == "settings" and d.get("agent") == "librarian":
+                    from . import knowledge
+
+                    d["_knowledge"] = knowledge.policy(d, info)
                 d["_validated"] = info["version"]
         elif action not in ("ask", "prefer"):
             raise ValueError("Unknown specialist action.")
