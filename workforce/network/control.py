@@ -187,7 +187,7 @@ class Hub:
             )
         if (
             method != "GET"
-            and path not in ("/api/v1/operations/context","/api/v1/operations/document","/api/v1/subscribe")
+            and path not in ("/api/v1/operations/context","/api/v1/operations/document","/api/v1/operations/writing","/api/v1/subscribe")
             and not (
                 path.startswith("/api/v1/library/")
                 and path.rsplit("/", 1)[-1]

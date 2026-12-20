@@ -68,7 +68,7 @@ FILES = (
     "network/" + f
     for f in """
 AUTHORITY.md authority.py settings_files.py COMMUNICATIONS.md conversation_view.py recap.py closeout.py iphone.py maestro-sw.js requirements.txt agent_files.py leader_session.py OPERATIONS.md machines.py development.py project_chat.py knowledge.py capacity.py reliability.py compare_leader.py acceptance.py FIDELITY.md verify_evidence.py evidence.py investigation.py judgment.py operations.py handbooks.py governance.py delivery.py operations.js topics.py providers.py source_review.py specialists.py deferred.py agent_skills.py components.py enrichment.py LIBRARY.md library.py library.js stewards.py fabric_files.py machine.py console.py context.py control.py conversations.py github.js github_link.py
-network.js leadership.py login.css login.html login.js native/peer.cpp review.css review.js settings.js settings.css work.js work.css
+network.js leadership.py leader_preferences.py login.css login.html login.js native/peer.cpp review.css review.js settings.js settings.css work.js work.css writing.js writing.py
 sign-out.html sign-out.js talk_api.py talk.css reading.js talk.js sprints.py SPRINTS.md
 """.split()
 )

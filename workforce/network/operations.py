@@ -4,9 +4,9 @@ from collections import Counter
 import logging, threading, time, sqlite3, contextlib, os
 from pathlib import Path
 from model import check, uid, approved_catalog
-from . import specialists as sp, agent_files, settings_files
+from . import specialists as sp, agent_files, settings_files, leader_preferences
 
-VERSION = "2.7.0"
+VERSION = "2.8.0"
 DEFAULTS = dict(
     minutes=0,
     projects=2,
@@ -262,6 +262,7 @@ def overview(s, lib):
         source=source,
         advisory_roles=system["advisory_roles"],
         leader_rules={pid:agent_files.rules(s,pid) for pid in s["projects"]},
+        leadership=leader_preferences.snapshot(s),
         revision=b["version"],
         timers={} if services else b["timers"],
         last=max(status["last_audit"], status["last_backup"]) if services else getattr(monitor, "last", 0),
@@ -336,11 +337,21 @@ def transition(s, lib, op, d):
         act = d.get("action")
         pid = d.get("project", "")
         check(not pid or pid in s["projects"], "Unknown project.")
+        if act == "writing_check":
+            from .stewards import QWEN4
+
+            allowed = s.get("_specialists", {}).get("allowed")
+            check(allowed is None or QWEN4 in allowed, "Enable local Qwen4 in Settings to use writing help.")
+            return {}
         if act in ("document","save_document"):
             return settings_files.document(s,d)
         if act=="runtime_settings":
             from . import machines
             return machines.runtime_save(s,d)
+        if act == "leadership":
+            leader_preferences.save(s, pid, d)
+            log(s, "Leadership preferences", "Captain updated leadership preferences", pid)
+            return {}
         if act == "leader_rules":
             check(pid in s["projects"], "Choose a project.")
             return agent_files.save(s,pid,d)
@@ -404,6 +415,10 @@ def transition(s, lib, op, d):
 
 
 def mount(api, hub):
+    from . import writing
+
+    writing.mount(api, hub)
+
     @api.get("/operations")
     def status():
         return hub.store.run("ops_snapshot", {})

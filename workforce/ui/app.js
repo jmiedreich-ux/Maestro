@@ -649,6 +649,7 @@ function createAssignment(project,objective="",choices=vals(P),review,origin={})
 }
 function show(name, body, submit, fn) {
   modal.innerHTML = `<div class="row"><h2>${name}</h2>${btn("dismiss", "", "x", "link").replace("<button", '<button aria-label="Close"')}</div><form>${body}<div id="err" role="alert"></div>${submit ? `<div class="actions">${btn("dismiss", "Cancel")}<button class="primary" type="submit">${submit}</button></div>` : ""}</form>`;
+  if (submit) window.maestroWriting?.attach(modal);
   if (!modal.open) modal.showModal();
   modal.scrollTop = 0;
   modal.querySelector("form").onsubmit = async (e) => {
@@ -1114,8 +1115,8 @@ function action(op, id) {
           )
           .join("") +
         "</div>" +
-        field("rules", "Communication rules (optional)", p?.rules, true, true) +
-        field("notes", "Project memory (optional)", p?.notes, true, true) +
+        field("rules", "Team instructions (optional)", p?.rules, true, true) +
+        field("notes", "Project notes (optional)", p?.notes, true, true) +
         (p
           ? ""
           : check("start", "Queue the objective for the leader", "yes", true)),

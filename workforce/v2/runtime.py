@@ -167,9 +167,12 @@ def transition(s, op, d):
             options.update(sandbox="read-only", approval="on-request", network="off")
     docs = agent_files.context(s, aid, p["id"] if p else "")
     team = [s["agents"][k] for k in p["team"]] if p else [a]
+    leader_context = "\n\n".join(filter(None, (
+        docs.get("Leadership preferences (generated).md"), docs.get("Leader Rules.md")
+    )))
     intro = instructions(a["name"], a["role"], p["name"] if p else "private workspace",
                          p["goal"] if p else "", team, docs["Role.md"], (p or {}).get("rules", ""),
-                         docs["Memory.md"], docs.get("Leader Rules.md", ""))
+                         docs["Memory.md"], leader_context)
     if repo:
         intro += "\nApproved delivery paths: " + (", ".join(grants) if grants and not readonly else "none")
     info = dict(host_id=host_id,agent=aid, name=a["name"], repo=repo, readonly=readonly, provider=provider, model=route["model"], effort=route["level"], instructions=intro,

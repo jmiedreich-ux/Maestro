@@ -246,7 +246,7 @@ def application(node, port, mobile=None):
                 )
                 .replace(
                     '<script src="/app.js">',
-                    '<script src="/network.js"></script><script src="/operations.js"></script><script src="/reading.js"></script><script src="/session.js"></script><script src="/talk.js"></script><script src="/library.js"></script><script src="/github.js"></script><script src="/review.js"></script><script src="/settings.js"></script><script src="/work.js"></script><script src="/app.js">',
+                    '<script src="/network.js"></script><script src="/operations.js"></script><script src="/reading.js"></script><script src="/session.js"></script><script src="/talk.js"></script><script src="/library.js"></script><script src="/github.js"></script><script src="/review.js"></script><script src="/settings.js"></script><script src="/writing.js"></script><script src="/work.js"></script><script src="/app.js">',
                 )
             )
             return web.Response(text=index, content_type="text/html")
@@ -269,6 +269,7 @@ def application(node, port, mobile=None):
             "settings.js",
             "settings.css",
             "work.js",
+            "writing.js",
             "work.css",
             "reading.js",
             "talk.js",
@@ -291,6 +292,7 @@ def application(node, port, mobile=None):
                 "settings.js",
                 "settings.css",
                 "work.js",
+                "writing.js",
                 "work.css",
                 "reading.js",
                 "talk.js",
@@ -310,6 +312,7 @@ def application(node, port, mobile=None):
                 "settings.js",
                 "settings.css",
                 "work.js",
+                "writing.js",
                 "work.css",
                 "login.js",
                 "login.css",

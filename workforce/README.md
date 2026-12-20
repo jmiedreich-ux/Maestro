@@ -1,4 +1,18 @@
-# Maestro Workforce Server 2.7.0
+# Maestro Workforce Server 2.8.0
+
+## Leadership preferences
+
+On desktop, open **Settings → Leadership** to guide how Leaders start work, delegate, follow up, handle obstacles, verify results and report back. **Preview suggestions** shows one possible setup. Save only the choices you want. With no preferences saved, the Leader keeps the existing instructions.
+
+Open a project’s **Settings → Leadership** for exceptions. **Workspace** follows future changes. **Leader decides on this project** omits that preference for this project. The project’s **Leader Rules** remain separate.
+
+Choose **Edit preferences → Help with AI** to describe how you want the Leader to work. Review the proposed selections and choose **Use in draft** to try them in the editor. You can still adjust any choice before saving.
+
+## Help with AI
+
+Select text or use a whole field, then choose **Help with AI**. Describe a change, ask for clearer wording or check for gaps. The AI Box uses local Qwen4 and keeps the original beside the suggestion. Edit or refine the suggestion, then choose **Use in draft**. **Undo suggestion** restores the previous text until you edit it again. Save the form when you are ready.
+
+Writing help is available for editable Markdown, project instructions and notes, agent guidance and assignment objectives. For configuration files, select the prose you want to change. The settings block stays intact.
 
 ## Project work
 

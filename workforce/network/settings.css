@@ -2,6 +2,77 @@
   display:grid; grid-template-columns:212px minmax(0,1fr); align-items:start;
   gap:clamp(20px,3vw,48px); max-width:1240px; margin:12px auto 36px 0;
 }
+#mw-help .mw-message .pf-prose {padding:0;margin:0;background:transparent;font-size:14px;line-height:1.5;white-space:normal}
+#mw-help .mw-commands [hidden] {display:none}
+#mw-help textarea[readonly] {resize:none}
+#mw-help .mw-compare textarea[readonly] {background:var(--mc-panel)}
+.pf-lead-controls {display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap}
+.pf-lead-controls button {font-size:14px}
+.pf-lead-preview {padding:12px 0;font-size:14px;line-height:1.56}
+.pf-lead-preview p {margin:8px 0}
+.pf-lead-preview ul {margin:10px 0;padding-left:20px}
+.pf-lead-preview li {padding:3px 0 7px}
+#modal[open]:has(.pf-lead-form) {width:min(780px,94vw);display:flex;flex-direction:column;overflow:hidden}
+#modal:has(.pf-lead-form) form {min-height:0;display:flex;flex-direction:column}
+#modal .pf-lead-form {margin:12px 0 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding-right:10px}
+#modal .pf-lead-form>p {margin:6px 0 10px;font-size:14px;color:var(--muted);line-height:1.45}
+#modal .pf-lead-form .link {padding:5px 0}
+#modal .pf-lead-form .pf-lead-hint {font-size:13px;margin:8px 0 12px}
+.pf-lead-choice {display:grid;grid-template-columns:minmax(140px,1fr) minmax(250px,1.5fr);align-items:center;
+  gap:6px 18px;border-top:1px solid var(--border);padding:12px 0}
+#modal .pf-lead-choice label {font-size:14px;font-weight:600;margin:0}
+#modal .pf-lead-choice select {margin:0;min-width:0;width:100%}
+.pf-lead-choice small {grid-column:1/-1;display:block;color:var(--muted);font-size:13px;line-height:1.48}
+.pf-lead-form details {padding:12px 0;border-top:1px solid var(--border)}
+.pf-lead-form summary {font-size:14px;font-weight:600;cursor:pointer}
+#modal:has(.pf-lead-form) form>.actions {flex:none;padding:14px 0 0;margin:0;border-top:1px solid var(--border)}
+#modal:has(.pf-lead-form) #err:empty {display:none}
+
+/* The assistant is a separate draft, leaving the underlying form intact. */
+.mw-tools {display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:flex-end}
+#modal .mw-tools button.link {font-size:13px;font-weight:570;min-height:30px;padding:3px 0;color:var(--purple)}
+#modal .mw-tools [hidden] {display:none}
+#modal label:has(+.mw-tools) {margin-bottom:0}
+#modal .mw-tools:has(+label) {margin-bottom:6px}
+#mw-help[open] {width:min(950px,95vw);max-width:95vw;max-height:92dvh;display:flex;flex-direction:column;
+  background:var(--mc-card);color:var(--ink);border:1px solid var(--border);border-radius:19px;padding:0;overflow:hidden;
+  box-shadow:0 18px 80px #09071345;font-size:14px}
+#mw-help::backdrop {background:#09081585}
+.mw-head,.mw-bottom,.mw-commands {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.mw-head,.mw-bottom {padding:16px 24px;flex:none}
+.mw-head {justify-content:space-between;border-bottom:1px solid var(--border)}
+.mw-head>div {min-width:0;flex:1;overflow-wrap:anywhere}
+.mw-head h2 {font-size:20px;margin:0 0 4px}
+.mw-head small,.mw-limit,#mw-help .mw-privacy {font-size:13px;color:var(--muted);line-height:1.45}
+.mw-limit:not(:empty) {display:block;margin-top:10px}
+.mw-bottom {justify-content:flex-end;border-top:1px solid var(--border)}
+.mw-scroll {padding:16px 24px 20px;overflow-y:auto;overscroll-behavior:contain}
+#mw-help label {margin:0;font-size:15px;font-weight:600}
+#mw-help textarea,#mw-help pre {min-width:0;display:block;resize:vertical;min-height:76px;margin:8px 0 0;
+  line-height:1.55;font-size:15px;font-weight:400;width:100%;padding:11px 14px;white-space:pre-wrap;
+  font-family:inherit;overflow-wrap:anywhere;border:1px solid var(--border);background:var(--mc-page);color:var(--ink);border-radius:11px}
+#mw-help textarea[disabled] {opacity:1}
+.mw-commands {margin:10px 0 0;gap:8px 16px}
+.mw-commands button {font-size:14px}
+.mw-commands button.link {padding:7px 0}
+.mw-commands button.primary {margin-left:auto}
+.mw-privacy {margin:10px 0 14px}
+.mw-message:not(:empty) {padding:12px 14px;background:var(--light);border-radius:10px;line-height:1.55;white-space:pre-wrap;
+  overflow-wrap:anywhere;max-height:20dvh;overflow:auto;margin:0 0 12px}
+.mw-compare {display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.mw-compare>div {min-width:0}
+.mw-compare h3 {margin:0;font-size:14px}
+#mw-help .mw-compare :is(textarea,pre) {margin:8px 0 0;height:clamp(180px,32dvh,410px);overflow:auto;resize:none}
+#mw-help .mw-compare pre {background:var(--mc-panel)}
+@media(max-width:700px) {
+  .mw-scroll,.mw-head,.mw-bottom {padding:14px}
+  .mw-compare {grid-template-columns:1fr}
+  #mw-help textarea {font-size:16px}
+  #mw-help .mw-compare pre {height:auto;min-height:0;max-height:18dvh}
+  #mw-help .mw-compare textarea {height:24dvh}
+  #mw-help button {min-height:40px}
+  .mw-commands button.primary {width:100%}
+}
 .pf-nav {display:flex; flex-direction:column; gap:3px; position:sticky; top:22px; color:var(--ink)}
 .pf-nav h3 {font-size:11px; font-weight:700; letter-spacing:.085em; text-transform:uppercase; color:var(--muted); margin:8px 12px 10px}
 .pf-nav a+h3 {margin-top:25px}

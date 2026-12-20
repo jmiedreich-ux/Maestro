@@ -98,6 +98,14 @@ def project(s, aid, pid):
     result = {"Project": body, "Notes": read(root / "Notes.md")}
     if aid == p["lead"]:
         result["Leader Rules"] = read(root / "Leader Rules.md")
+        from . import leader_preferences
+
+        guidance = leader_preferences.guidance(s, pid)
+        generated = root / "Leadership preferences (generated).md"
+        if guidance or generated.exists():
+            put(generated, guidance)
+        if guidance:
+            result["Leadership preferences (generated)"] = guidance
     return result
 
 

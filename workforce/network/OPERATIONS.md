@@ -1,6 +1,16 @@
 # Workforce Server operations
 
-## Workforce Server 2.7.0
+## Workforce Server 2.8.0
+
+### Leadership
+
+The Captain can set workspace preferences and override individual choices for each project. The current project Leader receives the selected sentences on the next project turn. The editor previews the same sentences. A project override follows the Leader role when the team changes. The separate Leader Rules file belongs to that person and project.
+
+The Workforce Server saves explicit choices in the workspace and generates the effective Markdown in the Leader’s project folder. Use Settings to change the generated preferences. They guide the model and leave scheduling, permissions, approvals, model selection and the project brief unchanged. Clearing preferences removes the additional guidance on subsequent turns.
+
+### Writing assistance
+
+**Help with AI** uses the approved Qwen4 service on the AI Box. It receives the field label, selected passage or current draft, requested change and any previous feedback in the same editing window. It has no agent tools. Requests run outside the workspace database. Closing the assistant discards its pending suggestion. Using a suggestion only changes the open form, which keeps its existing save and validation behavior.
 
 ### Plan a sprint
 
