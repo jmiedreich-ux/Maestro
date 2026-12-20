@@ -1,8 +1,8 @@
 # Current Maestro development state
 
-Workforce V2 is in development on `feature/maestro-workforce-v2`, branched from `feature/maestro-network` at `aeacdf5`. Start with the [technical specification](https://claude.ai/artifact/4A5pdKnYR5d2V31rmSEcae#6e6a9a06-3442) and [Workforce instructions](../../workforce/README.md). The [workshop outcomes](../../docs/product/v1/outcomes.md) describe the earlier product.
+Workforce Server 2.5.0 is live from `feature/maestro-workforce-v2`, branched from `feature/maestro-network` at `aeacdf5`. Start with the [technical specification](https://claude.ai/artifact/4A5pdKnYR5d2V31rmSEcae#6e6a9a06-3442) and [Workforce instructions](../../workforce/README.md).
 
-The original server stays disabled. Keep its backup, workspace and machine pairings intact. Use the isolated V2 preview and disposable test copies. The installed Windows runtime has not been upgraded to this branch.
+The production service uses the original workspace and pairings. Keep the legacy server disabled and the temporary service stopped. Preserve the rollback backup. Use disposable copies for tests. The NucBox service and login companion both reported 0.7.0.
 
 Stage 8 passed all five [comparison checks](../../workforce/v2/tests/benchmark.py) after moving Codex delivery to the local model picker. The AI Box returned the same nine models and effort options in 23 ms at the median. Keep account checks out of chat delivery. The earlier 32-turn test retained the decision and three ordered revisions through restart and sleep.
 

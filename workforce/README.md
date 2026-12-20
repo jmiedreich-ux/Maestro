@@ -1,12 +1,14 @@
-# Maestro Workforce · developer preview
+# Maestro Workforce Server 2.5
 
-## Workforce V2
+## Workforce V2.5
 
 Each participant runs a native CLI session per conversation. The Workforce Server saves the conversation, routes team calls and presents approvals. The host keeps the provider history and checkout. On Windows the service carries messages and the signed-in companion runs the CLI.
 
 The tested versions are Codex CLI 0.179.0, Claude Code 2.1.353 with Python SDK 0.2.200, and Qwen Code 0.30.8. Qwen uses a local endpoint and queues messages during work. Its approval window is ten minutes.
 
-For an isolated preview, use the [network build instructions](network/README.md), back up the hub and use a separate copy of the workspace. From this directory run `python -m v2 --home /path/to/private-copy`. The copy needs an existing hub and console pairing. Keep the previous service stopped. Never share a database between running versions.
+Production uses the host's persistent service and paired workspace. The server and Windows host have separate version numbers. Keep the previous server stopped and back up the workspace before switching releases. Never share a database between running versions.
+
+For an isolated preview, use the [network build instructions](network/README.md) and run `python -m v2 --home /path/to/private-copy` against a separate copy with an existing hub and console pairing.
 
 See [conversation controls](network/COMMUNICATIONS.md) and [Windows setup](windows/README.md). The older standalone instructions below describe a separate application.
 

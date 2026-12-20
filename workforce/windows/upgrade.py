@@ -19,6 +19,14 @@ PROGRAM_FILES = (
 )
 
 
+def stop_for_upgrade(name):
+    # The service can report STOP_PENDING before sc.exe returns to the caller.
+    result = sc("stop", name, allow=True)
+    if result and not (result in (1061, 1062) and state(name) in (1, 3)):
+        raise OSError(f"Cannot stop {name} (Windows code {result}).")
+    wait_for(name, 1)
+
+
 def update(root):
     name = root.name
     if (
@@ -57,14 +65,16 @@ def update(root):
             raise ValueError("Unexpected program path")
         if target.exists():
             shutil.copy2(target, backup / filename)
-    sc("stop", name)
-    wait_for(name, 1)
+    stop_for_upgrade(name)
+    step = "install host files"
     try:
         (root / "v2").mkdir(exist_ok=True)
         for filename in programs:
             shutil.copyfile(BASE / filename, root / filename)
+        step = "verify installed files"
         releases.verify_host(root)
         supervisor.validate(root, package)
+        step = "probe worker connection"
         check = subprocess.run(
             [
                 str(root / "python.exe"),
@@ -74,17 +84,27 @@ def update(root):
                 "probe",
             ],
             stdin=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             timeout=50,
             creationflags=subprocess.CREATE_NO_WINDOW,
         )
         if check.returncode != 0:
+            # Only report the exception class, never credentials or worker data.
+            import re
+            names = re.findall(rb"^([A-Za-z]+Error):", check.stderr, re.M)
+            if names:
+                step += " (" + names[-1].decode("ascii") + ")"
             raise RuntimeError("Startup check failed")
+        step = "restart service"
         sc("start", name)
         wait_for(name, 4)
         time.sleep(2)
         if state(name) != 4:
             raise RuntimeError("Service did not stay running")
-    except Exception:
+    except Exception as exc:
+        reason = type(exc).__name__
+        if isinstance(exc, OSError):
+            reason += " " + str(getattr(exc, "winerror", exc.errno))
         if state(name) != 1:
             sc("stop", name, allow=True)
             wait_for(name, 1)
@@ -97,7 +117,7 @@ def update(root):
         sc("start", name)
         wait_for(name, 4)
         message(
-            f"Update failed. The previous files were restored and {name} restarted. Confirm the Maestro server is online and updated before trying again.",
+            f"Could not {step} ({reason}). The previous files were restored and {name} restarted.",
             16,
         )
         return
