@@ -1,5 +1,17 @@
 # Workforce Server operations
 
+## Leader sessions from 0.9.0
+
+The project Leader owns engineering decisions. Assignments and team returns use the Leader CLI in the selected project and conversation. Session identity follows the Leader, project, conversation, runtime thread and model route across file revisions. The next turn gets current team, source, messages, reports and the assignment handoff. The Leader can delegate, work personally, ask for independent review, wait, continue or sign off. A developer returning incomplete results does not trigger another coding attempt. A pending human check goes back to the Leader through the conversation.
+
+Project → Team → Leader Rules and Workforce → Leader → Leader Rules open the same optional Markdown settings. An empty file adds no instructions. Only the Captain edits these settings through the UI. The latest saved rules apply on the next turn. The server still checks authorization, model permissions, host availability, concurrency, spending and signed task receipts. Delivery uses the previously authorized branch and scope.
+
+The AI Box keeps private UTF-8 documents under ~/.maestro-network/live/hub/agents/<agent-id>/. Profile.md, Skills.md, Role.md and Memory.md are loaded at dispatch. Under projects/<project-id>/, Project.md is generated from the active project, Notes.md holds agent-specific notes, and Leader Rules.md belongs to that project's Leader. Each assignment has a separate handoffs/<assignment-id>.md. Project.md and handoffs are generated files. The database retains work history, messages and receipts. No workspace documents belong in the source repository.
+
+## Earlier orchestration reference
+
+The earlier automatic planning, correction and verification paths below describe older records. New assignments use the Leader session above.
+
 ## Source handoff
 
 The Leader reviews a temporary source snapshot from the task commit, with one directory per revision when several exist. The server supplies the commit IDs and parents. A blocked Windows return may preserve a private checkpoint for correction. It cannot be integrated on its own. A corrected return starts at that checkpoint, and review covers the cumulative diff. CLI result envelopes may be plain JSON or fenced JSON with a trailing project message. An explicit false completion flag takes precedence over successful process exit.

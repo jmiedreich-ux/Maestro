@@ -467,7 +467,8 @@ def owner(s, op, d):
                 and (quoted["parent"] == d.get("parent", "") or ref == d.get("parent")),
                 "Reply in the original conversation",
             )
-        if kind == "channel" and quoted and quoted.get("verification_job"):
+        if (kind == "channel" and quoted and quoted.get("verification_job")
+                and not leader_session.active(s,s["jobs"].get(quoted["verification_job"],{}))):
             from . import coordination
             response = coordination.reply(s, room, quoted, text, d.get("parent", ""))
             if response:
@@ -719,6 +720,7 @@ def expire(s):
             elif m["queued"] + 3600 < time.time():
                 raise ValueError
         except ValueError:
+            m["failure"]="Conversation delivery expired or the runtime changed."
             m["status"] = "failed"
 
 
@@ -930,7 +932,8 @@ def answer(s, actor, d):
         raise PermissionError
     kind, p, key = scope(s, room, True)
     text = field(d, "text", 3000, True)
-    if not text or (kind in ("channel", "group") and not plain(text)):
+    if not text:
+        m["failure"]="The runtime returned no message."
         m["status"] = "failed"
         return {}
     rid = None
@@ -989,6 +992,10 @@ def answer(s, actor, d):
             )
     if kind == "channel":
         topics.after_reply(s, room, m, msg, p)
+        if m.get("fabric_to")==actor and m["author"]==p["lead"] and not msg.get("target"):
+            msg.update(target=p["lead"])
+        if msg.get("target")==p["lead"]:
+            leader_session.signal(s,p,room,msg)
     if rid:
         msg["review"] = rid
     return {}
@@ -1077,6 +1084,9 @@ def progress(s):
         data["rooms"][project_room(pid)].sort(key=lambda x: x["at"])
 
 
+from . import agent_files, leader_session
+
+
 class Workspace(model.Store):
     def transition(self, s, actor, op, d):
         s.setdefault("_specialists", {})
@@ -1133,7 +1143,14 @@ class Workspace(model.Store):
         consolidate(s)
         progress(s)
         old_keys = set(s["jobs"])
+        changes={}
+        if op=="profile" and not actor:
+            old = s["agents"].get(d.get("id"),{})
+            changes={k:old.get(k) for k in ("name","role","memory","skills")}
         result = self.handle(s, actor, op, d)
+        if changes and d.get("id") in s["agents"]:
+            aid=d["id"]
+            agent_files.sync_profile(s,aid,[k for k in changes if changes[k]!=s["agents"][aid].get(k)])
         for key in s["jobs"].keys() - old_keys:
             item = s["jobs"][key]
             if item["state"] == "queued" and not item.get("assignment"):
@@ -1319,6 +1336,8 @@ class Workspace(model.Store):
                     ):
                         d["ok"] = False
                 assignments = d.get("assignments", [])
+                if leader_session.active(s,j):
+                    assignments = []  # Transport validated by model.dispatch and Leader session scope checks.
                 if isinstance(assignments, list) and assignments:
                     from . import capacity
 
@@ -1489,6 +1508,9 @@ class Workspace(model.Store):
                     "Untrusted artifact.",
                 )
                 art = d["artifact"]
+                plan=operations.book(s)["plans"].get(job.get("assignment"))
+                if plan and plan.get("leader_session"):
+                    leader_session.lineage(s,plan,job,art)
                 if job.get("checkpoint_artifact"):
                     prior = job.pop("checkpoint_artifact")
                     check(art["base"] == prior["commit"], "Correction lost its prior revision.")
@@ -1623,6 +1645,13 @@ class Workspace(model.Store):
                             for x in matching[-4:]
                         ]
                         memory.fit(ctx)
+                pid=ctx.get("project",{}).get("id","")
+                ctx["agent_files"]=agent_files.context(s,actor,pid)
+                ctx["responsibilities"]=ctx["agent_files"]["Role.md"]
+                if pid:
+                    ctx["recent_work"]=[dict(task=t["task"][:400],result=t["result"][:1200])
+                        for t in s["jobs"].values() if t["project"]==pid and t["agent"]==actor
+                        and t.get("room")==ctx["boundary"] and t.get("result")][-2:]
                 handbooks.record(s, actor, "Conversation", ctx)
         if actor and op == "poll" and out:
             p = out["project"]
@@ -1754,9 +1783,12 @@ class Workspace(model.Store):
         if actor and op == "finish" and len(s["events"]) > before:
             j = s["jobs"][d["id"]]
             enrichment.capture(s, j, lesson)
+            if leader_session.active(s,j):
+                agent_files.handoff(s,j,d.get("checkpoint") or j["result"])
             if (
                 specialists.active(getattr(self, "library", None))
                 and not j.get("recovery_for")
+                and not leader_session.active(s,j)
                 and not (j.get("paths") and j["state"] == "attention")
             ):
                 specialists.completed(s, j)

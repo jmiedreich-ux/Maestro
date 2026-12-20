@@ -4,9 +4,9 @@ from collections import Counter
 import logging, threading, time, sqlite3, contextlib, os
 from pathlib import Path
 from model import check, uid, approved_catalog
-from . import specialists as sp
+from . import specialists as sp, agent_files
 
-VERSION = "0.8.3"
+VERSION = "0.9.0"
 DEFAULTS = dict(
     corrections=3,
     failures=2,
@@ -212,7 +212,10 @@ class Scheduler:
                     out.execute("PRAGMA quick_check").fetchone()[0] == "ok",
                     "Backup integrity check failed.",
                 )
-        return dict(message="Workspace and Library SQLite snapshots verified")
+        if agent_files.ROOT.exists():
+            import shutil
+            shutil.copytree(agent_files.ROOT, dest/"agents", symlinks=True)
+        return dict(message="Workspace, agent files and Library backed up")
 
     def loop(self):
         from . import delivery
@@ -263,6 +266,7 @@ def overview(s, lib):
     monitor = getattr(lib, "scheduler", None)
     return dict(
         version=VERSION,
+        leader_rules={pid:agent_files.rules(s,pid) for pid in s["projects"]},
         revision=b["version"],
         timers=b["timers"],
         last=getattr(monitor, "last", 0),
@@ -333,6 +337,9 @@ def transition(s, lib, op, d):
         act = d.get("action")
         pid = d.get("project", "")
         check(not pid or pid in s["projects"], "Unknown project.")
+        if act == "leader_rules":
+            check(pid in s["projects"], "Choose a project.")
+            return agent_files.save(s,pid,d)
         if act == "verify":
             b["audit"] = handbooks.audit(s, lib)
             return b["audit"]

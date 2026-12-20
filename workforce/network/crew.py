@@ -14,6 +14,9 @@ def digest(*values):
 
 def identity(bundle):
     j = bundle["job"]
+    if j.get("leader_turn"):
+        return digest("leader", j["project"], j.get("room"), j["agent"],
+                      bundle["session"]["thread"], bundle["execution"]["route"])
     return digest(
         j["project"],
         j.get("room"),
@@ -67,8 +70,7 @@ def command(spec, tools, session, write):
         "--permission-mode",
         "acceptEdits" if write else "dontAsk",
     ]
-    if write:
-        argv[argv.index("--tools") + 1] = "Read,Glob,Grep,Edit,Write"
+    argv[argv.index("--tools") + 1] = "Read,Glob,Grep,Edit,Write" if write else "Read,Glob,Grep"
     if session:
         argv += ["--resume", str(uuid.UUID(session))]
     return argv
@@ -163,7 +165,10 @@ def run(bundle, root, tools, beat, write=False):
         out = Path(tmp) / "output"
         exchange(box, beat, False)
         with out.open("wb") as stream, tempfile.TemporaryFile() as inp:
-            inp.write(worker.prompt(bundle).encode())
+            prompt = worker.prompt(bundle)
+            if j.get("leader_turn"):
+                prompt = bundle["leader_instructions"] + "\n" + json.dumps(bundle,ensure_ascii=False)
+            inp.write(prompt.encode())
             inp.seek(0)
             proc = subprocess.Popen(
                 argv,

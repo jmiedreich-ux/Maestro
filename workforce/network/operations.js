@@ -66,6 +66,7 @@ window.workforceOps=(()=>{
           (audit?.version===l.version?note("Checked "+date(audit.at)+" · "+(audit.warnings.join(" · ")||"Configured sources found")):note("Verification pending"))+
           (d.decisions?.length?summary("Pending decision groups",lines(d.decisions.map(g=>note(g.conflict?"Conflicting outcomes · review before use":"Pending review")+g.items.map(i=>'<a href="#library/'+esc(i.id)+'">'+esc(i.outcome+" · "+i.status+" · "+date(i.at))+'</a>').join("<br>")))):"")+
           (a.mcl?text("Reports to the Director of Engineering Excellence"):"")+
+          summary("Agent files",Object.entries(l.files||{}).map(([k,v])=>summary(k,text(v||"Empty"))).join(""))+
           summary("Role handbook",text(l.duties))+summary("Workspace and Captain guidance",text(l.workspace)+text(l.handbook))+
           summary("Runtime and skills",text(l.identity.runtime)+text(l.identity.skills)+lines(l.guides.map(g=>esc(g.name+" · v"+g.version))))+
           (l.project?summary("Project and ownership",text(l.project.goal)+text(l.project.rules)+note("Leader · "+l.project.lead)+lines(l.ownership.map(x=>esc(x.paths.join(", ")))) )+summary("Execution limits",lines(Object.keys(timerNames).map(k=>esc(timerNames[k]+" · "+l.limits[k])))):"")+

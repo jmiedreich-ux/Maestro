@@ -130,6 +130,17 @@ window.maestroNetwork = (() => {
 
   const phone=()=>matchMedia("(max-width:800px)").matches;
   document.addEventListener("change",e=>{if(e.target.id==="wf-section")location.hash=e.target.value;});
+  document.addEventListener("change",e=>{
+    if(e.target.id==="leader-project")location.hash="team/"+e.target.dataset.lead+"/leader-rules/"+e.target.value;
+  });
+  document.addEventListener("click",e=>{
+    const b=e.target.closest("[data-leader-rules]");if(!b)return;
+    const project=b.dataset.leaderRules,r=state.operations.leader_rules[project];
+    show("Leader Rules",'<label>'+esc(P[project].name)+'<textarea rows="9" name="text" maxlength="8000" placeholder="Optional Markdown instructions">'+esc(r.text)+'</textarea></label><small>Clear the text to remove the rules.</small>',"Save",async d=>{
+      await request("POST","operations",{action:"leader_rules",project,leader:r.leader,version:r.version,text:d.text||""});
+      modal.close();await refresh(true);toast("Leader Rules saved.");
+    });
+  });
   const tabs=["Overview","Chat","Context","Skills","Knowledge","Activity","Settings"];
   const special=(a,op,label)=>'<button type="button" data-special="'+op+'" data-role="'+esc(a.id)+'">'+esc(label)+'</button>';
   const read=(r,label)=>'<button type="button" data-read-report="'+esc(r.id)+'">'+esc(label)+'</button>';
@@ -256,9 +267,11 @@ window.maestroNetwork = (() => {
   function profile(a,section){
     const local=!!a.history,primary=state.leadership?.primary===a.id;
     const available=tabs.filter(x=>x!=="Chat"||local||window.talk.canChat(a));
-    const tab=available.find(x=>x.toLowerCase()===section)||tabs[0];
-    const links=available.map(x=>'<a href="'+href(a,x.toLowerCase())+'"'+(tab===x?' aria-current="page"':"")+'>'+x+'</a>').join("");
-    const picker='<select id="wf-section" aria-label="Profile section">'+available.map(x=>'<option value="'+href(a,x.toLowerCase())+'"'+(x===tab?' selected':'')+'>'+x+'</option>').join("")+'</select>';
+    if(!local && vals(P).some(p=>p.lead===a.id))available.splice(2,0,"Leader Rules");
+    const slug=x=>x.toLowerCase().replace(" ","-");
+    const tab=available.find(x=>slug(x)===section)||tabs[0];
+    const links=available.map(x=>'<a href="'+href(a,slug(x))+'"'+(tab===x?' aria-current="page"':"")+'>'+x+'</a>').join("");
+    const picker='<select id="wf-section" aria-label="Profile section">'+available.map(x=>'<option value="'+href(a,slug(x))+'"'+(x===tab?' selected':'')+'>'+x+'</option>').join("")+'</select>';
     const box=(label,html)=>panel(label,'<div class="pad">'+html+'</div>');
     const text=value=>'<div class="text">'+esc(value)+'</div>';
     const actions=html=>'<div class="actions">'+html+'</div>';
@@ -270,6 +283,18 @@ window.maestroNetwork = (() => {
     const experience=window.experience?.link("library/experience/"+a.id,"Experience")||"";
     let body="";
     switch(tab){
+      case "Leader Rules":{
+        const selected=location.hash.split("/")[3];
+        const choices=projects.filter(p=>p.lead===a.id);
+        const p=choices.find(p=>p.id===selected)||choices[0];
+        const rules=state.operations?.leader_rules?.[p.id];
+        body=box("Leader Rules",'<label>Project<select id="leader-project" data-lead="'+esc(a.id)+'">'+
+          choices.map(v=>'<option value="'+esc(v.id)+'" '+(v===p?'selected':'')+'>'+esc(v.name)+'</option>').join("")+
+          '</select></label><p>Optional instructions for '+esc(a.name)+' in this project. Changes apply on the next turn.</p>'+
+          (rules?.text?'<div class="text">'+esc(rules.text)+'</div>':'<small>No Leader Rules set.</small>')+
+          (p.status==="archived"?"":actions('<button class="primary" data-leader-rules="'+esc(p.id)+'">'+(rules?.text?"Edit rules":"Add rules")+'</button>')));
+        break;
+      }
       case "Overview":{
         const duties=({dee:"Checks engineering standards and MCL reuse as projects change. Combines independent reviews into a sprint report in project chat.",librarian:"Catalogs sources locally, checks assigned skills and flags conflicting guidance. Knowledge findings never approve or block work.",reviewer:"Reviews completed development work and each sprint against requirements, code and linked screenshots. Reports fidelity gaps independently."})[a.id]||a.skills||"No responsibilities recorded.";
         body=box("Responsibilities",text(duties)+(primary?"<p>Primary Leader</p>":"")+

@@ -278,11 +278,8 @@ def launch(s, x):
     check(not x["jobs"], "This assignment has started.")
     x.update(state="Active", sprint=ss["current"], progress=time.time())
     x["agent"] = p["lead"]
-    queue_plan(s, x)
-    j = model.new_job(s, p, x["agent"], x["task"])
-    register(s, x, j, 0, x["paths"], x["route"])
-    if x.get("room"):
-        j["room"] = x["room"]
+    from . import leader_session
+    return leader_session.start(s,x)
 
 
 def register(s, x, j, depth, paths, route):
@@ -459,6 +456,8 @@ def eligible(s, j):
         return not j.get("paths")
     if x["state"] != "Active":
         return False
+    if j.get("leader_turn") and j["agent"]!=s["projects"][x["project"]]["lead"]:
+        return False
     if x.get("recovering") and j["id"] != x["recovering"] and not j.get("paths"):
         return False
     if j.get("recovery_for") and j["agent"] != s["projects"][x["project"]]["lead"]:
@@ -516,7 +515,7 @@ def eligible(s, j):
         return False
     if sum(v["agent"] == a["id"] for v in runs) >= min(a["parallel"], pol["projects"]):
         return False
-    if j.get("batch") and capacity.ahead(s, j):
+    if not x.get("leader_session") and j.get("batch") and capacity.ahead(s, j):
         return False
     if j.get("paths"):
         p = s["projects"][x["project"]]
@@ -601,6 +600,9 @@ def claim(s, out):
     spec = allowed_route(s, s["agents"][j["agent"]], j.get("temporary"), pol)
     j["engine"] = spec
     receipts.capture(s, j)
+    if x.get("leader_session"):
+        from . import leader_session
+        leader_session.prepare_source(s,x,j)
     if j.get("planning"):
         out["planning_objective"] = x["task"]
         from .project_chat import PLAN_CHAT
@@ -670,7 +672,7 @@ def claim(s, out):
     from . import coordination
 
     coordination.packet(s, x, j, out)
-    hard = x["started"] + 60 * pol["minutes"]
+    hard = (now if x.get("leader_session") else x["started"]) + 60 * pol["minutes"]
     j["deadline"] = hard if j.get("paths") else min(hard, now + 60 * pol["idle"])
     out["execution"] = dict(
         limits=pol,
@@ -698,6 +700,10 @@ def claim(s, out):
         from .project_chat import GUIDE
 
         out["project_communication"] = GUIDE
+    if x.get("leader_session"):
+        j["deadline"]=out["execution"]["deadline"]=hard
+        leader_session.packet(s,x,j,out)
+        return
     capacity.packet(s, x, j, out)
     if j.get("investigation") or j.get("planning"):
         return
@@ -747,6 +753,9 @@ def attach(s, j, children, d):
     if not x:
         return
     receipts.capture(s, j)
+    if x.get("leader_session"):
+        from . import leader_session
+        return leader_session.attach(s,x,j,children,d)
     capacity.record(s, x, j, d)
     if j.get("recovery_for"):
         from . import coordination
@@ -1015,6 +1024,10 @@ def watchdog(s):
             continue
         pol = limits(s, x["project"])
         now = time.time()
+        if x.get("leader_session"):
+            from . import leader_session
+            leader_session.advance(s,x)
+            continue
         if x.get("waiting_since"):
             continue
         if x.get("started") and now - x["started"] >= pol["minutes"] * 60:
@@ -1034,6 +1047,9 @@ def reconcile(s, lib, x):
         or s["projects"][x["project"]]["status"] != "active"
     ):
         return
+    if x.get("leader_session"):
+        from . import leader_session
+        return leader_session.advance(s,x)
     tasks = [s["jobs"][i] for i in x["jobs"]]
     if x.get("planning_job") and not x.get("criteria"):
         planner = s["jobs"][x["planning_job"]]
@@ -1328,6 +1344,9 @@ def complete(s, x):
     if not all(v["state"] == "Reviewed" for v in cohort):
         return
     ref = x["sprint"] or x["id"]
+    if all(v.get("leader_session") and v.get("leader_signoff") for v in cohort):
+        if x["sprint"]:
+            ss["state"]="Cleared"
     if x["sprint"] and ss["state"] != "Cleared":
         if ss["state"] == "Reviewing":
             return
@@ -1775,6 +1794,10 @@ def adopt(s, j):
         reason="",
     )
     b["plans"][x["id"]] = x
-    queue_plan(s, x)
+    x.update(leader_session=True,started=time.time())
+    if j["agent"] == s["projects"][pid]["lead"]:
+        j["leader_turn"]=True
+    else:
+        j["leader_task"]=True
     register(s, x, j, 0, [], {})
     log(s, "Immediate assignment", j["task"][:160], pid)

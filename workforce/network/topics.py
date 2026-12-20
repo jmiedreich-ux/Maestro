@@ -395,6 +395,9 @@ def post(s, p, r, d, quoted, initial=None):
             status="waiting",
             queued=time.time(),
         )
+    if targets:
+        from . import leader_session
+        leader_session.signal(s,p,r,msg)
     return c.visible(msg)
 
 

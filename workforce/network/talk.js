@@ -568,7 +568,7 @@ window.talk = (() => {
                 "</div>",
             )
             .join(""),
-          btn("edit", "Edit team", "pencil", "link", p.id),
+          link("team/"+p.lead+"/leader-rules/"+p.id,"Leader Rules")+" "+btn("edit", "Edit team", "pencil", "link", p.id),
         );
         const others=p.team.filter(id=>id!==p.lead);
         if(others.length)body+=panel("Project team",others.map(id=>'<div class="line">'+avatar(A[id])+link(id,esc(A[id].name))+" · "+esc(A[id].role)+link("messages/"+id+"/"+p.id,"Message")+"</div>").join(""));

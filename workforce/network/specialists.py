@@ -69,10 +69,11 @@ def context(s, lib, k):
                 (k,),
             )
         ]
-    from . import handbooks
-
+    from . import handbooks, agent_files
+    files = agent_files.context(s,k)
+    cfg["memory"] = files["Memory.md"]
     return dict(
-        cfg,
+        cfg, agent_files=files,
         handbook=s.get("handbook", "")[:2400],
         guides=guides,
         operations=handbooks.core(s, k),
@@ -944,6 +945,8 @@ def run(s, lib, op, d):
                 else "",
             )
         s.setdefault("_specialists", {}).setdefault("settings", {})[k] = cfg
+        from . import agent_files
+        agent_files.sync_profile(s,k,["memory"])
         return {}
     if op == "special_ask":
         check(
@@ -1057,6 +1060,9 @@ def run(s, lib, op, d):
                 x.update(status="Cancelled")
                 continue
             cfg = routed(context(s, lib, x["agent"]), x["kind"])
+            from . import agent_files
+            files = agent_files.context(s,x["agent"],p["id"])
+            cfg["operations"].update(duties=files["Role.md"],project_notes=files["Notes.md"])
             from . import reliability
 
             claims = {} if knowledge.advisory(x) else reliability.gate(s, x)

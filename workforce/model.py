@@ -741,7 +741,7 @@ def dispatch(s, actor, op, d, eligible=None):
         event(s, result[:3000], p["id"], actor, "result" if ok else "alert")
         if not ok:
             notify_leader(s, j)
-        if ok and j["batch"]:
+        if ok and j["batch"] and not j.get("leader_task"):
             group = [x for x in J.values() if x["batch"] == j["batch"]]
             if all(x["state"] == "done" for x in group):
                 new_job(
