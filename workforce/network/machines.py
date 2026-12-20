@@ -1,10 +1,9 @@
 """Owner-managed machines and child dispatch over the paired runtime channel."""
 
-import time, platform, os, shutil, base64, secrets, tempfile
-from pathlib import Path
+import time, platform, os, shutil, secrets
 import model, engines
 from model import check
-from . import delivery, development, governance as g, operations
+from . import delivery, governance as g, operations
 
 
 def index(s):
@@ -236,7 +235,7 @@ def route(store, s, owner, request, artifact=None):
                 for k in ("dotnet", "companion", "cpu", "memory")
             },
         )
-        from . import workspaces
+        from v2 import worktrees as workspaces
         reported=d.get("workspaces",{})
         m["workspaces"]={}
         specs={}
@@ -274,7 +273,7 @@ def route(store, s, owner, request, artifact=None):
     ):
         raise PermissionError
     if op=="workspace":
-        from . import workspaces
+        from v2 import worktrees as workspaces
         pid=d.get("project")
         p=s["projects"].get(pid)
         check(p and p["status"]=="active" and aid in p["team"] and not operations.book(s)["paused"],
@@ -345,7 +344,7 @@ def route(store, s, owner, request, artifact=None):
             if k
             in ("id", "lease", "result", "ok", "lesson", "checkpoint", "fabric_return", "recovery", "project_message", "needs_decision", "decision_id", "decision_changed", "decision_state", "assignments", "reassign", "rules")
         }
-        if job.get("paths") and (d.get("ok") or artifact) and job["state"] == "running" and artifact is not False:
+        if job.get("paths") and (d.get("ok") or artifact) and job["state"] == "running":
 
             check(
                 artifact and artifact["repo"] == job["repository"],
@@ -356,84 +355,21 @@ def route(store, s, owner, request, artifact=None):
 
 
 def exchange(store, run, key, payload):
-    # The authenticated service can request only its own child operations.
+    # Resolve membership and the requested revision inside the office transaction.
     op = payload.get("op")
-    payload=dict(payload)
-    payload.pop("verified_unchanged",None)
+    payload = dict(payload)
     data = payload.get("data", {})
+    if op == "finish":
+        check(not any(k in data for k in ("changes", "unchanged", "artifact")),
+              "Deliver committed work from an agent session.")
+    def call():
+        return run("machine_call", dict(request=payload), key)
 
-    def call(req, artifact=None):
-        return run("machine_call", dict(request=req, artifact=artifact), key)
-
-    if op not in ("workspace","source") and not (
-        op == "finish" and (data.get("changes") or data.get("unchanged"))
-    ):
-        return call(payload)
-    job = call(dict(payload,op="workspace" if op=="workspace" else "source"))
-    repo = job["repository"]
-    if op=="workspace" and not repo:
-        return dict(base="",files={})
-    if op in ("workspace","source") and job.get("resume_from"):
-        base=delivery.cache(repo)
-        revision=job["resume_from"]
-    else:
-        base, head, branch = delivery.setup(repo)
-        revision = job["resume_from"] or head
-    with (
-        delivery.checkout(base, revision) as tree,
-        tempfile.TemporaryDirectory(dir=delivery.ROOT) as tmp,
-    ):
-        work, original = development.prepare(tree, Path(tmp), revision)
-        if op in ("source","workspace"):
-            check(
-                len(original) <= 6000
-                and sum((work / f).stat().st_size for f in original) <= 24000000,
-                "Repository exceeds current Windows transfer limit.",
-            )
-            return dict(
-                base=revision,
-                files={
-                    f: base64.b64encode((work / f).read_bytes()).decode("ascii")
-                    for f in original
-                },
-            )
-        check(data["base"] == revision, "Source moved. Reconcile before delivery.")
-        if data.get("unchanged") and not data.get("changes"):
-            import hashlib,json
-            expected=hashlib.sha256(json.dumps(original,sort_keys=True).encode()).hexdigest()
-            check(expected==data["unchanged"],"Unchanged source does not match the saved Git revision.")
-            return call(payload,False)
-        for f, encoded in data["changes"].items():
-            target = delivery.file_path(work, f, job["paths"])
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(base64.b64decode(encoded, validate=True))
-        files = development.stage(work, tree, original, job["paths"])
-        checks = development.verify(
-            tree,
-            files,
-            lambda: call(
-                dict(
-                    agent=payload["agent"],
-                    op="beat",
-                    data=dict(id=job["id"], lease=data["lease"]),
-                )
-            ),
-        )
-        delivery.git(tree, "commit", "-m", "Windows task " + job["id"])
-        commit = delivery.git(tree, "rev-parse", "HEAD")
-        delivery.git(
-            base,
-            "update-ref",
-            "refs/maestro/tasks/" + job["id"] + "/" + str(job["attempt"]),
-            commit,
-        )
-        art = dict(
-            repo=repo,
-            base=revision,
-            commit=commit,
-            branch=branch,
-            files=files,
-            checks=checks,
-        )
-    call(dict(payload, op="source"))
-    return call(payload, art)
+    job = call()
+    if op not in ("workspace", "source"):
+        return job
+    if not job["repository"]:
+        return dict(repository="", base="", ref="", bundle="", sha256="")
+    result = delivery.export_bundle(job["repository"], job.get("resume_from"))
+    check(call() == job, "Project access or source changed during export.")
+    return result

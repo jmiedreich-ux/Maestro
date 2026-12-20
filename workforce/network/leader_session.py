@@ -26,7 +26,8 @@ def artifacts(s, x):
         if art:
             tips.pop(art["base"], None)
             tips[art["commit"]] = art
-    return list(tips.values())
+    from .delivery import latest_artifacts
+    return latest_artifacts(tips.values())
 
 
 def send(s, x, event):
@@ -82,11 +83,10 @@ def signal(s, p, room, msg):
 def packet(s, x, j, out):
     p = s["projects"][x["project"]]
     lead = j["agent"] == p["lead"]
-    from . import workspaces
+    from v2 import worktrees as workspaces
     out["workspace_spec"]=workspaces.describe(s,j["agent"],p["id"],x["id"])
     if lead:
-        out["team_runtime"]=[workspaces.runtime(s,i,p["id"]) for i in p["team"]]
-        out["team_runtime_scope"]="Chat and work share one persistent folder per member per project. A normal development assignment pulls its pinned revision automatically. Unchanged source is valid for build and inspection. Source pulls are available separately. Host reports describe observed state, not permission guarantees."
+        out["team_runtime"]=[workspaces.describe(s,i,p["id"]) for i in p["team"]]
     out["advisory_roles"]=settings_files.options()["advisory_roles"]
     out["approved_objective"] = x["task"]
     out["previous_deferrals"]=x.get("deferrals",[])

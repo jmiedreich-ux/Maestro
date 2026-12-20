@@ -1038,7 +1038,7 @@ def run(s, lib, op, d):
             from . import agent_files
             files = agent_files.context(s,x["agent"],p["id"])
             cfg["operations"].update(duties=files["Role.md"],project_notes=files["Notes.md"])
-            from . import workspaces
+            from v2 import worktrees as workspaces
             cfg["_workspace_spec"]=workspaces.describe(s,x["agent"],p["id"])
             x.update(
                 captured=True,

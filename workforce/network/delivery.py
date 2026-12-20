@@ -1,23 +1,12 @@
 """Build source in isolation, check exact revisions and integrate reviewed work."""
 
-import contextlib, os, subprocess, threading, time, hashlib, re, tempfile
+import base64, contextlib, secrets, os, subprocess, threading, time, hashlib, re, tempfile
 from pathlib import Path, PurePosixPath
 from model import check
 from . import source_review, sprints, github_link as gh
 
 LOCK = threading.RLock()
 ROOT = Path.home() / ".local/share/maestro-delivery"
-CODE = source_review.CODE | {
-    ".md",
-    ".xaml",
-    ".csproj",
-    ".slnx",
-    ".json",
-    ".xml",
-    ".txt",
-    ".tsx",
-    ".jsx",
-}
 
 
 def safe(name):
@@ -96,13 +85,98 @@ def setup(repo):
         if network:
             source = str(sprints.CACHE)
             branch = sprints.BRANCH
+            if gh.enabled:
+                # Update only the configured sprint branch. A divergent local
+                # branch requires reconciliation, never an implicit reset.
+                with sprints.LOCK:
+                    sprints.CACHE.mkdir(mode=0o700, parents=True, exist_ok=True)
+                    if not (sprints.CACHE / "HEAD").exists():
+                        git(sprints.CACHE, "init", "--bare")
+                    sprints.git("fetch", "--no-tags", sprints.URL, sprints.REF + ":" + sprints.REF)
         else:
             check(gh.enabled, "GitHub unavailable.")
             source = "https://github.com/" + repo + ".git"
             branch = gh.info(repo)["branch"]
         git(base, "check-ref-format", "refs/heads/" + branch)
-        git(base, "fetch", "--no-tags", source, "refs/heads/" + branch)
-        return base, git(base, "rev-parse", "FETCH_HEAD"), branch
+        remote = "refs/remotes/origin/" + branch
+        git(base, "fetch", "--no-tags", source, "refs/heads/" + branch + ":" + remote)
+        return base, git(base, "rev-parse", remote), branch
+
+
+def export_bundle(repository, revision):
+    """Export only the authorized commit and its reachable history."""
+    repo = gh.repository(repository)
+    if revision:
+        check(source_review.SHA.fullmatch(revision), "Expected a pinned source revision.")
+        base = cache(repo)
+    else:
+        base, revision, _ = setup(repo)
+    ref = "refs/maestro/export/" + secrets.token_hex(16)
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        path = str(Path(tmp) / "source.bundle")
+        with LOCK:
+            check(git(base, "cat-file", "-t", revision) == "commit",
+                  "Source revision is not a commit.")
+            git(base, "update-ref", ref, revision, "0" * 40)
+            try:
+                git(base, "bundle", "create", path, ref)
+            finally:
+                git(base, "update-ref", "-d", ref, revision)
+        git(base, "bundle", "verify", path)
+        check(git(base, "bundle", "list-heads", path) == revision + " " + ref,
+              "Unexpected Git bundle head.")
+        content = Path(path).read_bytes()
+    return dict(repository=repo, base=revision, ref=ref,
+                bundle=base64.b64encode(content).decode("ascii"),
+                sha256=hashlib.sha256(content).hexdigest())
+
+
+def _changed(root, *revisions):
+    # A rename consumes both the deleted and added path grants.
+    names = git(root, "diff", "--no-renames", "--name-only", "-z", *revisions, "--")
+    return names.rstrip("\0").split("\0") if names else []
+
+
+def _clean_tip(root):
+    tip = git(root, "rev-parse", "--verify", "HEAD^{commit}")
+    status = git(root, "status", "--porcelain=v1", "-z", "--no-renames",
+                 "--untracked-files=all", "--ignore-submodules=none")
+    if status:
+        names = [entry[3:] for entry in status.rstrip("\0").split("\0")]
+        raise ValueError("Commit or set aside these uncommitted files first: " + ", ".join(names))
+    return tip
+
+
+def session_artifact(root, repo, branch, paths, summary, checks, job):
+    """Pin the committed session tree as a single delivery commit without changing HEAD."""
+    root = Path(root).resolve()
+    allowed = validate_paths(paths)
+    check(isinstance(summary, str) and summary.strip() and "\0" not in summary,
+          "Provide a delivery summary.")
+    check(isinstance(checks, list) and all(isinstance(c, str) for c in checks),
+          "Provide a list of checks.")
+    with LOCK:
+        common = Path(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+        check(common.resolve() == cache(repo).resolve()
+              and Path(git(root, "rev-parse", "--show-toplevel")).resolve() == root,
+              "This worktree belongs to another repository.")
+        remote = "refs/remotes/origin/" + branch
+        git(root, "check-ref-format", remote)
+        tip = _clean_tip(root)
+        base = git(root, "merge-base", remote, tip)
+        files = _changed(root, base, tip)
+        check(files, "No committed changes to deliver.")
+        for name in files:
+            safe(name)
+            check(any(name == path or name.startswith(path + "/") for path in allowed),
+                  "File outside granted paths: " + name)
+        commit = git(root, "commit-tree", tip + "^{tree}", "-p", base, "-m", summary)
+        ref = "refs/maestro/tasks/" + job + "/" + commit
+        git(root, "check-ref-format", ref)
+        check(_clean_tip(root) == tip, "The session branch changed. Review the new tip.")
+        git(common, "update-ref", ref, commit)
+    return dict(repo=repo, base=base, commit=commit, branch=branch, files=files, checks=list(checks),
+                captured_at=time.time_ns())
 
 
 @contextlib.contextmanager
@@ -117,93 +191,6 @@ def checkout(base, sha):
         finally:
             with LOCK:
                 git(base, "worktree", "remove", "--force", str(tree))
-
-
-def file_path(tree, name, allowed):
-    from .settings_files import source_options
-    safe(name)
-    check(
-        PurePosixPath(name).suffix.lower() in CODE
-        and any(name == p or name.startswith(p + "/") for p in allowed),
-        "File outside reserved source paths.",
-    )
-    path = tree / name
-    check(
-        path.resolve() == path
-        and tree in path.parents
-        and (not path.exists() or path.is_file() and path.stat().st_size <= source_options()["file_bytes"]),
-        "Unexpected file type or size.",
-    )
-    return path
-
-
-@contextlib.contextmanager
-def review_sources(artifacts):
-    """Materialize exact server receipts, never the Leader's unrelated worktree."""
-    from . import development
-    with tempfile.TemporaryDirectory(dir=ROOT) as folder:
-        root = Path(folder)
-        index = []
-        for i, art in enumerate(artifacts):
-            base = cache(art["repo"])
-            rev = art["commit"]
-            check(source_review.SHA.fullmatch(rev) and
-                  git(base, "rev-parse", rev + "^") == art["base"],
-                  "Task revision does not match its recorded parent.")
-            dest = root / str(i + 1)
-            dest.mkdir()
-            with checkout(base, rev) as tree:
-                work, files = development.prepare(tree, dest, rev)
-                check(set(art["files"]) <= files.keys(), "Missing reviewed source.")
-            (dest / "baseline.json").unlink()
-            index.append(dict(path="." if len(artifacts) == 1 else str(work.relative_to(root)), revision=rev,
-                              parent=art["base"], files=art["files"], checks=art["checks"]))
-        yield (root if len(index) > 1 else root / "1" / "work"), index
-
-
-
-def run(cfg, root, bundle, beat):
-    import engines, worker
-
-    execution = bundle["execution"]
-    spec = execution["route"]
-    tools = engines.discover()
-    check(
-        spec["runtime"] in engines.TOOLS,
-        "No controlled development adapter for this model.",
-    )
-    config = dict(
-        cfg,
-        **spec,
-        command=engines.command(spec, tools, bundle.get("cli_options")),
-        timeout=max(1,execution["deadline"]-time.time()) if execution["deadline"] else None,
-    )
-    from . import development, crew
-
-    job = bundle["job"]
-    from . import workspaces
-    if execution["approved_paths"]:
-        return development.develop(bundle,tools,beat)
-    spec=dict(bundle.get("workspace_spec") or dict(agent=job["agent"],project=job["project"],repo="",revision=""))
-    if job.get("pull"):
-        spec.update(repo=job["repository"],revision="" if job["pull"]=="head" else job["pull"])
-    arts=execution.get("review_sources",[])
-    if len(arts)==1 and not job.get("pull"):
-        spec.update(repo=arts[0]["repo"],revision=arts[0]["commit"])
-    with workspaces.project(spec) as (work,revision):
-        bundle["checkout"]=dict(folder=str(work),revision=revision)
-        if len(arts)>1 and not job.get("pull"):
-            for art in arts:
-                dst=workspaces.path(job["agent"],job["project"])/"branches"/art["commit"]
-                with worker.project_lock(dst),checkout(cache(art["repo"]),art["commit"]) as tree:
-                    workspaces.refresh(dst,tree,art["commit"])
-        bundle["source_review"]=dict(revision=revision,revisions=[
-            dict(revision=a["commit"],parent=a["base"],files=a["files"],path="." if a["commit"]==revision else "../branches/"+a["commit"]+"/code")
-            for a in arts if not job.get("pull")],
-            instructions="Persistent project folder. Source is pulled through the runtime. Git metadata is separate. Inspect without editing unless assigned write paths.")
-        if spec["runtime"] in ("Codex CLI","Claude Code CLI") and (job["agent"]==bundle["project"]["lead"] or job.get("leader_task")):
-            return crew.run(bundle,work,tools,beat)
-        return worker.run_cli(config, work, bundle, beat)
 
 
 def patch(artifact, source):
@@ -257,6 +244,18 @@ def cohort(s, ref):
     ]
 
 
+def latest_artifacts(artifacts):
+    """Session squashes contain the entire change. Keep older incremental jobs intact."""
+    rows = list(artifacts)
+    latest = {}
+    for index, art in enumerate(rows):
+        sid = art.get("session")
+        if sid:
+            latest[sid] = max(latest.get(sid, (0, -1)), (art.get("captured_at", 0), index))
+    return [art for index, art in enumerate(rows)
+            if not art.get("session") or latest[art["session"]][1] == index]
+
+
 def payload(s, name, ref):
     if name == "Backup":
         return {}
@@ -284,8 +283,10 @@ def payload(s, name, ref):
                   for v,m in zip(rows,merges)), "Every included assignment needs matching Leader sign-off.")
     return dict(
         merge=merges[0]["target"] if merges and all(merges) else "",
-        artifacts=[a for j in ids if j.get("artifact")
-                   for a in [*j.get("prior_artifacts", []), j["artifact"]]],
+        artifacts=latest_artifacts(
+            a for j in ids if j.get("artifact")
+            for a in [*j.get("prior_artifacts", []), j["artifact"]]
+        ),
         publish=bool(
             rows
             and rows[0]["sprint"]
@@ -313,15 +314,11 @@ def execute(event, data):
             )
             check(
                 source_review.SHA.fullmatch(a["commit"])
-                and git(base, "rev-parse", a["commit"] + "^") == a["base"],
+                and git(base, "show", "-s", "--format=%P", a["commit"]) == a["base"],
                 "Task commit ancestry changed.",
             )
             check(
-                set(
-                    git(base, "diff", "--name-only", "-z", a["base"], a["commit"])
-                    .strip("\0")
-                    .split("\0")
-                )
+                set(_changed(base, a["base"], a["commit"]))
                 == set(a.get("delta_files", a["files"])),
                 "Commit and approved file list differ.",
             )
@@ -335,9 +332,9 @@ def execute(event, data):
         git(tree, "diff", "--cached", "--check")
         from . import development
 
-        files = (
-            git(tree, "diff", "--cached", "--name-only", "-z").strip("\0").split("\0")
-        )
+        files = _changed(tree, "--cached")
+        for name in files:
+            safe(name)
         checks = development.verify(tree, files, lambda: None)
         git(tree, "commit", "-m", "Integrated Maestro scope " + event["ref"])
         revision = git(tree, "rev-parse", "HEAD")

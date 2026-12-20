@@ -559,6 +559,79 @@ window.maestroNetwork = (() => {
   });
 
 
+  let hostSnapshot, hostRead;
+  const toolNames={git:"Git",python:"Python",node:"Node.js",dotnet:".NET",codex:"Codex",claude:"Claude Code"};
+  function diskSize(bytes){
+    if(!Number.isFinite(bytes)||bytes<0)return "Size unavailable";
+    let i=0;
+    while(bytes>=1024&&i<4){bytes/=1024;i++;}
+    return bytes.toLocaleString(undefined,{maximumFractionDigits:i?1:0})+" "+["B","KiB","MiB","GiB","TiB"][i];
+  }
+  function treeLabel(t){
+    return [P[t.project]?.name||t.project,A[t.agent]?.name||t.agent].filter(Boolean).join(" · ")||"Worktree";
+  }
+  function hostDetails(){
+    const tools=Object.entries(toolNames).map(([key,name])=>{
+      const version=hostSnapshot?.tools[key],login=hostSnapshot?.login[key];
+      const status=login===true?"Signed in":login===false?"Signed out":login;
+      return '<div class="host-tool"><b>'+name+'</b><span>'+esc(version||"Not detected")+
+        (status?'<small>'+esc(status)+'</small>':"")+'</span></div>';
+    }).join("");
+    const trees=(hostSnapshot?.worktrees||[]).map(t=>
+      '<div class="host-tree" data-stable="'+esc(t.session)+'"><div><b>'+esc(treeLabel(t))+'</b>'+
+      '<small>'+esc([t.closed?"Closed":"Open",diskSize(t.size),t.delivered?"Delivered":"Not delivered"].join(" · "))+'</small>'+
+      '<code>'+esc(t.folder)+'</code>'+(t.dirty?pill("Uncommitted changes","warn"):"")+'</div>'+
+      (t.closed?'<button type="button" class="link" data-tree-remove="'+esc(t.session)+'">Remove</button>':"")+'</div>'
+    ).join("");
+    const section=(label,body)=>'<details class="host-observed" data-stable="'+label+'"><summary>'+label+
+      '</summary><div aria-live="polite">'+(hostSnapshot?body:'<small>Checking this machine…</small>')+'</div></details>';
+    return section("Detected tools",tools)+section("Retained worktrees",trees||"<small>No retained worktrees.</small>");
+  }
+  async function readHost(){
+    if(hostRead)return hostRead;
+    hostRead=request("GET","runtime/host").then(data=>{
+      hostSnapshot=data;
+      const node=document.querySelector("#host-observations");
+      if(node)window.livePatch(node,hostDetails());
+      return data;
+    }).catch(err=>{
+      hostSnapshot=null;
+      for(const node of document.querySelectorAll(".host-observed>div"))
+        node.innerHTML='<small>'+esc(err.message)+'</small><button type="button" class="link" data-host-retry>Retry</button>';
+      throw err;
+    }).finally(()=>{hostRead=null;});
+    return hostRead;
+  }
+  document.addEventListener("toggle",e=>{
+    if(e.target.matches(".host-observed[open]"))readHost().catch(()=>{});
+  },true);
+  document.addEventListener("click",async e=>{
+    if(e.target.closest("[data-host-retry]"))return readHost().catch(()=>{});
+    const button=e.target.closest("[data-tree-remove]");
+    if(!button)return;
+    const session=button.dataset.treeRemove;
+    button.disabled=true;
+    try{
+      const data=await readHost();
+      if(!document.querySelector("#host-observations"))return;
+      const tree=data.worktrees.find(t=>t.session===session&&t.closed);
+      if(!tree)return toast("This worktree is no longer available for removal.");
+      show("Remove worktree?",'<p>'+esc(treeLabel(tree))+' · '+diskSize(tree.size)+'</p>'+
+        '<code class="host-folder">'+esc(tree.folder)+'</code>'+
+        (tree.dirty?'<p role="alert"><strong>Uncommitted changes will be lost.</strong></p>':"")+
+        (tree.delivered?"":"<p>This work has not been delivered.</p>")+
+        '<p>This permanently removes the local worktree and its files.</p>',
+        "Remove worktree",async()=>{
+          await request("POST","runtime/worktrees/"+encodeURIComponent(session)+"/remove",{confirm:session});
+          modal.close();
+          toast("Worktree removed.");
+          hostSnapshot=null;
+          await readHost().catch(()=>{});
+        });
+    }catch(err){toast(err.message);}
+    finally{button.disabled=false;}
+  });
+
   function machines(){
     if(location.hash.split("/")[2]==="runtime")return cliPage();
     const cards=(state.machines||[]).map(h=>{
@@ -567,6 +640,7 @@ window.maestroNetwork = (() => {
       return '<section class="panel pad host-card"><div class="row"><h2>'+esc(h.name)+'</h2>'+pill(h.ready?"Ready":h.online?"Connected":"Offline",h.ready?"good":"")+'</div><small>'+esc(h.os+" · "+h.hostname+" · "+(h.id==="server"?"Server ":"Runtime ")+h.version)+'</small>'+
         '<p>'+esc(capabilities.join(" · "))+'</p><small>'+esc((h.tools||[]).join(" · ")||"Waiting for development tools")+'</small><h3>Agents · '+list.length+'</h3>'+
         list.map(a=>'<a class="host-line" href="'+href(a)+'">'+avatar(a)+'<span>'+esc(a.name)+'<small>'+esc(a.role)+'</small></span></a>').join("")+
+        (h.id==="server"?'<div id="host-observations">'+hostDetails()+'</div>':"")+
         '<div class="cr-actions">'+(h.ready?btn("newDev","Add developer","plus","primary",h.id):'<small>Connect this machine to add developers.</small>')+
         (h.tools?.some(k=>cliGroups[k])?'<a href="'+cliLink(h)+'">Runtime settings ›</a>':"")+'</div></section>';
     }).join("");

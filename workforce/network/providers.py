@@ -407,8 +407,8 @@ def invoke(name, effort, prompt, source, images=(), runtime_options=None, worksp
             json.dumps(dict(type="user", message=dict(role="user", content=blocks)))
             + "\n"
         )
-    from . import workspaces
-    with workspaces.project(workspace_spec) as (cwd, revision):
+    from v2 import worktrees as workspaces
+    with workspaces.review(workspace_spec) as (cwd, revision):
         res = subprocess.run(
             cmd,
             input=payload.encode(),

@@ -314,6 +314,29 @@ def create_api(hub):
     async def subscribe(req: Request, data: dict, cred=Depends(bearer)):
         return await hub.sessions.subscribe(req.headers["X-Peer"], cred.credentials, data)
 
+    @api.get("/runtime/host")
+    async def host_details():
+        import asyncio
+        from v2 import worktrees
+        rows = await hub.sessions.store.worktrees()
+        def inspect():
+            result = worktrees.details()
+            result["worktrees"] = [data for row in rows
+                if (data := worktrees.inventory(hub.sessions.manager.home,row))]
+            return result
+        return await asyncio.to_thread(inspect)
+
+    @api.post("/runtime/worktrees/{session}/remove")
+    async def remove_checkout(session:str, data:dict):
+        import asyncio
+        from v2 import worktrees
+        rows = await hub.sessions.store.worktrees()
+        target = next((r for r in rows if r["id"]==session), None)
+        if not target or data.get("confirm") != session:
+            raise ValueError("Confirm the retained worktree to remove.")
+        await asyncio.to_thread(worktrees.remove,hub.sessions.manager.home,target)
+        return {"removed":session}
+
     @api.get("/requests")
     async def requests():
         return {"requests": await hub.sessions.store.requests()}

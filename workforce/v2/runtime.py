@@ -12,6 +12,8 @@ from .base import SessionSpec, instructions
 from .manager import Manager
 from .codex import Codex
 from .store import Store
+from . import worktrees
+import uuid
 
 LOG = logging.getLogger("maestro.sessions")
 
@@ -37,6 +39,22 @@ def available(a):
 def transition(s, op, d):
     from network import conversations as c, machines, agent_files, topics
     import model
+    if op == "v2_artifact":
+        from network import governance, operations
+        job = s["jobs"][d["job"]]
+        project = s["projects"][job["project"]]
+        plan = operations.book(s)["plans"][job["assignment"]]
+        if (job["agent"] != d["agent"] or job.get("session_id") != d["session"] or
+                project["status"] != "active" or governance.protected(project) or
+                not governance.scoped_writer(s,plan,job)):
+            raise PermissionError("This session has no write grant for that assignment.")
+        spec = dict(repo=governance.project_repo(project), paths=job["paths"])
+        if "artifact" in d:
+            if d["grant"] != spec:
+                raise PermissionError("Grant changed before delivery.")
+            job["artifact"] = d["artifact"]
+            plan.pop("merge",None)
+        return spec
     if op == "v2_pending":
         return [(room, m["id"], m["target"], m["v2_delivery"] == "retry")
                 for room, messages in c.book(s)["rooms"].items() for m in messages
@@ -82,12 +100,25 @@ def transition(s, op, d):
         options.setdefault("permission", "auto")
     else:
         options.setdefault("approval", "on-request" if options.get("sandbox") == "read-only" else "review")
+    from network import governance
+    repo = governance.project_repo(p) if p and p.get("repo") else ""
+    readonly = bool(p and governance.protected(p))
+    grants = sorted({path for j in s["jobs"].values()
+                     if p and j["project"] == p["id"] and j["agent"] == aid
+                     and j.get("state") in ("queued","running") for path in j.get("paths",[])})
+    if readonly:
+        if provider == "claude":
+            options["permission"] = "plan"
+        else:
+            options.update(sandbox="read-only", approval="on-request", network="off")
     docs = agent_files.context(s, aid, p["id"] if p else "")
     team = [s["agents"][k] for k in p["team"]] if p else [a]
     intro = instructions(a["name"], a["role"], p["name"] if p else "private workspace",
                          p["goal"] if p else "", team, docs["Role.md"], (p or {}).get("rules", ""),
                          docs["Memory.md"], docs.get("Leader Rules.md", ""))
-    info = dict(agent=aid, provider=provider, model=route["model"], effort=route["level"], instructions=intro,
+    if repo:
+        intro += "\nApproved delivery paths: " + (", ".join(grants) if grants and not readonly else "none")
+    info = dict(agent=aid, name=a["name"], repo=repo, readonly=readonly, provider=provider, model=route["model"], effort=route["level"], instructions=intro,
                 options=options, project=(p or {}).get("id", ""))
     if restoring:
         return info
@@ -109,11 +140,13 @@ class Runtime:
         self.store = Store(hub.home, self.post)
         home = hub.home / "sessions"
         def adapter(spec):
+            env = worktrees.environment(spec.author or spec.agent_id, spec.agent_id)
             if spec.provider == "claude":
                 from .claude import Claude
                 import engines
-                return Claude(executable=engines.discover()["Claude Code CLI"], log_dir=home / "logs")
-            return Codex(log_dir=home / "logs")
+                return Claude(executable=engines.discover()["Claude Code CLI"], log_dir=home / "logs", env=env)
+            import engines
+            return Codex(executable=engines.discover()["Codex CLI"],log_dir=home / "logs",env=env)
         self.manager = Manager(home, factory or adapter)
         self.subscribers = {}
         self.partials = {}
@@ -145,7 +178,8 @@ class Runtime:
                 info = await asyncio.to_thread(self.hub.store.run, "v2_input",
                                                dict(room=row["room"], restore=row["agent"]))
                 if info:
-                    specs[row["id"]] = self.spec(row["room"], info, row["id"])
+                    folder = await asyncio.to_thread(worktrees.verify, self.manager.home, row, info)
+                    specs[row["id"]] = self.spec(row["room"], info, row["id"], folder)
             except (KeyError, ValueError):
                 LOG.warning("Session no longer available for this participant")
         await self.manager.restore(lambda row: specs.get(row["id"]))
@@ -193,11 +227,39 @@ class Runtime:
                 LOG.exception("Reconnecting the session journal")
             await asyncio.sleep(1)
 
-    def spec(self, room, info, sid=""):
-        root = self.manager.home / "work" / hashlib.sha256(room.encode()).hexdigest()
+    async def prepare(self, room, info, reset=False):
+        old = await self.store.current(info["agent"], room)
+        if old and old["provider"] != info["provider"]:
+            reset = True
+        if old and not reset:
+            sid = old["id"]
+            root = await asyncio.to_thread(worktrees.verify, self.manager.home, old, info)
+        else:
+            sid = "s_"+uuid.uuid4().hex
+            root = None
+        if root and info["project"] and root.name != sid:
+            raise ValueError("This chat predates session worktrees. Start a new session to keep the original files.")
+        current = self.manager.rooms.get((info["agent"], room))
+        if (info["project"] or reset) and not (root and current and current.state in ("Working","Waiting on owner")):
+            try:
+                root = await asyncio.to_thread(worktrees.prepare, self.manager.home, info["project"],
+                        info["agent"], sid, info["repo"], readonly=info["readonly"])
+            except ValueError:
+                from network import delivery
+                if (not root or not info["repo"] or not (root/".git").is_file() or
+                    Path(worktrees.git(root, "rev-parse","--path-format=absolute","--git-common-dir")).resolve()
+                    != delivery.cache(info["repo"]).resolve()):
+                    raise
+                LOG.warning("Continuing from existing worktree while repository refresh is unavailable")
+        spec = self.spec(room, info, sid, root)
+        spec.session_id = await self.store.ensure(spec, reset=reset)
+        return spec
+
+    def spec(self, room, info, sid="", root=None):
+        root = root or self.manager.home / "work" / hashlib.sha256(room.encode()).hexdigest()
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         opts = info["options"]
-        return SessionSpec(sid, info["agent"], room, host="local", cwd=root,
+        return SessionSpec(sid, info["agent"], room, host="local", cwd=root, author=info["name"],
                            instructions=info["instructions"], project=info["project"],
                            provider=info["provider"], permission=opts.get("approval") or opts["permission"], options=opts,
                            model=info["model"], effort=info["effort"])
@@ -240,11 +302,10 @@ class Runtime:
                 if not info:
                     self.hub.changed()
                     return
-                spec = self.spec(room, info)
-                current = self.manager.rooms.get((spec.agent_id, room))
-                if current and current.spec.provider != spec.provider:
+                current = self.manager.rooms.get((info["agent"], room))
+                if current and current.spec.provider != info["provider"]:
                     await current.close()
-                spec.session_id = await self.store.ensure(spec)
+                spec = await self.prepare(room, info)
                 session = self.manager.session(spec)
                 await session.options(spec.options)
                 await session.configure(spec.model, spec.effort, spec.permission, spec.instructions)
@@ -272,6 +333,35 @@ class Runtime:
             except Exception as exc:
                 LOG.exception("Delivery failed")
                 await self.status(room, [mid], "failed", str(exc)[:320])
+
+    async def capture(self, sid, job, summary, checks=()):
+        from network import delivery
+        binding = await self.store.lookup(sid)
+        if binding["closed"]:
+            raise ValueError("This session is closed.")
+        data = dict(agent=binding["agent"], session=sid, job=job)
+        grant = await asyncio.to_thread(self.hub.store.run, "v2_artifact", data)
+        _, _, branch = await asyncio.to_thread(delivery.setup, grant["repo"])
+        root = Path(binding["folder"])
+        tip = await asyncio.to_thread(worktrees.git, root, "rev-parse", "HEAD")
+        artifact = await asyncio.to_thread(delivery.session_artifact, root, grant["repo"], branch,
+                                           grant["paths"], summary, list(checks), job)
+        if tip != await asyncio.to_thread(worktrees.git,root,"rev-parse","HEAD"):
+            raise ValueError("The branch moved during delivery.")
+        artifact.update(session=sid, session_tip=tip)
+        await asyncio.to_thread(self.hub.store.run, "v2_artifact", dict(data,grant=grant,artifact=artifact))
+        return artifact
+
+    async def delivery_complete(self, artifacts, revision):
+        for item in artifacts:
+            if "session_tip" not in item:
+                continue
+            await self.store.delivered(item["session"], item["session_tip"])
+            binding = await self.store.lookup(item["session"])
+            session = self.manager.rooms.get((binding["agent"], binding["room"]))
+            if session and session.id == item["session"]:
+                await session.deliver("Delivery completed. New head: " + revision,
+                                      "delivery-"+revision, "system")
 
     async def control(self, room, data, device):
         import shlex
@@ -307,8 +397,8 @@ class Runtime:
                 await session.start()
             elif action == "new":
                 await session.close()
-                spec = replace(session.spec, session_id="", provider_session_id="")
-                spec.session_id = await self.store.ensure(spec, reset=True)
+                info = await asyncio.to_thread(self.hub.store.run,"v2_input",dict(room=room,restore=row["agent"]))
+                spec = await self.prepare(room, info, reset=True)
                 new = self.manager.session(spec, reset=True)
                 new.transition("Asleep")
                 return {"session": new.id}

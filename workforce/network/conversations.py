@@ -1085,7 +1085,7 @@ class Workspace(model.Store):
                 out["cli_options"]=machines.settings_for(s,actor,runtime)
                 out["job"]["cli_options"]=out["cli_options"]
                 if not out.get("workspace_spec"):
-                    from . import workspaces
+                    from v2 import worktrees as workspaces
                     out["workspace_spec"]=workspaces.describe(s,actor,p["id"],out["job"].get("assignment",""))
             from . import reliability
 
@@ -1129,11 +1129,6 @@ class Workspace(model.Store):
         if local and op == "finish":
             self.notify()
         return out
-
-    def perform_scope(self, cfg, root, bundle, beat):
-        from . import delivery
-
-        return delivery.run(cfg, root, bundle, beat)
 
     def notify(self):
         pass

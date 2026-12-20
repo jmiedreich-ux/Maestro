@@ -454,6 +454,17 @@ html #mc-panel.quick-menu button[data-talk]:is(:hover,:focus-visible) {backgroun
 .host-line{display:flex;align-items:center;gap:12px;padding:10px 0;color:inherit}
 .host-line small,.host-card small{display:block}
 .host-card button{margin-top:14px;min-height:44px}
+#host-observations{margin-top:12px;border-bottom:1px solid var(--border)}
+.host-observed{border-top:1px solid var(--border);font-size:14px}
+.host-observed summary{padding:13px 0;font-weight:600;cursor:pointer}
+.host-observed>div{padding-bottom:10px}
+.host-tool,.host-tree{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0}
+.host-tool span{text-align:right}
+.host-tree+.host-tree{border-top:1px solid var(--border)}
+.host-tree>div{min-width:0}
+.host-tree code,.host-folder{display:block;overflow-wrap:anywhere;white-space:pre-wrap;font:13px/1.5 ui-monospace,monospace;margin:5px 0}
+.host-card .host-observed button{margin:0;width:auto;flex:none;min-height:44px}
+@media(max-width:480px){.host-tree{flex-direction:column;align-items:flex-start;gap:0}.host-tree button{align-self:flex-end}}
 .host-form fieldset{min-width:0;border:1px solid var(--line);border-radius:12px}
 .host-form .check{min-height:44px;overflow-wrap:anywhere}
 .host-form select,.host-form textarea,.host-form input:not([type=checkbox]){width:100%;min-width:0;font-size:16px}

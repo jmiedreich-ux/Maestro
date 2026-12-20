@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS sessions(
     opened REAL, used REAL, closed REAL);
 CREATE UNIQUE INDEX IF NOT EXISTS one_open_session ON sessions(agent,room) WHERE closed IS NULL;
 CREATE INDEX IF NOT EXISTS by_room ON sessions(room,opened);
+CREATE TABLE IF NOT EXISTS delivered(session TEXT PRIMARY KEY, revision TEXT);
 CREATE TABLE IF NOT EXISTS turns(
     id TEXT PRIMARY KEY, session TEXT NOT NULL REFERENCES sessions(id),
     provider_turn TEXT, trigger TEXT NOT NULL, messages TEXT NOT NULL, assignment TEXT,
@@ -142,7 +143,9 @@ class Store:
             if row["folder"] != folder or row["project"] != spec.project:
                 raise ValueError("The existing session belongs to another folder or project.")
             return row["id"]
-        sid = spec.session_id if not reset else ""
+        sid = spec.session_id
+        if sid and db.execute("SELECT 1 FROM sessions WHERE id=?", (sid,)).fetchone():
+            sid = ""
         sid = sid or "s_" + uuid.uuid4().hex
         db.execute("""INSERT INTO sessions(id,agent,room,project,host,provider,provider_session,
                     folder,state,model,effort,permission,rules_hash,opened,used)
@@ -158,6 +161,22 @@ class Store:
         if not row:
             raise KeyError("Unknown session")
         return row
+
+    async def worktrees(self):
+        def rows(db):
+            return [dict(r) for r in db.execute("""SELECT s.*,d.revision AS delivered FROM sessions s
+                LEFT JOIN delivered d ON s.id=d.session WHERE s.host='local' AND s.project<>''""")]
+        return await self._run(rows)
+
+    async def delivered(self, sid, revision):
+        await self._run(lambda db: db.execute("INSERT OR REPLACE INTO delivered VALUES(?,?)", (sid,revision)))
+
+    async def current(self, aid, room):
+        def row(db):
+            value = db.execute("SELECT * FROM sessions WHERE agent=? AND room=? AND closed IS NULL",
+                               (aid,room)).fetchone()
+            return dict(value) if value else None
+        return await self._run(row)
 
     async def requests(self):
         def read(db):

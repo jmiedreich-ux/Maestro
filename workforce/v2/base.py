@@ -24,6 +24,7 @@ class SessionSpec:
     tools_socket: str = ""
     host: str = ""
     project: str = ""
+    author: str = ""
 
 
 @dataclass

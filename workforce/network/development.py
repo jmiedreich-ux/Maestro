@@ -1,98 +1,8 @@
-"""Isolated source, resumable work, host-run checks and exact-tree handoff."""
+"""Verify an integrated Git tree before delivery."""
 
-import json, subprocess, hashlib, stat, shutil, time, tempfile
-from . import crew, delivery as d
+import json, subprocess, time, tempfile
+from . import delivery as d
 from model import check
-
-
-def inventory(root):
-    result = {}
-    for path in root.rglob("*"):
-        mode = path.lstat().st_mode
-        check(not stat.S_ISLNK(mode), "Links cannot be delivered.")
-        if stat.S_ISDIR(mode):
-            continue
-        check(
-            stat.S_ISREG(mode)
-            and path.stat().st_nlink == 1
-            and path.stat().st_size <= 16000000,
-            "Unsupported working file.",
-        )
-        result[path.relative_to(root).as_posix()] = hashlib.sha256(
-            path.read_bytes()
-        ).hexdigest()
-    return result
-
-
-def prepare(tree, folder, base):
-    root = folder / "work"
-    if (folder / "baseline.json").exists():
-        meta = json.loads((folder / "baseline.json").read_text())
-        check(
-            meta["base"] == base and root.is_dir() and not root.is_symlink(),
-            "Saved work needs a baseline check.",
-        )
-        return root, meta["files"]
-    check(not root.exists(), "Incomplete checkout. Preserve it for inspection.")
-    root.mkdir()
-    for name in d.git(tree, "ls-files", "-z").rstrip("\0").split("\0"):
-        src = tree / name
-        if (
-            d.source_review.SENSITIVE.search(name)
-            or not src.is_file()
-            or src.resolve() != src
-            or src.stat().st_size > 16000000
-        ):
-            continue
-        target = root / name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(src, target)
-    files = inventory(root)
-    crew.saved(folder / "baseline.json", dict(base=base, files=files))
-    return root, files
-
-
-def stage(root, tree, original, paths):
-    current = inventory(root)
-    changed = sorted(
-        k for k in current.keys() | original.keys() if current.get(k) != original.get(k)
-    )
-    from .settings_files import source_options
-    settings=source_options()
-    check(changed and (not settings["files"] or len(changed)<=settings["files"]), "Check changed file count in Source check.")
-    for name in changed:
-        target = d.file_path(tree, name, paths)
-        check(
-            name in current and (target.exists() == (name in original)),
-            "Missing, hidden or deleted source.",
-        )
-        data = (root / name).read_bytes()
-        check(
-            len(data) <= settings["file_bytes"] and b"\0" not in data, "Expected a bounded text change."
-        )
-        text = data.decode()
-        old = target.read_text() if target.exists() else ""
-        previous = set(old.splitlines())
-        check(
-            not any(
-                d.source_review.RISK.search(line)
-                for line in text.splitlines()
-                if line not in previous
-            ),
-            "Check changed lines for private data.",
-        )
-        target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        target.write_bytes(data)
-    d.git(tree, "add", "--", *changed)
-    check(
-        set(
-            d.git(tree, "diff", "--cached", "--name-only", "-z").strip("\0").split("\0")
-        )
-        == set(changed),
-        "Unexpected source changes.",
-    )
-    d.git(tree, "diff", "--cached", "--check")
-    return changed
 
 
 def isolated(tree, argv, beat):
@@ -184,8 +94,16 @@ def verify(tree, files, beat):
     from .settings_files import source_options
     settings=source_options()
     checks = []
+    binary = set()
+    if settings["syntax_checks"]:
+        stats = d.git(tree, "diff", "--cached", "--no-renames", "--numstat", "-z", "--")
+        binary = {row[4:] for row in stats.split("\0") if row.startswith("-\t-\t")}
     for name in (files if settings["syntax_checks"] else []):
         path = tree / d.safe(name)
+        # Git still verifies the full index, including deletions and binary
+        # blobs. Only present, regular text files have syntax to check.
+        if name in binary or path.resolve() != path or not path.is_file():
+            continue
         ext = path.suffix.lower()
         if ext == ".py":
             compile(path.read_bytes(), name, "exec")
@@ -232,53 +150,3 @@ def verify(tree, files, beat):
         )
         checks.append("Runtime Client package integrity")
     return sorted(set(checks)) or ["Git diff only"]
-
-
-def develop(bundle, tools, beat):
-    j = bundle["job"]
-    repo = j["repository"]
-    paths = bundle["execution"]["approved_paths"]
-    base, head, branch = d.setup(repo)
-    baseline = j.get("resume_from") or bundle["execution"].get("base") or head
-    from . import workspaces
-    import worker
-    folder=workspaces.path(j["agent"],j["project"])
-    with worker.project_lock(folder),d.checkout(base,baseline) as tree:
-        root=workspaces.refresh(folder,tree,baseline)
-        original=json.loads((folder/"checkout.json").read_bytes())["files"]
-        bundle["checkout"]=dict(folder=str(root),revision=baseline)
-        bundle["delivery_target"]=dict(paths=paths,temporary_directory="/tmp",git_metadata=False)
-        beat()
-        answer = crew.run(bundle, root, tools, beat, True)
-        if answer.get("assignments"):
-            check(
-                inventory(root) == original,
-                "Work in progress retained. Do not mix edits and delegation.",
-            )
-            return answer
-        # An inspection may legitimately return findings without a patch.
-        if inventory(root) == original:
-            return answer
-        if not answer.get("ok", True):
-            return answer
-        beat()
-        files = stage(root, tree, original, paths)
-        checks = verify(tree, files, beat)
-        beat()
-        d.git(tree, "commit", "-m", "Maestro task " + j["id"])
-        commit = d.git(tree, "rev-parse", "HEAD")
-        d.git(
-            base,
-            "update-ref",
-            "refs/maestro/tasks/" + j["id"] + "/" + str(j["attempt"]),
-            commit,
-        )
-        answer["artifact"] = dict(
-            commit=commit,
-            base=baseline,
-            branch=branch,
-            files=files,
-            repo=repo,
-            checks=checks,
-        )
-        return answer
