@@ -1019,11 +1019,11 @@ window.talk = (() => {
       action("copyMessage","Copy text",m.id,"");
     if(!wide()||$(".ds-layout")){
       const menu=document.createElement("template");menu.innerHTML=controls;
-      const common=["reply","convert","createIssue","defer","copyMessage","resolve","handled"];
+      const common=["reply","thread","convert","createIssue","defer","copyMessage","resolve","handled"];
       const all=Array.from(menu.content.children);
       const choices=all.filter(b=>secondary!==common.includes(b.dataset.talk));
       return window.chatView.sheet(secondary?"More actions":"Message actions",choices.map(b=>b.outerHTML).join("")+
-        (secondary||choices.length===all.length?"":action("other","More actions…",m.id,"")),"sheet",anchor);
+        (secondary||choices.length===all.length?"":action("other","More actions",m.id,"")),"sheet",anchor);
     }
     window.chatView.sheet("Message actions",controls,"sheet",anchor);
   }
@@ -1141,7 +1141,7 @@ window.talk = (() => {
       ? (topic?esc(agentName(p.lead))+" coordinates replies. Type @ to ask someone directly.":"Type @ to mention a participant.")
       : agent?.history ? "Private reply using "+esc(agent.model) : !ready(agent)
         ? "The agent is unavailable. Your message will wait up to an hour for a reply."
-        : "Replies use your model account. Your assignment allowance stays the same.";
+        : "Replies use your model account.";
     const desktop=left===null;
     const form = topic?.state==="Completed"?'<div class="tc-block">Completed · '+action("topicState","Reopen conversation","Active")+'</div>':blocked
       ? '<div class="tc-block">Read only · ' +
@@ -1167,7 +1167,7 @@ window.talk = (() => {
     const log = $("#tc-log");
     if (!log) return;
     const root = thread&&findMessage(thread);
-    $("#tc-thread").innerHTML = thread ? action("back", "← All messages") : "";
+    $("#tc-thread").innerHTML = thread ? action("back", "← Back to conversation") : "";
     const selected=members();
     const inside=history.filter(x=>{
       if(thread)return x.id===thread||x.parent===thread;
@@ -1193,12 +1193,13 @@ window.talk = (() => {
               ? '<div class="tc-day">' + (!wide()&&date===day(Date.now()/1000)?"Today":date) + "</div>"
               : "";
           if(firstNew===m)head+='<div class="chat-unread">New messages</div>';
-          const adjacent=prev?.id===m.reply_to;
+
           prev = m;
           const captain = m.author === "captain" && !m.system;
           const replies = history.filter((x) => x.parent === m.id);
-          const status = {
-            waiting: "Waiting for " + agentName(m.target),
+          const turn=info(room).leader_turns?.[m.id];
+          const status = turn?(turn==="running"?agentName(m.target)+" is working on this":"Received · queued for "+agentName(m.target)):{
+            waiting: "Received · queued for " + agentName(m.target),
             answering: agentName(m.target) + " is responding",
             failed: "No reply received",
             cancelled: "Reply cancelled",
@@ -1208,11 +1209,23 @@ window.talk = (() => {
               esc(state.owner.slice(0, 1).toUpperCase()) +
               "</span>"
             : avatar(person(m.author));
-          const ref=m.reply_to&&history.find(x=>x.id===m.reply_to);
-          const controls=(!thread&&replies.length?action("thread",replies.length+(replies.length===1?" reply":" replies")+count(replies.filter(x=>!x.seen).length),m.id):"")+moreActions(m.id);
+          const job=m.spoken_for&&state.jobs[m.spoken_for[0]];
+          const linkedReply=job?.reply_ids?.find(id=>history.some(v=>v.id===id));
+          const sourceId=m.reply_to||m.parent||linkedReply;
+          const ref=sourceId&&findMessage(sourceId);
+          const quote=m.activity_quote?'<div class="tc-quote">↩ Earlier record · '+esc(m.activity_quote)+'</div>':
+            sourceId?action("original",'<b>↩ '+esc(ref?agentName(ref.author):"Original message")+'</b>'+
+              (ref?'<span>'+esc(ref.text.slice(0,112))+'</span>':""),sourceId,"tc-quote"):"";
+          const last=replies.at(-1);
+          const controls=!thread&&last?action("thread",'<span class="branch-mark" aria-hidden="true"></span><b>'+
+            replies.length+(replies.length===1?" reply":" replies")+'</b>'+count(replies.filter(x=>!x.seen).length)+
+            '<span class="branch-preview">'+esc(agentName(last.author)+" · "+last.text.slice(0,80))+'</span>',m.id,"branch-link"):"";
+          const speaker=m.system?(m.followup?"Deferred follow-up":"Project update"):captain?"You":agentName(m.author);
+          const byline='<div class="tc-author"><b>'+esc(speaker)+'</b><time>'+stamp(m.at)+'</time>'+
+            (m.intent==="Suggest"?pill("Suggestion"):"")+moreActions(m.id)+'</div>';
           return (
             head +
-            `<article class="tc-msg ${m.system?"tc-update":""} ${captain ? "from-owner" : "from-agent"} ${grouped ? "grouped" : ""}" data-msg="${m.id}" data-color="${speakerColor(m.author)}">${grouped ? "<time>" + stamp(m.at) + "</time>" : who}<div class="grow">${m.system ? '<div class="tc-author"><b>'+(m.followup?"Deferred follow-up":"Project update")+'</b><time>'+stamp(m.at)+'</time></div>' : grouped ? "" : '<div class="tc-author"><b>' + esc(agentName(m.author)) + "</b><small>" + esc(captain ? "Captain" : person(m.author)?.role||"Project member") + "</small><time>" + stamp(m.at) + "</time>" + (m.intent === "Suggest" ? pill("Suggestion") : "") + "</div>"}${m.activity_quote?'<div class="tc-quote">↩ Earlier record · '+esc(m.activity_quote)+"</div>":ref&&(captain||!adjacent)?'<div class="tc-quote">↩ '+esc(agentName(ref.author)+" · "+ref.text.slice(0,65))+"</div>":""}${m.decision?pill("Decision","good"):""}${m.attention&&!m.resolved&&!m.feedback?.dismissed?pill("Needs attention","warn"):""}${m.linked_job?pill("Assigned","good"):""}${reportCard(m)||"<p>"+mark(m.text)+"</p>"}${window.leaderDesk?.inline(m.review) || ""}${status ? '<div class="tc-status">' + esc(status) + (m.status === "failed" ? action("retry", "Retry", m.id) + action("cancel", "Dismiss", m.id) : m.status === "cancelled" ? "" : action("cancel", "Cancel reply", m.id)) + "</div>" : ""}<div class="tc-tools ${replies.length ? "shown" : ""}">${controls}</div></div></article>`
+            `<article class="tc-msg ${m.system?"tc-update":""} ${captain ? "from-owner" : "from-agent"} ${grouped ? "grouped" : ""}" data-msg="${m.id}" data-color="${speakerColor(m.author)}">${grouped ? "<time>" + stamp(m.at) + "</time>" : who}<div class="grow"><div class="message-bubble">${byline}${quote}${m.decision?pill("Decision","good"):""}${m.attention&&!m.resolved&&!m.feedback?.dismissed?pill("Needs attention","warn"):""}${m.linked_job?pill("Assigned","good"):""}${reportCard(m)||"<p>"+mark(m.text)+"</p>"}${window.leaderDesk?.inline(m.review) || ""}${status ? '<div class="tc-status">' + esc(status) + (m.status === "failed" ? action("retry", "Retry", m.id) + action("cancel", "Dismiss", m.id) : turn || m.status === "cancelled" ? "" : action("cancel", "Cancel reply", m.id)) + "</div>" : ""}</div>${controls}</div></article>`
           );
         })
         .join("") || (loaded && !selected.length && !thread && room.startsWith("channel.") && room.endsWith(".general") && Object.values(state.operations?.plans||{}).some(x=>x.project===projectId&&x.state==="Attention")
@@ -1408,6 +1421,8 @@ window.talk = (() => {
     form.querySelector("button[type=submit]").disabled = true;
     try {
       const sent=await request("POST", apiPath(r, "messages"), data);if(sent?.confirmation)toast(sent.confirmation);
+      else if(sent?.target)toast("Received · queued for "+agentName(sent.target));
+      else toast("Message received");
       if (key() === draftKey) {
         const current = $("#tc-form textarea");
         if (current?.value.trim() === text) {
@@ -1508,6 +1523,18 @@ window.talk = (() => {
       return show("Correct record",'<small>Describe what the report got wrong and the correct cause. Project members and future reviews will see your correction. The original stays available.</small><label>Captain correction<textarea name="note" maxlength="1200" '+(m.feedback?.note?"":"required")+'>'+esc(m.feedback?.note||"")+'</textarea></label>'+(m.feedback?.note?"<small>Clear the text to remove your correction.</small>":""),"Save",async d=>{await save(d.note.trim()?"correct":"clear",d.note.trim());modal.close();});
     }
     if(op==="other")return quick(m,Array.from(document.querySelectorAll("#tc-log .tc-quick")).find(b=>b.dataset.value===id),true);
+    if(op==="original"){
+      const r=room;
+      const source=m||await request("GET",apiPath(r,"entry/"+id));
+      if(r!==room)return;
+      if(source.activity||source.cleared)return show("Earlier message","<p>"+esc(source.text)+"</p>","");
+      snapshot();filters.delete(r);
+      jump={room:r,id,parent:source.parent||""};
+      if(thread!==id)thread=source.parent||"";
+      threads.set(r,thread);revision="";
+      await syncLog(++generation);
+      return;
+    }
     if(op==="quick")return quick(m,anchor);
     if(op==="defer")return deferForm(room,m);
     const markHandled=async()=>{if(x&&m?.attention&&!m.resolved)await topicCall(p,x,"resolve",{message:m.id});};
@@ -1578,6 +1605,7 @@ window.talk = (() => {
     }
     if (op === "thread" || op === "back") {
       remember();
+      if(op==="back"&&thread)jump={room,id:thread,parent:""};
       thread = op === "thread" ? id : "";threads.set(room,thread);revision="";
       $("#tc-log").scrollTop = $("#tc-log").scrollHeight;
       view.innerHTML = "";
@@ -1935,21 +1963,6 @@ window.chatView = (() => {
       empty.className="mc-welcome";
       empty.innerHTML = find(".brand svg").outerHTML +
         '<h1>How can I help?</h1>';
-    }
-    for(const tools of log.querySelectorAll(".tc-tools")){
-      const row=tools.closest("article"),text=row.querySelector("p");
-      if(!tools.children.length||!text)continue;
-      text.tabIndex=0;
-      text.setAttribute("role","button");
-      text.setAttribute("aria-haspopup","dialog");
-      text.setAttribute("aria-description","Hold for message actions");
-      const open=()=>{
-        if(window.getSelection()?.toString())return;
-        tools.querySelector(".tc-quick")?.click();
-      };
-
-      text.onclick=e=>{if(e.detail===0)open();};
-      text.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();open();}};
     }
   }
   function settings() {

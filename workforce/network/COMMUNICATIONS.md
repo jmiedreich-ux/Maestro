@@ -75,7 +75,7 @@ Issues reads open and closed GitHub issues directly. Choose Issues in a linked p
 
 ## Leader routing and GitHub drafts
 
-Create assignment asks for a project and objective. The project Leader coordinates it. The server rejects stale recipients. A Leader weighs component familiarity, demonstrated skills, model capabilities and availability. The Leader can execute work, coordinate a team, or call one independent text specialist. An unavailable recipient or insufficient allowance puts work in attention. A capability gap calls for a staffing or training recommendation. A Leader cannot assign DEE.
+Create assignment asks for a project and objective. The project Leader coordinates it. The server rejects stale recipients. A Leader weighs component familiarity, demonstrated skills, model capabilities and availability. The Leader can execute work, coordinate a team, or call one independent text specialist. An unavailable recipient can put work in attention. A capability gap calls for a staffing or training recommendation. A Leader cannot assign DEE.
 
 Choose Create issue from ••• on a message or from an execution record. Review the repository and its visibility, title and description before proceeding. Only the selected text pre-fills the draft. Review creates a pending proposal. Approve sends the reviewed fields to GitHub. Open the result in Issues.
 

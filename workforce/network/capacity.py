@@ -174,7 +174,6 @@ def validate(s, j, items):
             and s["agents"][t["agent"]]["enabled"],
             "Related work changed or is outside this approval. Check scope before proceeding.",
         )
-        model.check(p["budget"] > 0, "Leader follow-up allowance exhausted.")
         return dict(
             job=key,
             agent=t["agent"],
@@ -220,7 +219,6 @@ def record(s, x, j, d):
     dep = d.get("_dependency")
     if dep and j["state"] == "done":
         x["dependency"] = dep
-        s["projects"][x["project"]]["budget"] -= 1
         log(s, "Waiting for evidence", x["id"] + " · " + dep["job"], x["project"])
     if j["agent"] == s["projects"][x["project"]]["lead"] and j["state"] == "attention":
         lines = {}

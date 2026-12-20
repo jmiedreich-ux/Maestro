@@ -34,7 +34,7 @@ window.maestroNetwork = (() => {
     const total=Object.values(d.usage).reduce((n,x)=>n+x.requests,0);
     return head+'<div class="wf-settings">'+quota+
       '<section class="panel pad wf-usage"><h3>Maestro cloud activity · '+total+(total===1?' request':' requests')+'</h3>'+
-      (activity||"<p>No cloud requests recorded for specialists or skill tests yet.</p>")+'<small>These counts exclude ordinary chat and assignments. The limits above cover each connected account.</small></section>'+
+      (activity||"<p>No cloud requests recorded for specialists or skill tests yet.</p>")+'<small>Includes quick Leader replies. Other chats and assignments are excluded. The limits above cover each connected account.</small></section>'+
       panel("Available models",'<div class="pad"><p>Choose models for all agents, skill tests and temporary overrides. Each machine must also support the selected version.</p><div class="wf-model-sets">'+groups+'</div><button type="button" class="primary" data-catalog="save">Save availability</button></div>')+'</div>';
   }
   document.addEventListener("change",e=>{
@@ -407,7 +407,6 @@ window.maestroNetwork = (() => {
       project: ["POST", "projects"],
       edit: ["PUT", project],
       status: ["PUT", project + "/status"],
-      refill: ["POST", project + "/refill"],
       message: ["POST", project + "/notes"],
       task: ["POST", project + "/assignments"],
       handbook: ["PUT", "handbook"],

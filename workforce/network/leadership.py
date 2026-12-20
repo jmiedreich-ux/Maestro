@@ -217,7 +217,7 @@ For setup, create unpaired agents first, then use their names in create_project.
 You are automatically the lead. A repository is a reference only. No cloning or pairing.
 On edit, omit unchanged fields. Supplying team replaces the entire team except the leader.
 Only manage projects you lead. Never assign the Director. A missing capability should be reported with staffing or training options. Use assign with the project Leader as agent. Route specialist work from the Leader assignment.
-A leader assignment may delegate and review within that project's allowance.
+A Leader can delegate and review approved work. There is no project delegation quota.
 Use runtime apply with an explicit approved model from the target machine, then start separately. Leave inventory agents alone.
 Use learn for reusable practice, workspace preference, or a project convention. Keep private
 project information within its own project. Never propose credentials, secrets or security changes.
@@ -238,7 +238,7 @@ def briefing(s, actor, project):
     jobs = [j for j in s["jobs"].values() if j["project"] in ids]
     facts = []
     for p in projects:
-        row = pick(p, "id name priority status budget team")
+        row = pick(p, "id name priority status team")
         row["you_lead"] = True
         if project:
             row.update(pick(p, "goal rules notes repo"))
@@ -517,10 +517,8 @@ def execute(s, actor, scope, actions):
                     p["name"],
                     {},
                     dict(agent=a["name"], task=d["task"]),
-                    "Queues work immediately. Model usage may apply. Remaining delegation allowance: "
-                    + str(p["budget"])
-                    + ".",
-                    [ref(pid), ref(a["id"]), p["budget"], runtime_state(a)],
+                    "Queues work immediately. Model usage may apply.",
+                    [ref(pid), ref(a["id"]), runtime_state(a)],
                 )
                 out = conversations.owner(
                     s, "direct", dict(project=pid, agent=a["id"], text=d["task"])
@@ -648,7 +646,7 @@ def preview(s, actor, scope, proposal):
     project_state = [
         pick(
             s["projects"][pid],
-            "id name lead team goal repo rules notes priority status budget",
+            "id name lead team goal repo rules notes priority status",
         )
         for pid in sorted(project_ids)
     ]

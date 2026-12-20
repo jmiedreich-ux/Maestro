@@ -67,6 +67,10 @@ def start(s, x):
 def signal(s, p, room, msg):
     if msg.get("target") != p["lead"] or msg.get("remaining") or msg.get("status")=="answered":
         return False
+    from . import conversations
+    if conversations.quick_question(s,msg):
+        msg["quick"]=True
+        return False
     plans = [
         x
         for x in ops.book(s)["plans"].values()
@@ -87,7 +91,7 @@ def signal(s, p, room, msg):
         s, x, "New conversation message from " + msg["author"] + "\n" + msg["text"]
     )
     j.setdefault("reply_ids", []).append(msg["id"])
-    msg.update(assignment=x["id"], status="answered")
+    msg.update(assignment=x["id"], status="answered", leader_job=j["id"])
     return True
 
 
@@ -99,6 +103,7 @@ def packet(s, x, j, out):
     if lead:
         out["team_runtime"]=[workspaces.runtime(s,i,p["id"]) for i in p["team"]]
         out["team_runtime_scope"]="Chat and work share one persistent folder per member per project. A normal development assignment pulls its pinned revision automatically. Unchanged source is valid for build and inspection. Source pulls are available separately. Host reports describe observed state, not permission guarantees."
+    out["delegation_policy"]="No project delegation credits or cloud task count limit. Historical references to those limits are obsolete. Provider billing and configured access still apply."
     out["approved_objective"] = x["task"]
     member=s["agents"][j["agent"]]
     if (p.get("repo") and j["agent"] in p["team"] and member["role"] in ("Leader","Developer","MCL Engineer")

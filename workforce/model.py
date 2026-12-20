@@ -114,11 +114,9 @@ def notify_leader(s, j):
         j.get("assignment") or not j["batch"]
         or j["agent"] == p["lead"]
         or j.get("notified")
-        or p["budget"] < 1
     ):
         return
     j["notified"] = True
-    p["budget"] -= 1
     new_job(
         s,
         p,
@@ -688,10 +686,6 @@ def dispatch(s, actor, op, d, eligible=None):
         ok = d.get("ok") is True
         if ok and assignments:
             check(p["lead"] == actor, "Only the project leader can delegate")
-            check(
-                p["budget"] >= len(assignments) + 1,
-                "Project delegation allowance reached",
-            )
             batch = uid()
             for item in assignments:
                 check(
@@ -702,7 +696,6 @@ def dispatch(s, actor, op, d, eligible=None):
                 new_job(
                     s, p, field(item, "agent"), field(item, "task", 6000), actor, batch
                 )
-            p["budget"] -= len(assignments) + 1
         if ok and d.get("reassign"):
             check(
                 actor == p["lead"]
@@ -928,7 +921,7 @@ def dispatch(s, actor, op, d, eligible=None):
         )
         team = list(dict.fromkeys([lead] + team))
         p = (
-            dict(id=uid(), status="active", budget=24, created=time.time())
+            dict(id=uid(), status="active", created=time.time())
             if op == "project"
             else require_entry(P, d.get("id"))
         )
@@ -954,7 +947,7 @@ def dispatch(s, actor, op, d, eligible=None):
         if op == "project" and d.get("start"):
             new_job(s, p, lead, p["goal"])
         return dict(id=p["id"])
-    if op in ("task", "message", "status", "refill"):
+    if op in ("task", "message", "status"):
         p = require_entry(P, d.get("project"))
         if op == "task":
             check(p["status"] == "active", "Resume the project first.")
@@ -967,9 +960,6 @@ def dispatch(s, actor, op, d, eligible=None):
             )
             p["status"] = status
             event(s, "Project " + status, p["id"])
-        elif op == "refill":
-            p["budget"] = 24
-            event(s, "Delegation allowance reset", p["id"])
         elif op == "message":
             event(s, field(d, "text", 3000), p["id"], kind="message")
         else:

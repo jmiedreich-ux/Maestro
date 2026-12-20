@@ -526,10 +526,6 @@ def create_api(hub):
     def status(project: str, d: ProjectStatus):
         return run("status", project=project, **d.model_dump())
 
-    @api.post("/projects/{project}/refill")
-    def refill(project: str):
-        return run("refill", project=project)
-
     @api.post("/projects/{project}/notes", status_code=201)
     def note(project: str, d: Text):
         return run("message", project=project, text=d.text)

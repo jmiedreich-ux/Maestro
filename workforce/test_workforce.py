@@ -265,7 +265,7 @@ open(os.environ['MAESTRO_RESULT'],'w').write(json.dumps(dict(result='Plan', assi
                 assignments=[dict(agent=self.admin["id"], task="Unauthorized")],
             )
         self.finish(self.dev, dev["job"])
-        self.assertEqual(self.state()["projects"][self.p]["budget"], 22)
+        self.assertNotIn("budget", self.state()["projects"][self.p])
 
     def test_nonzero_exit_is_held(self):
         self.serve()

@@ -100,7 +100,7 @@ class Conversations(unittest.TestCase):
         self.post("dm." + self.p + "." + self.b, "Project only")
         self.assertNotIn("Sensitive discussion", str(self.sync(self.b)))
         self.assertEqual(self.state()["jobs"], {})
-        self.assertEqual(self.state()["projects"][self.p]["budget"], 24)
+        self.assertNotIn("budget", self.state()["projects"][self.p])
         with self.assertRaises(ValueError):
             self.post(self.channel, "Question", target=self.c)
         with self.assertRaises(ValueError):
@@ -220,7 +220,7 @@ class Conversations(unittest.TestCase):
         self.assertNotIn("conversation", self.sync(self.b))
         self.assertEqual(len(self.history(self.channel)), 2)
         self.assertEqual(len(self.state()["jobs"]), 1)
-        self.assertEqual(self.state()["projects"][self.p]["budget"], 24)
+        self.assertNotIn("budget", self.state()["projects"][self.p])
 
     def test_completion_is_not_automatically_published(self):
         for text in ("raw tool output", "#testing Test passed.\nDEBUG: raw detail"):

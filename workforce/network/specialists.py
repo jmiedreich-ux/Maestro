@@ -1428,8 +1428,8 @@ def routing(s, p, lib):
 
 
 def invalid_delegation(s, p, assignments, lib):
-    if len(assignments) > 16 or len(assignments) + 1 > p["budget"]:
-        return "Insufficient project allowance for delegation and review."
+    if len(assignments) > 16:
+        return "Send up to 16 assignments in one request."
     for item in assignments:
         if not isinstance(item, dict) or not isinstance(item.get("agent"), str):
             return "Missing recipient."

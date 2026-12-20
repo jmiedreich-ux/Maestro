@@ -248,6 +248,8 @@ def summary(s):
         unseen = [m for m in rows if not m["seen"]]
         latest = rows[-1] if rows else None
         rooms[room] = dict(
+            leader_turns={m["id"]:s["jobs"][m["leader_job"]]["state"] for m in rows
+                          if m.get("leader_job") in s["jobs"] and s["jobs"][m["leader_job"]]["state"] in ("queued","running")},
             tail=raw[-1]["id"],
             preview=memory.clip(memory.effective(latest), 110) if latest else "",
             speaker=latest["author"] if latest else "",
@@ -548,6 +550,8 @@ def owner(s, op, d):
             m["reply_to"] = ref
         if target:
             m.update(target=target, status="waiting", queued=time.time())
+            if kind=="dm" and quick_question(s,m):
+                m["quick"]=True
         return visible(m)
     p = require_entry(s["projects"], d["project"])
     pid = p["id"]
@@ -745,6 +749,50 @@ RESPONSIBILITIES = {
 }
 
 
+def quick_question(s,m):
+    """Only route informational questions to the independent, non-executing chat."""
+    a=s["agents"].get(m.get("target"),{})
+    if not (a.get("local") and a.get("role")=="Leader" and m["author"]=="captain"
+            and not (m.get("remaining") or m.get("system") or m.get("catchup"))
+            and m.get("intent","Discuss")=="Discuss"):
+        return False
+    text=m["text"].strip().lower()
+    if len(text)>320 or "\n" in text or re.search(
+        r"\b(?:implement|fix|start|continue|resume|stop|wait|pause|approve|run|test|ask|send|change|add|create|assign|delegate|merge|push|publish|delete|check|use|please|go ahead|let's|let’s|can you|could you|will you)\b",text):
+        return False
+    return text.endswith("?") or bool(re.match(
+        r"^(?:(?:@\w+)[, ]+)?(?:why|what|who|when|where|how|did|does|is|are|status\b|any update)\b",text))
+
+
+def quick_turn(s,room,m,actor,control,p):
+    route=dict(control["route"])
+    levels=control.get("catalog",{}).get(route["runtime"],{}).get("models",{}).get(route["model"],[])
+    if "low" in levels and route["level"] in ("medium","high","xhigh","max"):
+        route["level"]="low"
+    rows=book(s)["rooms"][room]
+    if room.startswith("channel."):
+        rows=project_chat.displayed(rows)
+    recent=[v for v in rows if v["at"]<m["at"] and not v.get("system")
+            and not v.get("feedback",{}).get("dismissed") and
+            (v.get("parent")==m.get("parent") or v["id"] in (m.get("reply_to"),m.get("parent")))]
+    work=[]
+    if p and room.startswith("channel."):
+        for x in operations.book(s)["plans"].values():
+            if x["project"]!=p["id"] or (x.get("room") or project_room(p["id"]))!=room:
+                continue
+            jobs=[s["jobs"][i] for i in x["jobs"]]
+            work.append(dict(state=x["state"],objective=x["task"][:350],reason=x["reason"][:280],
+                active=[dict(agent=topics.label(s,j["agent"]),state=j["state"])
+                        for j in jobs if j["state"] in ("queued","running")][:8]))
+    context=dict(name=topics.label(s,actor),project=p["name"] if p else "",work=work[-3:],
+        discussion=[dict(name=topics.label(s,v["author"]),text=memory.effective(v)[:500]) for v in recent[-6:]],
+        question=m["text"])
+    m["reply_effort"]=route.get("level","")
+    m["reply_provider"]=route["runtime"]
+    m["reply_model"]=route["model"]
+    return dict(id=m["id"],lease=m["lease"],route=route,quick=True,context=context)
+
+
 def claim(s, actor, out):
     if out.get("mode") != "running":
         return
@@ -757,7 +805,7 @@ def claim(s, actor, out):
         return
     # Keep an explicit request queued until the worker is free in this project.
     busy={j["project"] for j in s["jobs"].values() if j["agent"]==actor and j["state"]=="running"}
-    requests=[(r,m) for r,m in requests if r.split(".")[1] not in busy]
+    requests=[(r,m) for r,m in requests if m.get("quick") or r.split(".")[1] not in busy]
     if not requests:
         return
     room, m = min(requests, key=lambda x: x[1]["queued"])
@@ -768,6 +816,9 @@ def claim(s, actor, out):
         revision=c["revision"],
         lease=model.token(),
     )
+    if m.get("quick"):
+        out["conversation"]=quick_turn(s,room,m,actor,c,p)
+        return
     rows = book(s)["rooms"][room]
     recalled = (
         {}
@@ -938,6 +989,8 @@ def answer(s, actor, d):
         raise PermissionError
     kind, p, key = scope(s, room, True)
     text = field(d, "text", 3000, True)
+    if m.get("quick") and m.get("reply_provider") in ("Codex CLI","Claude Code CLI"):
+        specialists.run(s,None,"special_usage",dict(model=m["reply_provider"]+" / "+m["reply_model"]+" · quick chat",success=bool(text),usage={}))
     if not text:
         m["failure"]="The runtime returned no message."
         m["status"] = "failed"
@@ -975,7 +1028,9 @@ def answer(s, actor, d):
                 msg,
                 book(s)["groups"][key]["members"],room,
             )
-    if kind == "channel":
+    if m.get("quick"):
+        m["reply_seconds"]=round(time.time()-m["queued"],2)
+    elif kind == "channel":
         topics.after_reply(s, room, m, msg, p)
     if rid:
         msg["review"] = rid
@@ -1381,9 +1436,8 @@ class Workspace(model.Store):
                             "Request one independent review at a time. DEE cannot be assigned.",
                         )
                         check(
-                            specialists.active(getattr(self, "library", None))
-                            and p["budget"] >= 2,
-                            "Local review unavailable or allowance exhausted.",
+                            specialists.active(getattr(self, "library", None)),
+                            "Local review unavailable.",
                         )
                         referral = specialists.add(
                             s,
@@ -1394,7 +1448,6 @@ class Workspace(model.Store):
                             leader=actor,
                         )
                         referral["job"] = j["id"]
-                        p["budget"] -= 2
                         d["assignments"] = []
                 if "rules" in d:
                     rules = field(d, "rules", 4000, True)
@@ -1448,7 +1501,7 @@ class Workspace(model.Store):
                 )
         if op in ("retry", "reassign", "close") and not actor:
             governance.guard_job(s, op, d)
-        chatting={r.split(".")[1] for r,m in pending(s) if m["target"]==actor and m["status"]=="answering"} if op=="poll" else set()
+        chatting={r.split(".")[1] for r,m in pending(s) if m["target"]==actor and m["status"]=="answering" and not m.get("quick")} if op=="poll" else set()
         out = model.dispatch(
             s, actor, op, d, eligible=lambda job: job["project"] not in chatting and governance.eligible(s, job)
         )
@@ -1591,7 +1644,7 @@ class Workspace(model.Store):
                 from . import machines
                 turn=out["conversation"]
                 turn["cli_options"]=machines.settings_for(s,actor,turn["route"]["runtime"])
-            if "conversation" in out and getattr(self, "library", None):
+            if "conversation" in out and not out["conversation"].get("quick") and getattr(self, "library", None):
                 ctx = out["conversation"]["context"]
                 ctx["operations"] = handbooks.core(s, actor)
                 if not ctx.get("catchup"):
@@ -1716,7 +1769,7 @@ class Workspace(model.Store):
                     "Follow approved guidance within your assignment and permissions. "
                     "State your routing decision and evidence. Assess skills, demonstrated proficiency, model and tool capabilities, workload, project familiarity and component ownership separately. "
                     "Personally execute work within your competence or delegate bounded parts to qualified available project members. Review their results. Never assign the Director. "
-                    "Use one available specialist ID alone in assignments for a scoped text review, including evidence under 3000 characters. It returns to you for follow-up. Reserve one allowance per delegate plus one review. "
+                    "Use one available specialist ID alone in assignments for a scoped text review, including evidence under 3000 characters. It returns to you for follow-up. "
                     "If expertise is missing report a specific gap with ok=false and recommend bringing in a suitable outside agent, training or recruiting. Never silently guess, create agents or change membership. "
                     "Rules and lessons are proposals until reviewed by the Captain."
                 )

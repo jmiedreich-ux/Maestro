@@ -168,3 +168,10 @@ Cloud task counts are for usage reporting only. Maestro does not stop an assignm
 General is the shared project room. A named conversation keeps a separate subject and its own history. Use Plan sprint here on a message or in the conversation menu to choose an objective, timing and optional write paths. An unambiguous “Let’s implement that” starts the selected work in the same room. Queued work stays queued until the Captain starts it. Work links back to the discussion and retains execution history. The Leader receives follow-ups in the linked conversation.
 
 Delete chat moves an inactive conversation to Recently deleted across devices. Restore it from the conversation menu in the same project or private context. General can be cleared but stays available. Finish active work and pending replies before deleting. This action does not erase execution records or backups.
+
+
+### Leader availability
+
+Project delegation credits and refill actions have been retired. Task counts remain usage records. Provider billing and account quotas, configured models, authorized source paths and concurrency settings still apply.
+
+Received means the server stored the message. Eligible short questions use an independent Leader reply with a scoped conversation excerpt and current work status. The active model uses low effort if supported. The development session and its saved effort stay unchanged. Work instructions and sprint decisions continue through the existing Leader session.

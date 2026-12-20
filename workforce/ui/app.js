@@ -303,7 +303,7 @@ function project(p) {
           ? btn("task", "Assign work", "plus", "primary", p.id)
           : ""),
     ) +
-    `<div class="grid"><div>${panel("Project brief", `<div class="pad"><div class="text">${esc(p.goal)}</div><small>${esc(p.repo)} · Project ID ${p.id}</small>${p.rules ? '<h3>Team rules</h3><p class="text">' + esc(p.rules) + "</p>" : ""}${p.notes ? '<h3>Project memory</h3><p class="text">' + esc(p.notes) + "</p>" : ""}</div>`, act("message", "Leave note", "message-square"))}${window.talk?"":panel("Assignments", jobRows(jobs))}</div><div>${panel("Project team", roster(p.team.map((x) => A[x])))}${panel("Leader allowance", `<div class="pad">${p.budget} assignments remaining<p>Each delegation and return to the leader uses one slot.</p>${btn("refill", "Reset to 24", "", "link", p.id)}</div>`)}${window.talk?"":panel(
+    `<div class="grid"><div>${panel("Project brief", `<div class="pad"><div class="text">${esc(p.goal)}</div><small>${esc(p.repo)} · Project ID ${p.id}</small>${p.rules ? '<h3>Team rules</h3><p class="text">' + esc(p.rules) + "</p>" : ""}${p.notes ? '<h3>Project memory</h3><p class="text">' + esc(p.notes) + "</p>" : ""}</div>`, act("message", "Leave note", "message-square"))}${window.talk?"":panel("Assignments", jobRows(jobs))}</div><div>${panel("Project team", roster(p.team.map((x) => A[x])))}${window.talk?"":panel(
       "Activity",
       feed(
         state.events.filter((e) => e.project === p.id),
@@ -1132,7 +1132,6 @@ function action(op, id) {
     paused: "Pause new starts? Running assignments will finish.",
     active: "Resume work on this project?",
     archived: "Move this project to the archive?",
-    refill: "Allow 24 more delegated assignments including reviews?",
     key: "Replace the pairing key? The old worker will lose access.",
     disable:
       "Revoke access? Stop the local worker first. This does not terminate running processes.",

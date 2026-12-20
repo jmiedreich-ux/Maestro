@@ -372,10 +372,6 @@ def resolve(s, x, j, d):
         x["moves"] += 1
         prev["temporary"] = {}
         if not prev.get("batch") and who != p["lead"]:
-            if p["budget"] < 2:
-                g.hold(s, x, "No delegation allowance remaining.")
-                return
-            p["budget"] -= 2
             prev.update(batch=model.uid(), source=p["lead"])
     # The Leader can report blocked work and still supply a valid retry.
     # Only the recovery decision is complete. The work goes back to its owner.
