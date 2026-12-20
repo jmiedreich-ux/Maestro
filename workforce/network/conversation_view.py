@@ -31,19 +31,22 @@ def migrate(s):
 def requests(s, room=None, include_closed=False):
     """One current version per question. Earlier flags never cause a push."""
     for r, rows in s.get("_talk", {}).get("rooms", {}).items():
-        if (room and room != r) or not r.startswith("channel."):
+        if (room and room != r) or not r.startswith(("channel.", "dm.", "group.")):
             continue
         pid = r.split(".")[1]
         p = s["projects"].get(pid)
-        if not p or p["status"] == "archived":
+        if (not p and (pid != "all" or r.startswith("channel."))) or (p and p["status"] == "archived"):
             continue
         for m in rows:
             q = m.get("request")
+            if not r.startswith("channel.") and not m.get("v2_question"):
+                continue
             if (not q or q["state"] == "superseded" or m.get("cleared")
                     or not include_closed and not pending(m)):
                 continue
             yield dict(**q, project=pid, room=r, message=m["id"], author=m["author"],
-                       leader=p["lead"], parent=m["parent"], at=m["at"],
+                       leader=m["author"] if m.get("v2_question") else p["lead"],
+                       v2_question=bool(m.get("v2_question")), parent=m["parent"], at=m["at"],
                        text=m["text"][:320], assignment=m.get("assignment", ""))
 
 

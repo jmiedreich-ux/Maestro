@@ -14,6 +14,22 @@ from .conversation_view import requests as leader_requests
 def encode(data):
     return base64.urlsafe_b64encode(data).decode().rstrip("=")
 
+
+def chat_route(room, message=""):
+    parts = room.split(".")
+    if len(parts) != 3:
+        return None
+    kind, project, key = parts
+    if kind == "dm":
+        route = f"messages/{key}/{project}"
+    elif kind == "group":
+        route = f"messages/group/{key}"
+    elif kind == "channel":
+        route = f"{project}/conversation/{key}"
+    else:
+        return None
+    return route + (f"/focus/{message}" if message else "")
+
 def validate(sub):
     from cryptography.hazmat.primitives.asymmetric import ec
     url=sub.get("endpoint","")
@@ -93,21 +109,25 @@ class Alerts:
                 rows = db.execute("""SELECT r.id,r.opened,r.kind,s.room FROM requests r
                            JOIN sessions s ON r.session=s.id WHERE r.state='open' AND s.closed IS NULL""").fetchall()
             for key, at, kind, room in rows:
-                parts = room.split(".")
-                if len(parts) != 3 or parts[0] != "dm":
+                route = chat_route(room)
+                if not route:
                     continue
-                route = "messages/" + parts[2] + "/" + parts[1]
                 yield key, at, dict(title="Question" if kind=="question" else "Approval needed",
                                     body="Open Maestro to respond.", route=route, id=key)
-        if not self.legacy:
+        if not (self.legacy or self.session_alerts):
             return
         with contextlib.closing(sqlite3.connect((self.home/"office.db").as_uri()+"?mode=ro",uri=True)) as db:
             state=json.loads(db.execute("select data from state").fetchone()[0])
         for v in leader_requests(state):
+            if not self.legacy and not v["v2_question"]:
+                continue
             if v["state"] == "open" and v["alert"] and time.time()-v["alerted"]<=86400:
-                pid = v["project"]
-                yield v["alert"], v["alerted"], dict(title="Decision needed", body=state["projects"][pid]["name"],
-                    route=pid+"/conversation/"+v["room"].split(".")[2]+"/focus/"+v["message"], id=v["id"])
+                route = chat_route(v["room"], v["message"])
+                body = (state["projects"][v["project"]]["name"] if v["room"].startswith("channel.")
+                        else "Open Maestro to respond.")
+                alert = f'{v["alert"]}:{v["version"]}' if v["v2_question"] else v["alert"]
+                yield alert, v["alerted"], dict(title="Decision needed", body=body,
+                                                route=route, id=v["id"])
 
     def flush(self):
         with self.db() as db:

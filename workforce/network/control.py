@@ -207,6 +207,7 @@ class Hub:
             self.registry.record(pid, method + " " + path, str(response.status_code))
             if response.is_success:
                 self.changed()
+                self.sessions.spawn(self.sessions.wake())
         try:
             body = response.json()
         except ValueError:
@@ -392,6 +393,8 @@ def create_api(hub):
     def state():
         snapshot = hub.store.run("state", {})
         from v2.runtime import available
+        for item in snapshot.get("specialists",[]):
+            item["session_available"]=item["runtime"] in ("Codex","Claude")
         for agent in snapshot["agents"].values():
             agent["session_available"] = available(agent)
             if agent.get("local"):

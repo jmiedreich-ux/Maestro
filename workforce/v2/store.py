@@ -62,7 +62,7 @@ def encode(value):
 
 
 def unpack(row):
-    return dict(v=1, session=row["session"], room=row["room"], seq=row["seq"], at=row["at"],
+    return dict(v=1, session=row["session"], room=row["room"], agent=row["agent"], seq=row["seq"], at=row["at"],
                 turn=row["turn"], item=row["item"], type=row["type"], data=json.loads(row["data"]))
 
 
@@ -257,7 +257,7 @@ class Store:
                     raise ValueError("Invalid history cursor")
                 clauses.append("(s.opened,i.session,i.seq) < (?,?,?)")
                 args.extend((anchor["opened"], sid, seq))
-            sql = ("SELECT i.*,s.room FROM items i JOIN sessions s ON i.session=s.id WHERE "
+            sql = ("SELECT i.*,s.room,s.agent FROM items i JOIN sessions s ON i.session=s.id WHERE "
                    + " AND ".join(clauses) + " ORDER BY s.opened DESC,i.session DESC,i.seq DESC LIMIT ?")
             rows = db.execute(sql, (*args, int(limit))).fetchall()
             return [unpack(row) for row in reversed(rows)]
@@ -269,11 +269,11 @@ class Store:
         """Read in session sequence order, independently of other rooms' cursors."""
         def read(db):
             result = []
-            for row in db.execute("SELECT id FROM sessions WHERE room=? ORDER BY opened,id", (room,)):
+            for row in db.execute("SELECT id,agent FROM sessions WHERE room=? ORDER BY opened,id", (room,)):
                 cursor = int(after.get(row[0], 0))
                 result.extend(unpack(e) for e in db.execute(
-                    "SELECT *,? AS room FROM items WHERE session=? AND seq>? ORDER BY seq",
-                    (room, row[0], cursor)))
+                    "SELECT *,? AS room,? AS agent FROM items WHERE session=? AND seq>? ORDER BY seq",
+                    (room, row[1], row[0], cursor)))
             return result
         return await self._run(read)
 

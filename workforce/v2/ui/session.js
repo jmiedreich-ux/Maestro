@@ -84,9 +84,11 @@ window.maestroSession = (() => {
       (claude||!q.options?.length||q.isOther?'<input data-answer type="'+(q.isSecret?"password":"text")+'" placeholder="'+(q.options?.length?"Or enter another answer":"Your answer")+'">':"")+'</label>').join("");
   }
   function card(r,link) {
-    const p=r.data.params, name=state.agents?.[r.agent]?.name||r.agent;
+    const p=r.data.params, name=participant(r.agent).name;
     const host=state.machines?.find(h=>h.id===(r.host==="local"?"server":r.host))?.name||r.host;
-    const [,project,agent]=r.room.split(".");
+    const [kind,project,agent]=r.room.split(".").map(encode);
+    const path=kind==="dm"?"messages/"+agent+"/"+project:kind==="group"?"messages/group/"+agent:
+      project+(agent==="general"?"":"/conversation/"+agent);
     const changes=p.changes && Object.entries(p.changes).map(([key,c])=>
       (c.path||key)+"\n"+(c.diff??c.unified_diff??c.content??JSON.stringify(c,null,2))).join("\n");
     const claude=r.data.method==="claude/canUseTool";
@@ -112,7 +114,7 @@ window.maestroSession = (() => {
       (claude&&choices.some(([,d])=>d?.scope==="always")?'<small>Always allow saves these rules in this project’s local Claude settings.</small>':"")+
       fields(p,claude)+'<div class="v2-actions">'+choices.map(([label],i)=>
         '<button type="button" data-v2-choice="'+i+'">'+escape(label)+'</button>').join("")+'</div>'+
-      (link?'<a href="#messages/'+encode(agent)+'/'+encode(project)+'" data-v2-chat>Open chat</a>':"")+
+      (link?'<a href="#'+path+'" data-v2-chat>Open chat</a>':"")+
       '<small role="alert"></small></section>';
   }
   const requests=()=>pending.map(r=>card(r,true)).join("");
@@ -135,7 +137,8 @@ window.maestroSession = (() => {
       pending=response.requests;
       paintRequests();
     } catch {
-      if(token===revision&&current?.state==="Waiting on owner") toast("Couldn’t load requests. Open Needs you to retry.");
+      if(token===revision&&current&&Array.from(current.sessions.values()).some(x=>x.state==="Waiting on owner"))
+        toast("Couldn’t load requests. Open Needs you to retry.");
     }
   }
   // An approval in another room can leave the workspace snapshot unchanged.
@@ -189,26 +192,34 @@ window.maestroSession = (() => {
       (disabled||v.sending?" disabled":"")+'>'+label+'</button>';
   }
   async function run(v,action,session) {
-    if(current!==v||v.session!==session||v.sending)return;
+    if(current!==v.view||v.session!==session||v.sending)return;
     const interrupt=action==="interrupt";
     const form=document.querySelector("#tc-form"), draft=form?.querySelector("textarea")?.value;
-    if(interrupt&&!draft?.trim())return toast("Write a message first.");
+    if((interrupt||action==="steer")&&!draft?.trim()){
+      form?.querySelector("textarea")?.focus();
+      return toast("Write a message for "+v.agent.name+" first.");
+    }
+    function submit(){
+      if(v.view.shared)form.dataset.sessionRecipient=v.agent.id;
+      try {form.requestSubmit();} finally {delete form.dataset.sessionRecipient;}
+    }
+    if(action==="steer")return submit();
     v.sending=true;
-    status(v);
+    status(v.view);
     try {
       const result=await rpc(v.room,action,session,action==="stop"||interrupt?{turn:v.activeTurn}:{});
-      if(current!==v)return;
+      if(current!==v.view)return;
       if(interrupt){
         if(v.session!==session||!form.isConnected||form.querySelector("textarea").value!==draft)
           return toast("Turn interrupted. Check your draft before sending.");
-        form.requestSubmit();
+        submit();
       }
       if(action==="terminal") show("Open in terminal",'<p>Run this on the agent’s machine to resume the session.</p><pre class="v2-terminal">'+escape(result.command)+'</pre><button type="button" data-v2-copy>Copy command</button>',"");
       if(action==="new"&&v.session!==result.session){
         Object.assign(v,{session:result.session,state:"Asleep",reason:"",started:0,activeTurn:null,usage:null,model:null,effort:null,permission:null});
       }
     } catch(err){toast(err.message);}
-    finally {v.sending=false;status(v);}
+    finally {v.sending=false;status(v.view);}
   }
   document.addEventListener("click",async event=>{
     if(event.target.closest("[data-v2-copy]")){
@@ -217,7 +228,7 @@ window.maestroSession = (() => {
       return;
     }
     const action=event.target.closest("[data-v2-control]")?.dataset.v2Control;
-    const v=current;
+    const v=current?.sessions.get(event.target.closest("[data-session-agent]")?.dataset.sessionAgent);
     if(!action||!v?.session)return;
     const session=v.session;
     event.target.closest("details")?.removeAttribute("open");
@@ -281,9 +292,19 @@ window.maestroSession = (() => {
     return list.filter(it=>it!==final).map(it=>row(v,turn,it)).join("");
   }
 
-  function status(v) {
-    const target = document.querySelector("#tc-thread .v2-status");
-    if (!target || v!==current) return;
+  const participant=id=>state.agents?.[id]||state.specialists?.find(a=>a.id===id)||{id,name:id||"Agent"};
+  function status(view) {
+    const target=document.querySelector("#tc-thread .v2-sessions");
+    if(!target||view!==current)return;
+    const live=[],idle=[];
+    for(const session of view.sessions.values()){
+      const active=!view.shared||!["Asleep","Idle"].includes(session.state);
+      (active?live:idle).push(statusRow(session));
+    }
+    const more=idle.length?'<details data-stable="other-sessions"><summary>'+(live.length?"Other sessions":"Agent sessions")+' · '+idle.length+'</summary>'+idle.join("")+'</details>':"";
+    window.livePatch(target,live.join("")+more);
+  }
+  function statusRow(v) {
     const opts = v.agent;
     const runtime = state.machines?.find(h=>h.cli_agents?.includes(opts.id))?.runtime_settings;
     const claude=opts.runtime==="Claude Code CLI";
@@ -297,7 +318,7 @@ window.maestroSession = (() => {
     const line = [v.model||opts.model, v.effort||opts.level, policy, size && used!=null ? Math.round(used/size*100)+"% context" : ""].filter(Boolean);
     const busy = ["Working","Waiting on owner"].includes(v.state);
     const area=document.querySelector("#tc-form textarea");
-    if(area){
+    if(area&&!v.view.shared){
       if(busy&&!area.dataset.v2Original){area.dataset.v2Original=area.placeholder;area.placeholder=(claude?"Message ":"Steer ")+opts.name+"…";}
       if(!busy&&area.dataset.v2Original){area.placeholder=area.dataset.v2Original;delete area.dataset.v2Original;}
     }
@@ -306,12 +327,14 @@ window.maestroSession = (() => {
     const menu=v.session?'<details data-stable="v2-tools" class="v2-tools"><summary>Session</summary><div>'+
       control(v,"compact","Compact now",busy)+control(v,"new","New session",busy)+
       control(v,"terminal","Open in terminal",busy)+'</div></details>':"";
-    const progress = v.disconnected ? "Reconnecting…" : busy && v.started ? v.state+" "+seconds(Date.now()-v.started) : v.state;
-    window.livePatch(target,'<span>'+escape(line.join(" · "))+'</span><span>'+escape(progress)+'</span>'+
+    const progress = v.view.disconnected ? "Reconnecting…" : busy && v.started ? v.state+" "+seconds(Date.now()-v.started) : v.state;
+    return '<div class="v2-status" data-stable="session-'+escape(opts.id)+'" data-session-agent="'+escape(opts.id)+'" role="group" aria-label="'+escape(opts.name)+'">'+
+      '<span>'+(v.view.shared?'<b>'+escape(opts.name)+'</b> · ':"")+escape(line.join(" · "))+'</span><span>'+escape(progress)+'</span>'+
+      (busy&&v.view.shared&&!claude&&area?control(v,"steer","Steer",!v.activeTurn):"")+
       (busy&&claude&&area?control(v,"interrupt","Send now",!v.activeTurn):"")+
       (busy?control(v,"stop","Stop",!v.activeTurn):"")+menu+
       (broken?'<div class="v2-actions">'+(canCompact?control(v,"compact","Compact now"):control(v,"retry","Reconnect"))+control(v,"new","New session")+'</div>':"")+
-      (v.reason?'<small>'+escape(v.reason)+'</small>':""));
+      (v.reason?'<small>'+escape(v.reason)+'</small>':"")+'</div>';
   }
 
   function render(v) {
@@ -324,14 +347,14 @@ window.maestroSession = (() => {
       const turn = v.turns.get(key);
       if (!turn) continue;
       let node = v.nodes.get(key);
-      const visible = !v.thread || turn.messages?.some(id =>
-        id===v.thread || log.querySelector('[data-msg="'+CSS.escape(id)+'"]'));
+      const visible = (!v.filter.length||v.filter.includes(turn.agent))&&(!v.thread||turn.messages?.some(id =>
+        id===v.thread || log.querySelector('[data-msg="'+CSS.escape(id)+'"]')));
       if (!node && (!turn.done || turn.live) && visible) {
         const article = document.createElement("article");
         article.className = "tc-msg from-agent v2-running";
         article.dataset.stable = "turn-"+key;
         article.innerHTML = '<div class="grow"><div class="message-bubble"><div class="tc-author"><b>'+
-          escape(v.agent.name)+'</b></div><div class="v2-items"></div></div></div>';
+          escape(participant(turn.agent).name)+'</b></div><div class="v2-items"></div></div></div>';
         node = article.querySelector(".v2-items");
         node.dataset.v2Key = key;
         log.append(article);
@@ -364,31 +387,28 @@ window.maestroSession = (() => {
       // A reconnect can send a complete in-progress text snapshot behind a usage event.
       if (!earlier && seq<=high && !d.replace) continue;
       v.after.set(s,Math.max(high,seq));
-      if (!earlier) {
-        if(v.session!==s){
-          Object.assign(v,{session:s,started:0,activeTurn:null,usage:null,reason:"",model:null,effort:null,permission:null});
+      const agent=e.agent||d.agent||v.agent?.id;
+      if (!earlier&&agent) {
+        let session=v.sessions.get(agent);
+        if(!session||session.session!==s&&e.at>=session.at){
+          session={session:s,room:v.room,view:v,agent:participant(agent),state:"",at:e.at};
+          v.sessions.set(agent,session);
         }
         if(type==="request.opened"||type==="request.closed")refresh();
-        if (type==="session.state") {
-          v.state=d.state;
-          v.reason=d.reason;
+        if(session.session===s){
+          session.at=Math.max(session.at,e.at);
+          if(type==="session.state")Object.assign(session,{state:d.state,reason:d.reason});
+          if(type==="usage.updated")session.usage=d;
+          if(type==="turn.started"){
+            Object.assign(session,{activeTurn:t,model:d.model,effort:d.effort,permission:d.permission,state:"Working"});
+            if(!d.steered)session.started=e.at*1000;
+          }
+          if(end.has(type)&&session.activeTurn===t)Object.assign(session,{activeTurn:null,started:0,state:"Idle"});
+          if(!t&&type==="notice"&&d.text)session.reason=d.text;
         }
-        if (type==="usage.updated") v.usage=d;
-        if (type==="turn.started") {
-          v.activeTurn=t;
-          v.model=d.model;
-          v.effort=d.effort;
-          v.permission=d.permission;
-          v.state="Working";
-          if (!d.steered) v.started=e.at*1000;
-        }
-        if (end.has(type)&&v.activeTurn===t) { v.activeTurn=null; v.started=0; v.state="Idle"; }
       }
-      if (!t) {
-        if (type==="notice" && d.text) v.reason=d.text;
-        continue;
-      }
-      if (!v.turns.has(key)) v.turns.set(key,{key,session:s,id:t,items:new Map(),live:false});
+      if(!t)continue;
+      if (!v.turns.has(key)) v.turns.set(key,{key,session:s,id:t,agent,items:new Map(),live:false});
       const turn=v.turns.get(key), items=turn.items;
       if (type==="turn.started") turn.messages=d.message_ids;
       if (!earlier && seq>high && v.initialized && !turn.done) turn.live=true;
@@ -471,7 +491,7 @@ window.maestroSession = (() => {
     };
   }
 
-  function preserve(log,room,thread,messages) {
+  function preserve(log,room,thread,messages,filter=[]) {
     if(current?.room!==room) return "";
     current.expanded=new Map(Array.from(log.querySelectorAll(".v2-items details[open]"),
       n=>[n.dataset.stable,n.querySelector("pre")?.scrollTop||0]));
@@ -480,28 +500,35 @@ window.maestroSession = (() => {
     if(thread) return "";
     const saved=new Set(messages.filter(m=>m.turn_id).map(m=>"turn-"+turnKey(m.session_id,m.turn_id)));
     return Array.from(log.querySelectorAll("article.v2-running"))
-      .filter(article=>!saved.has(article.dataset.stable)).map(article=>article.outerHTML).join("");
+      .filter(article=>!saved.has(article.dataset.stable)&&(!filter.length||
+        filter.includes(current.turns.get(article.dataset.stable.slice(5))?.agent))).map(article=>article.outerHTML).join("");
   }
 
-  function attach(log,room,agent,thread) {
-    if (!agent?.session_available || !room.startsWith("dm.")) {
-      document.querySelectorAll("#tc-thread .v2-status,#tc-thread .v2-pending").forEach(n=>n.remove());
+  function attach(log,room,agent,thread,filter=[]) {
+    const shared=/^(group|channel)\./.test(room);
+    if (!shared&&!agent?.session_available) {
+      document.querySelectorAll("#tc-thread .v2-sessions,#tc-thread .v2-pending").forEach(n=>n.remove());
       return close();
     }
     if(current?.room!==room) {
       close();
-      const v=current={log,room,agent,turns:new Map(),dirty:new Set(),after:new Map(),nodes:new Map(),state:""};
+      const v=current={log,room,shared,agent:shared?null:agent,sessions:new Map(),turns:new Map(),dirty:new Set(),after:new Map(),nodes:new Map()};
+      if(!shared)v.sessions.set(agent.id,{agent,view:v,room,state:"",at:0});
       v.clock=setInterval(()=>status(v),1000);
-      page(v).catch(()=>{v.reason="Restoring conversation…";}).finally(()=>{
+      page(v).catch(()=>{if(current===v)toast("Restoring conversation…");}).finally(()=>{
         if(current===v) { v.initialized=true; subscribe(v); }
       });
     }
     const v=current;
     v.log=log;
-    v.agent=agent;
+    for(const session of v.sessions.values())session.agent=participant(session.agent.id);
     v.thread=thread;
+    v.filter=filter;
     const target=document.querySelector("#tc-thread");
-    if(!target.querySelector(".v2-status"))target.insertAdjacentHTML("beforeend",'<div class="v2-status"></div><div class="v2-pending"></div>');
+    if(!target.querySelector(".v2-sessions"))target.insertAdjacentHTML("beforeend",'<div class="v2-sessions"></div><div class="v2-pending"></div>');
+    const sessions=target.querySelector(".v2-sessions");
+    sessions.style.maxHeight=shared?"32dvh":"";
+    sessions.style.overflowY=shared?"auto":"";
     paintRequests();
 
 

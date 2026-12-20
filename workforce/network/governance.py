@@ -479,54 +479,6 @@ def guard_job(s, op, d):
         plan["moves"] += 1
 
 
-def claim(s, out):
-    j = out["job"]
-    x = book(s)["plans"].get(j.get("assignment"))
-    if not x:
-        return
-    out["queued"] = [v for v in out.get("queued", []) if v["id"] in x["jobs"]]
-    pol = limits(s, x["project"])
-    spec = allowed_route(s, s["agents"][j["agent"]], j.get("temporary"), pol)
-    j["engine"] = spec
-    receipts.capture(s, j)
-    from . import leader_session
-
-    x["leader_session"] = True
-    if not (j.get("leader_turn") or j.get("leader_task") or j.get("leader_work")):
-        j["leader_turn"] = j["agent"] == s["projects"][x["project"]]["lead"]
-        j["leader_task"] = not j["leader_turn"]
-    if x.get("criteria"):
-        out["acceptance_plan"] = x["criteria"]
-    leader_session.prepare_source(s, x, j)
-    if spec["runtime"] in ("Codex CLI", "Claude Code CLI"):
-        x["calls"] += 1
-    now = time.time()
-    x.setdefault("started", now)
-    x["progress"] = now
-    j["deadline"] = now + 60 * pol["minutes"] if pol["minutes"] else None
-    out["execution"] = dict(
-        limits=pol,
-        approved_paths=j["paths"],
-        agent_role=s["agents"][j["agent"]]["role"],
-        deadline=j["deadline"],
-        base=x.get("base", ""),
-        route=spec,
-        assignment=x["id"],
-        ownership=book(s)["owners"].get(x["project"], {}),
-        task_owner=j["agent"] if j["paths"] else "",
-    )
-    leader_session.packet(s, x, j, out)
-
-
-def attach(s, j, children, d):
-    from . import leader_session
-
-    x = book(s)["plans"].get(j.get("assignment"))
-    if x:
-        receipts.capture(s, j)
-        leader_session.attach(s, x, j, children, d)
-
-
 def review_packet(s, cohort):
     return receipts.packet(s, cohort)
 
@@ -538,10 +490,19 @@ def watchdog(s):
 
 
 def reconcile(s, lib, x):
-    from . import leader_session
-
-    if x.get("leader_session") and s["projects"][x["project"]]["status"] == "active":
-        leader_session.advance(s, x)
+    """Return a pending independent report through the existing conversation."""
+    from . import leader_session, specialists
+    key = x.get("report_pending")
+    if not key or x["state"] not in ("Active", "Reviewing") or book(s)["paused"]:
+        return
+    if s["projects"][x["project"]]["status"] != "active":
+        return
+    rows = [r for r in specialists.records(s)
+            if r["id"] == key or r.get("parent_review") == key]
+    if rows and all(r["status"] not in ("Queued", "Running") for r in rows):
+        x.pop("report_pending")
+        job = leader_session.send(s, x, "Independent reports returned · " + key)
+        leader_session.dispatch(s, job, automatic=True)
 
 
 def complete(s, x):
@@ -626,7 +587,10 @@ def finish(s, cohort, message):
                 for v in book(s)["plans"].values()
             )
         ):
+            from . import leader_session
+            previous = set(s["jobs"])
             start(s, pid, count, ss["publish"])
+            leader_session.dispatch_new(s, previous, automatic=True)
     else:
         title = "Assignment complete"
     notice(
@@ -651,6 +615,14 @@ def consume(s, lib, name, ref):
 
 
 def action(s, lib, d):
+    from . import leader_session
+    previous = set(s["jobs"])
+    result = _owner_action(s, lib, d)
+    leader_session.dispatch_new(s, previous)
+    return result
+
+
+def _owner_action(s, lib, d):
     b = book(s)
     act = d["action"]
     pid = d["project"]
@@ -842,4 +814,6 @@ def adopt(s, j):
     else:
         j["leader_task"] = True
     register(s, x, j, 0, [], {})
+    from . import leader_session
+    leader_session.dispatch(s, j)
     log(s, "Immediate assignment", j["task"][:160], pid)

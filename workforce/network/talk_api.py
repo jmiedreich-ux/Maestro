@@ -59,6 +59,7 @@ class Reminder(BaseModel):
 
 class Post(BaseModel):
     client_id: str = Field("", pattern=r"^(?:[a-f0-9]{32})?$")
+    answer_version: int | None = Field(None, strict=True, ge=1)
     text: str
     parent: str = ""
     reply_to: str = ""
@@ -168,8 +169,11 @@ def mount(api, store):
         return change("tidy_chat", room=room, **d.model_dump())
 
     @api.post("/conversations/topics")
-    def topic(d: Topic):
-        return change("topic", **d.model_dump())
+    async def topic(d: Topic):
+        result = change("topic", **d.model_dump())
+        if getattr(store,"sessions",None):
+            store.sessions.spawn(store.sessions.wake())
+        return result
 
     @api.post("/conversations/groups", status_code=201)
     def group(d: Group):
@@ -193,7 +197,7 @@ def mount(api, store):
         import asyncio
         result = await asyncio.to_thread(change, "post", room=room, **d.model_dump())
         if getattr(store, "sessions", None) and result.get("target"):
-            store.sessions.spawn(store.sessions.deliver(room, result["id"]))
+            store.sessions.spawn(store.sessions.wake())
         return result
 
     @api.put("/conversations/{room}/seen")
@@ -204,7 +208,7 @@ def mount(api, store):
     async def retry(room: str, message: str):
         result = change("resend", room=room, id=message)
         if getattr(store, "sessions", None):
-            store.sessions.spawn(store.sessions.deliver(room, message, retry=True))
+            store.sessions.spawn(store.sessions.wake())
         return result
 
     @api.delete("/conversations/{room}/messages/{message}/request")

@@ -7,8 +7,8 @@ self.addEventListener("push",e=>{
 self.addEventListener("notificationclick",e=>{
   e.notification.close();
   const route=e.notification.data.route;
-  if(!/^[a-f0-9]+\/conversation\/(general|[a-f0-9]+)\/focus\/[a-f0-9]+$/.test(route)
-     && !/^messages\/[a-f0-9]+\/(all|[a-f0-9]+)$/.test(route))return;
+  if(typeof route!=="string"||(!/^[a-f0-9]+\/conversation\/(general|[a-f0-9]+)(?:\/focus\/[a-f0-9]+)?$/.test(route)
+     && !/^messages\/(?:group\/[a-f0-9]+|[a-z0-9_-]+\/(all|[a-f0-9]+))(?:\/focus\/[a-f0-9]+)?$/.test(route)))return;
   const url=new URL("/#"+route,self.location.origin);
   e.waitUntil((async()=>{
     for(const client of await self.clients.matchAll({type:"window",includeUncontrolled:true})){

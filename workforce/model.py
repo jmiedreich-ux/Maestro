@@ -133,7 +133,7 @@ def notify_leader(s, j):
 
 def expire(s):
     for j in list(s["jobs"].values()):
-        if j["state"] == "running" and j["expires"] < time.time():
+        if not j.get("v2_session") and j["state"] == "running" and j["expires"] < time.time():
             j.update(
                 state="attention",
                 result="Worker heartbeat lost. Inspect the workspace before retrying.",
@@ -599,7 +599,7 @@ def dispatch(s, actor, op, d, eligible=None):
                     continue
                 if (
                     j["agent"] != actor
-                    or j["state"] != "queued"
+                    or j.get("v2_session") or j["state"] != "queued"
                     or p["status"] != "active"
                     or p["id"] not in paths
                 ):

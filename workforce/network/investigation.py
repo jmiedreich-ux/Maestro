@@ -19,18 +19,10 @@ def contract(s, j):
     }
     if runtime == "Host inventory":
         lines, num = inspect.getsourcelines(worker.inventory)
-        route, start = inspect.getsourcelines(worker.perform)
-        branch = next(
-            (i for i, line in enumerate(route) if '"Host inventory"' in line), None
-        )
         facts.update(
             reference_release=releases.VERSION,
             reference_scope="Server distribution only. Verify separately before claiming deployed code identity.",
             implementation=f"worker.py:{num}\n" + "".join(lines)[:1300],
-            dispatch=f"worker.py:{start + branch}\n"
-            + "".join(route[branch : branch + 2])
-            if branch is not None
-            else "",
         )
         for file in ("README.md", "windows/README.md"):
             try:

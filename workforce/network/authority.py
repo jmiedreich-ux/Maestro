@@ -77,7 +77,7 @@ def apply(s, p, r, m, actor, request):
         and r.startswith("channel." + p["id"] + ".")
         and actor == p["lead"]
         and m["author"] == "captain"
-        and m["target"] == actor
+        and (m["target"] == actor or actor in m.get("deliveries",{}))
         and not m.get("system")
         and p["status"] == "active"
         and actor in p["team"],

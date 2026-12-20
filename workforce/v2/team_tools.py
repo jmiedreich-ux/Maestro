@@ -1,0 +1,255 @@
+"""Maestro MCP tools shared by the Codex stdio child and the Claude SDK."""
+import asyncio
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import sys
+import uuid
+
+
+def _tool(name, description, required=(), **fields):
+    return dict(name=name, description=description, inputSchema=dict(
+        type="object", properties=fields, required=list(required), additionalProperties=False))
+
+
+TEXT = {"type": "string"}
+STRINGS = {"type": "array", "items": TEXT}
+TOOLS = [
+    _tool("send_message", "Message a teammate in this project.", ("to", "text"),
+          to=TEXT, text=TEXT, expect_reply={"type": "boolean"}),
+    _tool("ask_owner", "Ask the owner for a decision. Reuse the decision ID for a follow-up.",
+          ("question",), question=TEXT, options=STRINGS, decision_id=TEXT),
+    _tool("assign", "Delegate a task with its permitted source paths.", ("to", "task"),
+          to=TEXT, task=TEXT, paths=STRINGS, assignment=TEXT),
+    _tool("report", "Report progress or a blocker to the Leader.", ("assignment", "status", "summary"),
+          assignment=TEXT, status=dict(type="string", enum=["done", "blocked", "partial"]), summary=TEXT),
+    _tool("list_work", "List work and assignment IDs in this project."),
+    _tool("schedule", "Start work now or queue it for later.", ("objective", "when"),
+          objective=TEXT, when=dict(type="string", enum=["now", "next_sprint", "backlog"])),
+    _tool("defer", "Move an existing assignment to a later queue.", ("assignment", "when"),
+          assignment=TEXT, when=dict(type="string", enum=["next_sprint", "backlog"])),
+    _tool("start_sprint", "Start the queued sprint."),
+    _tool("request_review", "Ask for an independent review.", ("assignment",), assignment=TEXT, focus=TEXT),
+    _tool("sign_off", "Record the Leader's assessment and any deferred work.",
+          ("assignment", "disposition", "summary"), assignment=TEXT, disposition=TEXT, summary=TEXT,
+          deferred=STRINGS),
+    _tool("deliver", "Deliver the selected assignments to the specified target.",
+          ("assignments", "target"), assignments=STRINGS, target=TEXT),
+    _tool("read_room", "Read earlier messages in this conversation.", before=TEXT, count={"type": "integer"}),
+    _tool("library_search", "Find relevant entries in the Library.", ("query",), query=TEXT),
+    _tool("library_read", "Read one accessible Library entry.", ("id",), id=TEXT),
+    _tool("team_status", "List teammates, their IDs, roles and availability."),
+]
+_SCHEMAS = {t["name"]: t["inputSchema"] for t in TOOLS}
+_LIMIT = 4 << 20
+
+
+def _validate(name, args):
+    schema = _SCHEMAS.get(name)
+    if not schema or not isinstance(args, dict):
+        raise ValueError("Unknown team tool or invalid arguments.")
+    fields = schema["properties"]
+    if args.keys() - fields.keys():
+        raise ValueError("Only the listed tool arguments are accepted.")
+    for key in schema["required"]:
+        if key not in args or args[key] in ("", []):
+            raise ValueError("Missing " + key + ".")
+    for key, value in args.items():
+        spec = fields[key]
+        expected = {"string": str, "boolean": bool, "integer": int, "array": list}[spec["type"]]
+        if (type(value) is not expected or ("enum" in spec and value not in spec["enum"])
+                or (expected is list and not all(isinstance(x, str) for x in value))):
+            raise ValueError("Invalid " + key + ".")
+
+
+def _json(obj):
+    return json.dumps(obj, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+
+
+def _result(text, error=False):
+    return dict(content=[dict(type="text", text=text)], isError=error)
+
+
+class Server:
+    """Resolve identity at the host, using only the active session and its adapter."""
+
+    def __init__(self, manager, invoke):
+        self.manager, self.invoke = manager, invoke
+        self.listener = None
+        self.clients = set()
+
+    async def start(self):
+        if self.listener is None:
+            self.secret = secrets.token_bytes(32)
+            self.listener = await asyncio.start_server(self._serve, "127.0.0.1", 0, limit=_LIMIT)
+            self.address = "127.0.0.1:" + str(self.listener.sockets[0].getsockname()[1])
+        return self.address
+
+    def _token(self, spec):
+        # Stable across reconnects, different for every room, session and host lifetime.
+        identity = _json([spec.session_id, spec.agent_id, spec.room_id, spec.project]).encode()
+        return hmac.digest(self.secret, identity, "sha256").hex()
+
+    def attach(self, spec):
+        if self.listener is None or not spec.session_id:
+            raise RuntimeError("Start the team server and bind the session first.")
+        spec.team_token = self._token(spec)
+        spec.tools_socket = self.address
+        return spec
+
+    async def close(self):
+        if self.listener is None:
+            return
+        self.listener.close()
+        clients = tuple(self.clients)
+        for task in clients:
+            task.cancel()
+        await asyncio.gather(*clients, return_exceptions=True)
+        await self.listener.wait_closed()
+        self.listener = None
+
+    async def _serve(self, reader, writer):
+        task = asyncio.current_task()
+        self.clients.add(task)
+        try:
+            try:
+                async with asyncio.timeout(10):
+                    challenge = secrets.token_bytes(32)
+                    writer.write(challenge)
+                    await writer.drain()
+                    proof = await reader.readexactly(32)
+                    payload = await reader.readuntil(b"\n")
+                digest = challenge + hashlib.sha256(payload).digest()
+                session = next((s for s in self.manager.rooms.values() if s.spec.team_token
+                                and s.spec.tools_socket == self.address
+                                and hmac.compare_digest(proof, hmac.digest(
+                                    s.spec.team_token.encode(), digest, "sha256"))), None)
+                if (not session or not session.adapter or not session.adapter.turn_id
+                        or not hmac.compare_digest(session.spec.team_token, self._token(session.spec))):
+                    response = _result("No active team session.", True)
+                else:
+                    response = await self._dispatch(session, session.adapter.turn_id, payload)
+                wire = _json(response).encode()
+                if len(wire) >= _LIMIT or any(s.spec.team_token and s.spec.team_token.encode() in wire
+                                              for s in self.manager.rooms.values()):
+                    wire = _json(_result("The result cannot be returned to this session.", True)).encode()
+            except (TimeoutError, asyncio.IncompleteReadError, asyncio.LimitOverrunError):
+                return
+            except Exception:
+                wire = _json(_result("The team tool could not complete.", True)).encode()
+            writer.write(wire + b"\n")
+            await writer.drain()
+        except OSError:
+            pass
+        finally:
+            writer.close()
+            self.clients.discard(task)
+
+    async def _dispatch(self, session, turn, payload):
+        call_id, tool, arguments = json.loads(payload)
+        if not isinstance(call_id, str) or not call_id or len(call_id) > 256:
+            return _result("Invalid tool call ID.", True)
+        try:
+            _validate(tool, arguments)
+            value = await self.invoke(session, turn, tool, arguments, call_id)
+        except PermissionError:
+            return _result("This session cannot perform that action.", True)
+        except ValueError as exc:
+            return _result(str(exc), True)
+        return _result(_json(value))
+
+
+async def call(address, token, tool, arguments, call_id=None):
+    """One challenge per local connection. The session secret never goes over the wire."""
+    host, _, port = address.partition(":")
+    if host != "127.0.0.1" or not token:
+        return _result("No local team connection.", True)
+    try:
+        payload = (_json([str(call_id) if call_id is not None else uuid.uuid4().hex,
+                          tool, arguments]) + "\n").encode()
+        if len(payload) > _LIMIT:
+            return _result("Team request is too large.", True)
+        reader, writer = await asyncio.open_connection(host, int(port), limit=_LIMIT)
+        try:
+            async with asyncio.timeout(10):
+                challenge = await reader.readexactly(32)
+                proof = hmac.digest(token.encode(), challenge + hashlib.sha256(payload).digest(), "sha256")
+                writer.write(proof + payload)
+                await writer.drain()
+            return json.loads(await reader.readuntil(b"\n"))
+        finally:
+            writer.close()
+    except (OSError, ValueError, asyncio.IncompleteReadError, asyncio.LimitOverrunError):
+        return _result("The local team service is unavailable.", True)
+
+
+def _claude_call_id(name, args):
+    # The host already scopes these keys by session and provider turn.
+    # SDK versions that invoke the callback directly have no MCP request context.
+    try:
+        from mcp.server.lowlevel.server import request_ctx
+        request = request_ctx.get()
+    except (ImportError, LookupError):
+        request = None
+    native = getattr(request, "request_id", None)
+    if type(native) in (str, int) and str(native):
+        return "claude-rpc:" + hashlib.sha256(_json(native).encode()).hexdigest()
+    if name in ("read_room", "team_status", "list_work", "library_search", "library_read"):
+        return None  # Repeated reads can observe changes during a turn.
+    canonical = json.dumps([name, args], sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return "claude-action:" + hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def claude_server(spec):
+    from claude_agent_sdk import create_sdk_mcp_server, tool
+
+    def bind(entry):
+        @tool(entry["name"], entry["description"], entry["inputSchema"])
+        async def run(args):
+            return await call(spec.tools_socket, spec.team_token, entry["name"], args,
+                              _claude_call_id(entry["name"], args))
+        return run
+
+    return create_sdk_mcp_server(name="maestro", version="1.0.0", tools=[bind(t) for t in TOOLS])
+
+
+async def _rpc(request, address, token):
+    if not isinstance(request, dict) or request.get("jsonrpc") != "2.0":
+        return dict(jsonrpc="2.0", id=None, error=dict(code=-32600, message="Invalid request"))
+    if "id" not in request:
+        return None
+    method, params = request.get("method"), request.get("params", {})
+    key = request["id"]
+    response = dict(jsonrpc="2.0", id=key)
+    if type(key) not in (str, int) or not isinstance(params, dict):
+        response["error"] = dict(code=-32602, message="Invalid parameters")
+    elif method == "initialize":
+        response["result"] = dict(protocolVersion=params.get("protocolVersion", "2025-06-18"),
+                                  capabilities={"tools": {}}, serverInfo=dict(name="maestro", version="1.0.0"))
+    elif method == "ping":
+        response["result"] = {}
+    elif method == "tools/list":
+        response["result"] = dict(tools=TOOLS)
+    elif method == "tools/call":
+        response["result"] = await call(address, token, params.get("name"), params.get("arguments", {}), key)
+    else:
+        response["error"] = dict(code=-32601, message="Method not found")
+    return response
+
+
+async def serve():
+    address = os.environ.pop("MAESTRO_TOOLS_SOCKET", "")
+    token = os.environ.pop("MAESTRO_SESSION_TOKEN", "")
+    while line := await asyncio.to_thread(sys.stdin.buffer.readline):
+        try:
+            response = await _rpc(json.loads(line), address, token)
+        except (ValueError, RecursionError):
+            response = dict(jsonrpc="2.0", id=None, error=dict(code=-32700, message="Parse error"))
+        if response is not None:
+            print(_json(response), flush=True)
+
+
+if __name__ == "__main__":
+    asyncio.run(serve())

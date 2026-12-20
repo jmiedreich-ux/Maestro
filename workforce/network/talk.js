@@ -64,7 +64,13 @@ window.talk = (() => {
     if(!q)return "";
     if(q.state==="earlier")return "";
     if(q.state!=="open")return "<small>"+({superseded:"Updated below",closed:"Closed without action",answered:"Answered",withdrawn:"Withdrawn"}[q.state]||"")+"</small>";
-    return '<div class="request-commands">'+action("reply","Reply to "+esc(agentName(P[room.split(".")[1]].lead)),m.id,"primary")+
+    const choices=m.v2_question&&Array.isArray(m.options)?m.options.map((option,i)=>
+      action("answerChoice",esc(option),m.id+"."+q.version+"."+i)).join(""):"";
+    const respond=m.v2_question?
+      action("answerChoice",choices?"Other answer":"Answer",m.id+"."+q.version,"primary")+
+      action("reply","Ask for clarification",m.id,"link"):
+      action("reply","Reply to "+esc(agentName(m.author)),m.id,"primary");
+    return '<div class="request-commands">'+choices+respond+
       action("defer","Remind me",m.id,"link")+reading.cmd("close","Close without action",m.id,"link")+'</div>';
   }
   function projectControls(p){
@@ -186,13 +192,10 @@ window.talk = (() => {
   const key = () => room + "|" + thread;
   const docPath = (pid, suffix) => "projects/" + pid + "/" + suffix;
   const apiPath = (r, suffix) => "conversations/" + r + "/" + suffix;
-  const canChat = (a) =>
-    a?.enabled &&
-    ["Codex CLI", "Claude Code CLI", "Qwen CLI"].includes(a.runtime);
-  const ready = (a) =>
-    canChat(a) && !a.needsModel &&
-    a.control?.mode === "running" &&
-    (a.session_available ?? (state.now - a.control.seen < 35));
+  const canChat = a=>window.maestroSession?!!a?.session_available:
+    !!a?.enabled&&["Codex CLI","Claude Code CLI","Qwen CLI"].includes(a.runtime);
+  const ready = a=>canChat(a)&&!a.needsModel&&
+    (!!window.maestroSession||(a.control?.mode==="running"&&state.now-a.control.seen<35));
   const currentPlan = (p) => data().plans[p.id] || [];
   const plansPending = (p) =>
     currentPlan(p).filter((x) => x.status === "Proposed");
@@ -330,6 +333,13 @@ window.talk = (() => {
   const topicAt=r=>data().topics?.[r];
   const person=id=>A[id]||(state.specialists||[]).find(a=>a.id===id);
   const topicPeople=p=>[...p.team.map(person).filter(a=>a?.enabled),...(state.specialists||[])];
+  function defaultRecipient(r){
+    const [kind,pid,id]=r.split("."),lead=P[pid]?.lead||state.leadership?.primary;
+    if(kind==="dm")return id;
+    if(kind==="channel")return lead;
+    const ids=data().groups?.[id]?.members||[];
+    return ids.includes(lead)?lead:ids[0];
+  }
   const destination=(pid,k)=>k==="general"?pid:pid+"/conversation/"+k;
   const topicCall=(p,x,action,fields={})=>request("POST","conversations/topics",{project:p.id,id:x?.id||"",version:x?.version||0,action,...fields});
   function topicList(p,selected){
@@ -348,7 +358,7 @@ window.talk = (() => {
   }
   function topicForm(p,x,seed=""){
     const selected=x?.members||[p.lead];
-    const choices=topicPeople(p).map(a=>check("members",agentName(a.id)+(a.history?" · "+a.model:canChat(a)?"":" · inventory only"),a.id,selected.includes(a.id))).join("");
+    const choices=topicPeople(p).map(a=>check("members",agentName(a.id)+(canChat(a)?"":" · unavailable"),a.id,selected.includes(a.id))).join("");
     const body=x?field("title","Title",x.title)+field("objective","Objective",x.objective,true):'<label>What do you want to discuss?<textarea name="text" required rows="4" maxlength="3000" placeholder="Start with a message…"></textarea></label>';
     show(x?"Conversation settings":"New conversation",body+
       '<details class="topic-pick" '+(x?"open":"")+'><summary>Participants · '+esc(selected.map(agentName).join(", "))+'</summary>'+choices+'</details>'+
@@ -361,7 +371,7 @@ window.talk = (() => {
         modal.close();await refresh(true);location.hash=destination(p.id,result.room.split(".")[2]);
       });
     modal.querySelectorAll("[name=members]").forEach(el=>{
-      const a=person(el.value);el.disabled=!a.history&&!canChat(a);
+      el.disabled=!canChat(person(el.value))&&!el.checked;
       el.onchange=()=>modal.querySelector(".topic-pick summary").textContent="Participants · "+Array.from(modal.querySelectorAll("[name=members]:checked"),i=>agentName(i.value)).join(", ");
     });
     const area=modal.querySelector("textarea");
@@ -978,17 +988,17 @@ window.talk = (() => {
     const bar=$("#tc-reply");
     if(!bar)return;
     const ref=findMessage(reply);
-    const p=P[room.split(".")[1]],shared=room.startsWith("channel.");
-    const recipient=shared&&p&&(ref?.author==="captain"||ref?.request||ref?.system)?p.lead:ref?.author;
+    const [,pid,k]=room.split("."),shared=!room.startsWith("dm.");
+    const recipient=shared&&ref?.author!=="captain"&&!ref?.system?ref?.author:defaultRecipient(room);
     bar.innerHTML=reply?action("cancelReply","↩ "+esc((recipient?"Reply to "+agentName(recipient):"Reply")+
-      (shared?" · Shared with "+p?.name:" · Private")+" · "+(ref?.text||"").slice(0,38))+" ×")+
+      (shared?" · Shared with "+(data().groups?.[k]?.name||P[pid]?.name):" · Private")+" · "+(ref?.text||"").slice(0,38))+" ×")+
       (!thread&&!ref?.parent?action("thread","Reply in thread",reply,"link"):""):"";
   }
   function suggest(area){
     const menu=$("#tc-suggest");
     const [kind,,id]=room.split(".");
     const ids=kind==="group"?data().groups[id].members:kind==="channel"?topicPeople(P[projectId]).map(a=>a.id):[id];
-    const people=ids.map(person).filter(Boolean).map(a=>({name:agentName(a.id),disabled:!a.history&&!canChat(a)})).concat({name:"Captain"});
+    const people=ids.map(person).filter(Boolean).map(a=>({name:agentName(a.id),disabled:!canChat(a)}));
     const signature=JSON.stringify(people);
     if(area._roster===signature)return area._choose;
     area._roster=signature;
@@ -996,7 +1006,7 @@ window.talk = (() => {
     function close(){menu.hidden=true;area.setAttribute("aria-expanded","false");area.removeAttribute("aria-activedescendant");}
     function pick(i){
       const entry=choices[i];
-      if(!entry||entry.disabled||area.value.length-area.selectionStart+start+entry.name.length+2>area.maxLength)return;
+      if(!entry||entry.disabled||(area.maxLength>=0&&area.value.length-area.selectionStart+start+entry.name.length+2>area.maxLength))return;
       area.setRangeText("@"+entry.name+" ",start,area.selectionStart,"end");
       area.focus();area.dispatchEvent(new Event("input",{bubbles:true}));close();
     }
@@ -1235,21 +1245,21 @@ window.talk = (() => {
       roster=group?.members||p?.team||[],
       agent = person(key);
     const topic=topicAt(r);
-    const unavailable=!!window.maestroSession&&(kind!=="dm"||!agent?.session_available);
+    const unavailable=!publicRoom&&!canChat(agent);
     const blocked =
       unavailable ||
       p?.status === "archived" ||
-      (group && p && roster.some(id=>!p.team.includes(id))) ||
-      (!publicRoom && !agent?.history && (!canChat(agent) || (p && !p.team.includes(key))));
+      (group && p && roster.some(id=>!topicPeople(p).some(a=>a.id===id))) ||
+      (!publicRoom && p && !topicPeople(p).some(a=>a.id===key));
     const hint = publicRoom
-      ? (topic?esc(agentName(p.lead))+" coordinates replies. Type @ to ask someone directly.":"Type @ to mention a participant.")
+      ? esc(agentName(defaultRecipient(r)))+" replies by default. Type @ to ask someone else."
       : agent?.history ? "Private reply using "+esc(agent.model) : !ready(agent)
         ? "The agent is unavailable."
         : "Replies use your model account.";
     const desktop=left===null;
     const form = topic?.state==="Completed"?'<div class="tc-block">Completed · '+action("topicState","Reopen conversation","Active")+'</div>':blocked
       ? '<div class="tc-block">Read only · ' +
-        (unavailable ? (publicRoom?"Team chat is unavailable in this build.":"This agent is unavailable in this build.") : p?.status === "archived"
+        (unavailable ? "This agent is unavailable in this build." : p?.status === "archived"
           ? "Archived project"
           : group
             ? "Project membership changed. Start a new group."
@@ -1286,7 +1296,7 @@ window.talk = (() => {
     if (!log) return;
     const root = thread&&findMessage(thread);
     const header=$("#tc-thread");
-    for(const el of Array.from(header.children))if(!el.matches(".v2-status,.v2-pending"))el.remove();
+    for(const el of Array.from(header.children))if(!el.matches(".v2-sessions,.v2-pending"))el.remove();
     if(thread)header.insertAdjacentHTML("afterbegin",action("back","← Back to conversation"));
     $("#tc-thread").insertAdjacentHTML("beforeend",reading.back());
     const selected=members();
@@ -1378,7 +1388,7 @@ window.talk = (() => {
         .join("") || (loaded && !selected.length && !thread && room.startsWith("channel.") && room.endsWith(".general") && Object.values(state.operations?.plans||{}).some(x=>x.project===projectId&&x.state==="Attention")
           ? '<div class="empty">No messages yet.<br>'+link(projectId+"/assignments","View assignments needing attention")+'</div>'
           : empty(loaded ? (selected.length?"No matching messages in this view.":"No messages yet.") : "Loading messages…")));
-    const running=window.maestroSession?.preserve(log,room,thread,inside)||"";
+    const running=window.maestroSession?.preserve(log,room,thread,inside,selected)||"";
     window.livePatch(log,rendered+running);
     for(const fold of log.querySelectorAll(".team-fold")){
       if(jump&&Array.from(fold.querySelectorAll("[data-msg]")).some(el=>el.dataset.msg===jump.id))fold.open=true;
@@ -1390,7 +1400,7 @@ window.talk = (() => {
         "<small>Load earlier messages to see the original post.</small>",
       );
     window.chatView.decorate(loaded);
-    window.maestroSession?.attach(log,room,person(room.split(".")[2]),thread);
+    window.maestroSession?.attach(log,room,person(room.split(".")[2]),thread,selected);
     log.removeAttribute("aria-busy");replyBar();position(log);
     watch?.disconnect();
     const unread = inside.filter((x) => !x.seen);
@@ -1611,7 +1621,7 @@ window.talk = (() => {
         const label=agentName(id).replace(/[.*+?^$()|[\]{}\\]/g,"\\$&");
         return [id,text.search(new RegExp("(?<![\\w@])@"+label+"(?!\\w)","iu"))];
       }).filter(([,i])=>i!==-1).sort((a,b)=>a[1]-b[1]);
-      body.targets=tags.map(([id])=>id);
+      body.targets=form.dataset.sessionRecipient?[form.dataset.sessionRecipient]:tags.map(([id])=>id);
     }
     outgoing.set(client_id,{room,body,at:Date.now()/1000});
     drafts.delete(key());positions.delete(key());notify=false;reply="";
@@ -1755,6 +1765,32 @@ window.talk = (() => {
       return;
     }
     if(op==="latest"){const log=$("#tc-log");log.scrollTop=log.scrollHeight;notify=false;$("#tc-latest").hidden=true;snapshot();return;}
+    if(op==="answerChoice"){
+      const [source,version,index]=id.split("."), question=findMessage(source);
+      const sourceRoom=room;
+      if(!question?.v2_question||question.request?.state!=="open"||String(question.request.version)!==version)
+        throw Error("This question changed. Check the latest message.");
+      function answer(text){
+        if(room!==sourceRoom)throw Error("Return to the original conversation.");
+        if(typeof text!=="string"||!text.trim())throw Error("Enter an answer.");
+        if(Array.from(outgoing.values()).some(item=>item.room===room&&item.body.reply_to===source&&
+            item.body.answer_version===Number(version)&&!item.error))
+          throw Error("An answer is already pending.");
+        const client_id=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
+        const body={text,reply_to:source,answer_version:Number(version),parent:question.parent||"",intent:"Discuss",client_id};
+        outgoing.set(client_id,{room,body,at:Date.now()/1000});
+        if(reply===source)reply="";
+        saveOutgoing();snapshot();drawLog();
+        return deliver(room);
+      }
+      if(index!==undefined)return answer(question.options?.[index]);
+      return show("Answer "+esc(agentName(question.author)),"<p>"+esc(question.text)+
+        '</p><label>Your answer<textarea name="text" required></textarea></label>',"Send answer",d=>{
+          const sent=answer(d.text);
+          modal.close();
+          return sent;
+        });
+    }
     if(op==="reply"||op==="cancelReply"){
       reply=op==="reply"?id:"";replyBar();$("#tc-form textarea")?.focus();snapshot();return;
     }
@@ -1774,7 +1810,8 @@ window.talk = (() => {
     if(op==="group"){
       const projects=vals(P).filter(x=>x.status!=="archived");
       const start=p&&p.status!=="archived"?p.id:"all";
-      const choices=pid=>vals(A).filter(a=>a.enabled&&(pid==="all"||P[pid]?.team.includes(a.id))).map(a=>check("members",a.name+(canChat(a)?"":" · read only"),a.id,false)).join("");
+      const choices=pid=>(pid==="all"?vals(A).filter(a=>a.enabled):topicPeople(P[pid]))
+        .map(a=>check("members",a.name+(canChat(a)?"":" · unavailable"),a.id,false)).join("");
       show("New group",field("name","Group name")+select("project","Context",[{id:"all",name:"General"},...projects],start)+
         '<small>Select at least two agents. Membership is fixed. Only selected agents can receive this history.</small><div id="group-members">'+choices(start)+'</div>',"Create group",async(d,form)=>{
         const g=await request("POST","conversations/groups",{name:d.name,project:d.project,members:form.getAll("members")});
@@ -1786,7 +1823,7 @@ window.talk = (() => {
     }
     if(op==="participants"){
       const g=data().groups[room.split(".")[2]];
-      return show("Group members","<p>You · Captain</p>"+g.members.map(id=>"<p>"+esc(agentName(id))+(canChat(A[id])?"":" · read only")+"</p>").join(""),"");
+      return show("Group members","<p>You · Captain</p>"+g.members.map(id=>"<p>"+esc(agentName(id))+(canChat(person(id))?"":" · unavailable")+"</p>").join(""),"");
     }
     if(op==="filterAgents"){
       const ids=data().groups?.[room.split(".")[2]]?.members||topicPeople(p).map(a=>a.id);
@@ -2013,7 +2050,7 @@ window.chatView = (() => {
     const reg=await navigator.serviceWorker.ready;
     let sub=await reg.pushManager.getSubscription();
     const on=sub&&(await api("POST","iphone",{subscription:sub})).enabled;
-    sheet("iPhone notifications","<p>Only decisions your project Leader needs from you. Your lock screen may show the project name.</p>"+
+    sheet("iPhone notifications","<p>Get notified about approvals and questions that need your answer. Your lock screen may show the project name.</p>"+
       '<button id="toggle-alerts" class="primary">'+(on?"Turn off notifications":"Enable notifications")+'</button>');
     find("#toggle-alerts").onclick=async function(){
       this.disabled=true;
@@ -2030,7 +2067,7 @@ window.chatView = (() => {
     };
   }
   navigator.serviceWorker?.addEventListener("message",e=>{
-    if(typeof e.data?.route==="string"&&(/^[a-f0-9]+\/conversation\/(general|[a-f0-9]+)\/focus\/[a-f0-9]+$/.test(e.data.route)||/^messages\/[a-f0-9]+\/(all|[a-f0-9]+)$/.test(e.data.route)))location.hash=e.data.route;
+    if(typeof e.data?.route==="string"&&(/^[a-f0-9]+(?:\/conversation\/(general|[a-f0-9]+)(?:\/focus\/[a-f0-9]+)?)?$/.test(e.data.route)||/^messages\/(?:group\/[a-f0-9]+|[a-z0-9_-]+\/(all|[a-f0-9]+))(?:\/focus\/[a-f0-9]+)?$/.test(e.data.route)))location.hash=e.data.route;
   });
   function more(){
     const links=["library","home","machines","settings"].map(key=>find('#nav a[href="#'+key+'"]')?.outerHTML||"").join("");

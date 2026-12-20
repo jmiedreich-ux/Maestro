@@ -269,7 +269,8 @@ def post(s, p, r, d, quoted, initial=None):
 
     item = index(s).get(r)
     check(not item or item["state"] != "Completed", "Reopen this conversation first.")
-    text = field(d, "text", 3000)
+    text = d["text"]
+    check(isinstance(text,str) and text.strip(),"Enter a message.")
     targets=list(dict.fromkeys(d.get("targets",[])))
     if not targets:
         if initial:
@@ -299,8 +300,9 @@ def post(s, p, r, d, quoted, initial=None):
                 item["members"].append(a)
         item["version"] += 1
     if targets:
-        msg.update(target=targets[0], asked=targets, status="failed",
-                   failure="Live replies are available in direct messages with a local Codex agent.")
+        from v2.routing import queue
+        msg["asked"]=targets
+        queue(msg,targets)
     return c.visible(msg)
 
 
@@ -315,10 +317,8 @@ def dispatch_reply(s, r, p, msg, target):
     item=index(s).get(r)
     if item and target not in item["members"]:
         item["members"].append(target)
-    if p and r.startswith("channel.") and target==p["lead"] and not msg.get("oversight"):
-        if leader_session.signal(s,p,r,msg):
-            return
-    msg.update(status="failed", failure="Live replies are available in direct messages with a local Codex agent.")
+    from v2.routing import queue
+    queue(msg,[target],"teammate")
 
 
 def after_reply(s, r, m, msg, p, work_update=False):

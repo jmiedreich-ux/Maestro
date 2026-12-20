@@ -3,6 +3,7 @@ import asyncio
 from dataclasses import asdict
 import hashlib
 import tempfile
+import subprocess
 import logging
 from pathlib import Path
 import re
@@ -39,12 +40,32 @@ def available(a):
 def transition(s, op, d):
     from network import conversations as c, machines, agent_files, topics
     import model
+    from . import routing
+    if op == "v2_due":
+        from network import deferred
+        if d.get("startup"):
+            from network import operations, governance
+            for plan in operations.book(s)["plans"].values():
+                if plan.get("delivery_event") and plan["state"]=="Integrating":
+                    plan.pop("delivery_event")
+                    plan.update(state="Attention",reason="Integration interrupted. Verify the local and remote commits before trying again.")
+                    if plan.get("sprint"):
+                        governance.sprint(s,plan["project"])["state"]="Attention"
+        actors={x["leader"] for x in c.book(s).get("later",{}).values()
+                if x.get("v2") and x.get("leader") in s["agents"] and not x.get("sent")
+                and x.get("due") and x["due"]<=time.time()}
+        return sum(bool(deferred.deliver(s,actor)) for actor in actors)
+    if op == "v2_delivery_result":
+        from .assignments import finalize
+        return finalize(s,d["event"],d["result"])
     if op == "v2_artifact":
         from network import governance, operations
         job = s["jobs"][d["job"]]
         project = s["projects"][job["project"]]
         plan = operations.book(s)["plans"][job["assignment"]]
         if (job["agent"] != d["agent"] or job.get("session_id") != d["session"] or
+                job["project"] != d["project"] or job["state"] != "running" or
+                plan["state"] not in ("Active","Reviewing") or
                 project["status"] != "active" or governance.protected(project) or
                 not governance.scoped_writer(s,plan,job)):
             raise PermissionError("This session has no write grant for that assignment.")
@@ -56,9 +77,11 @@ def transition(s, op, d):
             plan.pop("merge",None)
         return spec
     if op == "v2_pending":
-        return [(room, m["id"], m["target"], m["v2_delivery"] == "retry")
-                for room, messages in c.book(s)["rooms"].items() for m in messages
-                if m.get("v2_delivery") and m.get("status") in ("waiting", "delivering", "answering")]
+        return [(room,m["id"],aid,m["v2_delivery"]=="retry")
+                for room,messages in c.book(s)["rooms"].items() for m in messages
+                if m.get("v2_delivery")
+                for aid,status in m.get("deliveries",{m["target"]:m["status"]}).items()
+                if status in d.get("states",("waiting","delivering","answering"))]
     room = d["room"]
     kind, p, _ = c.scope(s, room)
     rows = c.book(s)["rooms"].setdefault(room, [])
@@ -69,26 +92,48 @@ def transition(s, op, d):
         row.update(turn_id=d["turn"], session_id=d["session"], mention=True)
         for msg in rows:
             if msg["id"] in d["message_ids"]:
-                msg["status"] = "answered"
+                routing.progress(msg,d["agent_id"],"answered")
+                if msg.get("reply_requested") and msg["author"] not in ("captain",d["agent_id"]):
+                    routing.queue(row,[msg["author"]],"teammate")
+                    row["reply_requested"]=False
+                if p and msg.get("job") and d["agent_id"]!=p["lead"]:
+                    job=s["jobs"].get(msg["job"],{})
+                    review=s.get("_operations",{}).get("plans",{}).get(msg["job"],{}).get("session_review",{})
+                    if ((job.get("state")=="running" and job["agent"]==d["agent_id"]
+                         and not any(r["at"]>=msg["at"] for r in job.get("reports",[])))
+                        or (d["agent_id"]=="reviewer" and review.get("pending") and review["at"]<=msg["at"])):
+                        routing.queue(row,[p["lead"]],"teammate")
+                        row.update(reply_requested=False,unreported=msg["job"])
                 row.update(reply_to=msg["id"], parent=msg["parent"])
         return
     if op == "v2_status":
         for msg in rows:
             if msg["id"] in d["ids"] and msg.get("status") in ("waiting", "answering", "delivering"):
-                msg.update(status=d["status"], failure=d.get("failure", ""))
+                recipient=d.get("agent") or msg.get("target")
+                routing.progress(msg,recipient,d["status"],d.get("failure",""))
+                if d["status"] in ("failed","cancelled") and msg.get("job"):
+                    from .assignments import fail_delivery
+                    fail_delivery(s,room,msg,recipient,d.get("failure") or "Turn stopped.")
+                if d.get("turn") and msg.get("job") in s["jobs"]:
+                    j = s["jobs"][msg["job"]]
+                    if j["agent"] == d.get("agent"):
+                        j.update(session_id=d["session"],turn_id=d["turn"],v2_session=True)
         return
     if op != "v2_input":
         raise ValueError("Unknown session operation")
     c.scope(s, room, True)
     restoring = d.get("restore")
     msg = None if restoring else next(v for v in rows if v["id"] == d["id"])
-    aid = restoring or msg.get("target")
-    a = s["agents"].get(aid, {})
-    if not aid or (not restoring and msg.get("status") != "waiting"):
+    aid = restoring or d.get("agent") or msg.get("target")
+    a = routing.participant(s,aid)
+    if not aid or (not restoring and msg.get("deliveries",{msg.get("target"):msg.get("status")}).get(aid)!="waiting"):
         return
-    if kind != "dm" or not available(a):
+    if aid not in routing.roster(s,room)[1] or not available(a):
         if msg:
-            msg.update(status="failed", failure="This participant is unavailable in live chat.")
+            routing.progress(msg,aid,"failed","This participant is unavailable in live chat.")
+            if msg.get("job"):
+                from .assignments import fail_delivery
+                fail_delivery(s,room,msg,aid,msg["failure"])
         return
     route = model.engine(a)
     model.require_model(s, route)
@@ -122,10 +167,22 @@ def transition(s, op, d):
                 options=options, project=(p or {}).get("id", ""))
     if restoring:
         return info
-    msg["status"] = "delivering"
+    routing.progress(msg,aid,"delivering")
     history = [(x["id"], "the owner" if x["author"] == "captain" else topics.label(s, x["author"]),
                 x["at"], x["text"]) for x in rows[:rows.index(msg)] if not x.get("system")]
-    return dict(info, text=msg["text"], history=history)
+    trigger = msg.get("trigger","owner")
+    text = msg["text"]
+    if trigger != "owner":
+        text = labelled("Maestro" if msg.get("system") else topics.label(s,msg["author"]),msg["at"],text)
+    context=[]
+    for entry in reversed(rows[:rows.index(msg)]):
+        if entry.get("deliveries",{}).get(aid) in ("delivering","answering","answered"):
+            break
+        if entry.get("fabric_to")==aid and not entry.get("deliveries") and not entry.get("system"):
+            context.append(labelled(topics.label(s,entry["author"]),entry["at"],entry["text"]))
+    if msg.get("job"):
+        text += "\nAssignment ID: " + msg["job"]
+    return dict(info, text=text, history=history, context=context[::-1], trigger=trigger)
 
 
 def labelled(author, at, text):
@@ -148,6 +205,8 @@ class Runtime:
             import engines
             return Codex(executable=engines.discover()["Codex CLI"],log_dir=home / "logs",env=env)
         self.manager = Manager(home, factory or adapter)
+        from .team_tools import Server
+        self.tools = Server(self.manager,self.invoke)
         self.subscribers = {}
         self.partials = {}
         self.steps = {}
@@ -161,8 +220,11 @@ class Runtime:
 
     async def start(self, network):
         self.network = network
+        await self.tools.start()
         network.events = self.events
         await self.store.recover()
+        await asyncio.to_thread(self.hub.store.run,"v2_due",dict(startup=True))
+        self.spawn(self.reminders())
         for sid, in self.manager.db.execute("SELECT id FROM bindings").fetchall():
             pending = list(self.manager.pending(sid))
             if pending:
@@ -179,7 +241,7 @@ class Runtime:
                                                dict(room=row["room"], restore=row["agent"]))
                 if info:
                     folder = await asyncio.to_thread(worktrees.verify, self.manager.home, row, info)
-                    specs[row["id"]] = self.spec(row["room"], info, row["id"], folder)
+                    specs[row["id"]] = self.tools.attach(self.spec(row["room"], info, row["id"], folder))
             except (KeyError, ValueError):
                 LOG.warning("Session no longer available for this participant")
         await self.manager.restore(lambda row: specs.get(row["id"]))
@@ -193,11 +255,11 @@ class Runtime:
                 self.manager.db.execute("""UPDATE deliveries SET status='failed'
                     WHERE session IN (SELECT id FROM bindings WHERE agent=? AND room=? AND closed IS NULL)
                     AND id=? AND status IN ('queued', 'sending', 'sent')""", (aid, room, mid))
-                await self.status(room, [mid], "failed", "The session could not resume. Check the agent settings.")
+                await self.status(room, [mid], "failed", "The session could not resume. Check the agent settings.",agent=aid)
                 continue
             if not previous or (retry and previous[0] == "failed"):
-                await self.status(room, [mid], "waiting")
-                self.spawn(self.deliver(room, mid, retry))
+                await self.status(room, [mid], "waiting",agent=aid)
+                self.spawn(self.deliver(room, mid, retry,aid))
             elif previous[0] == "queued":
                 self.spawn(self.resume_queued(session, room, mid))
             elif mid in session.active:
@@ -207,7 +269,17 @@ class Runtime:
                 # retry if the provider did not return a recoverable result.
                 self.manager.db.execute("UPDATE deliveries SET status='failed' WHERE session=? AND id=?",
                                         (session.id, mid))
-                await self.status(room, [mid], "failed", "The session was interrupted. Check the work before retrying.")
+                await self.status(room, [mid], "failed", "The session was interrupted. Check the work before retrying.",agent=aid)
+
+    async def reminders(self):
+        while True:
+            await asyncio.sleep(30)
+            try:
+                if await asyncio.to_thread(self.hub.store.run,"v2_due",{}):
+                    self.hub.changed()
+                    await self.wake()
+            except Exception:
+                LOG.exception("Deferred reminder delivery failed")
 
     async def resume_queued(self, session, room, mid):
         try:
@@ -216,7 +288,7 @@ class Runtime:
             self.manager.db.execute(
                 "UPDATE deliveries SET status='failed' WHERE session=? AND id=? AND status='queued'",
                 (session.id, mid))
-            await self.status(room, [mid], "failed", "Unable to restart the provider. Check the saved settings.")
+            await self.status(room, [mid], "failed", "Unable to restart the provider. Check the saved settings.",agent=session.spec.agent_id)
 
     async def listen(self):
         from .link import local
@@ -244,7 +316,7 @@ class Runtime:
             try:
                 root = await asyncio.to_thread(worktrees.prepare, self.manager.home, info["project"],
                         info["agent"], sid, info["repo"], readonly=info["readonly"])
-            except ValueError:
+            except (ValueError,subprocess.TimeoutExpired):
                 from network import delivery
                 if (not root or not info["repo"] or not (root/".git").is_file() or
                     Path(worktrees.git(root, "rev-parse","--path-format=absolute","--git-common-dir")).resolve()
@@ -277,6 +349,7 @@ class Runtime:
         for task in list(self.tasks):
             task.cancel()
         await asyncio.gather(*self.tasks, return_exceptions=True)
+        await self.tools.close()
         await self.manager.close()
         await self.store.close()
 
@@ -284,12 +357,17 @@ class Runtime:
         await asyncio.to_thread(self.hub.store.run, "v2_post", data)
         self.hub.changed()
 
-    async def status(self, room, ids, state, failure=""):
+    async def wake(self):
+        todo = await asyncio.to_thread(self.hub.store.run,"v2_pending",dict(states=["waiting"]))
+        for r,mid,aid,retry in todo:
+            self.spawn(self.deliver(r,mid,retry,aid))
+
+    async def status(self, room, ids, state, failure="",agent=None,session="",turn=""):
         await asyncio.to_thread(self.hub.store.run, "v2_status",
-                                dict(room=room, ids=ids, status=state, failure=failure))
+                                dict(room=room, ids=ids, status=state, failure=failure,agent=agent,session=session,turn=turn))
         self.hub.changed()
 
-    async def deliver(self, room, mid, retry=False):
+    async def deliver(self, room, mid, retry=False,agent=None):
         async with self.rooms.setdefault(room, asyncio.Lock()):
             try:
                 capabilities = {}
@@ -298,15 +376,18 @@ class Runtime:
                     tools = ["Codex CLI", "Claude Code CLI"]
                     capabilities = dict(tools=tools, catalog=await asyncio.to_thread(host_catalog, tools))
                 info = await asyncio.to_thread(self.hub.store.run, "v2_input",
-                                               dict(room=room, id=mid, capabilities=capabilities))
+                                               dict(room=room, id=mid, agent=agent, capabilities=capabilities))
                 if not info:
                     self.hub.changed()
+                    self.spawn(self.wake())
                     return
                 current = self.manager.rooms.get((info["agent"], room))
                 if current and current.spec.provider != info["provider"]:
                     await current.close()
                 spec = await self.prepare(room, info)
                 session = self.manager.session(spec)
+                if self.native or getattr(self,"test_tools",False):
+                    self.tools.attach(session.spec)
                 await session.options(spec.options)
                 await session.configure(spec.model, spec.effort, spec.permission, spec.instructions)
                 fresh = not session.spec.provider_session_id
@@ -322,24 +403,72 @@ class Runtime:
                             archive.write("\n\n".join(previous))
                             path = archive.name
                         note = f"Earlier conversation: {path}\n\n"
-                    text = note + "\n\n".join(previous[-20:] + [labelled("the owner", time.time(), text)])
-                accepted = await session.deliver(text, mid, retry=retry)
+                    text = note + "\n\n".join(previous[-20:] + [labelled("the owner", time.time(), text) if info["trigger"]=="owner" else text])
+                elif info.get("context"):
+                    text="\n\n".join(info["context"]+[labelled("the owner",time.time(),text) if info["trigger"]=="owner" else text])
+                accepted = await session.deliver(text, mid, trigger=info["trigger"], retry=retry)
                 if not accepted and retry:
                     queued = self.manager.db.execute(
                         "SELECT 1 FROM deliveries WHERE session=? AND id=? AND status='queued'",
                         (session.id, mid)).fetchone()
                     if not queued and mid not in session.active:
-                        await self.status(room, [mid], "failed", "Check the last result before trying again.")
+                        await self.status(room, [mid], "failed", "Check the last result before trying again.",agent=agent)
             except Exception as exc:
                 LOG.exception("Delivery failed")
-                await self.status(room, [mid], "failed", str(exc)[:320])
+                await self.status(room, [mid], "failed", str(exc)[:320],agent=agent)
+                self.spawn(self.wake())
+
+    async def invoke(self, session, turn, tool, arguments, call_id):
+        sid = session.id
+        binding = await self.store.lookup(sid)
+        if (binding["closed"] or binding["agent"]!=session.spec.agent_id or
+                binding["room"]!=session.spec.room_id or not session.adapter or
+                session.adapter.turn_id!=turn or not turn):
+            raise PermissionError
+        # MCP clients may start their numeric request counters over after resume.
+        call = turn + ":" + call_id
+        created, prior = await self.store.record_call(sid,call,tool,arguments)
+        if not created:
+            if prior is None:
+                raise ValueError("This call was already received. Check the assignment before retrying.")
+            return prior
+        try:
+            data = dict(room=binding["room"],agent=binding["agent"],tool=tool,args=arguments,
+                        session=sid, turn=turn, ids=list(session.active))
+            async def apply(**extra):
+                return await asyncio.to_thread(self.hub.store.run, "v2_tool", dict(data,**extra))
+            if tool == "report" and arguments["status"]=="done":
+                job = await apply(prepare_report=True)
+                if job.get("paths"):
+                    await self.capture(sid,job["id"],arguments["summary"])
+            answer = await apply()
+            if tool=="deliver":
+                from network import delivery
+                plan=answer.pop("delivery")
+                try:
+                    result=await asyncio.to_thread(delivery.execute,plan["event"],plan["data"])
+                except Exception:
+                    await asyncio.to_thread(self.hub.store.run,"v2_delivery_result",
+                        dict(event=plan["event"],result=dict(error=True,message="Check the integration and remote branch before retrying.")))
+                    raise
+                await asyncio.to_thread(self.hub.store.run,"v2_delivery_result",dict(event=plan["event"],result=result))
+                if not result.get("error"):
+                    await self.delivery_complete(plan["data"]["artifacts"],result["revision"])
+                answer.update(result)
+            await self.store.record_call(sid,call,tool,arguments,answer)
+            self.hub.changed()
+            await self.wake()
+            return answer
+        except (ValueError,PermissionError) as exc:
+            await self.store.record_call(sid,call,tool,arguments,{"error":str(exc)})
+            raise
 
     async def capture(self, sid, job, summary, checks=()):
         from network import delivery
         binding = await self.store.lookup(sid)
         if binding["closed"]:
             raise ValueError("This session is closed.")
-        data = dict(agent=binding["agent"], session=sid, job=job)
+        data = dict(agent=binding["agent"], session=sid, job=job, project=binding["project"])
         grant = await asyncio.to_thread(self.hub.store.run, "v2_artifact", data)
         _, _, branch = await asyncio.to_thread(delivery.setup, grant["repo"])
         root = Path(binding["folder"])
@@ -349,6 +478,8 @@ class Runtime:
         if tip != await asyncio.to_thread(worktrees.git,root,"rev-parse","HEAD"):
             raise ValueError("The branch moved during delivery.")
         artifact.update(session=sid, session_tip=tip)
+        if (await self.store.lookup(sid))["closed"]:
+            raise ValueError("Session was closed while creating the receipt.")
         await asyncio.to_thread(self.hub.store.run, "v2_artifact", dict(data,grant=grant,artifact=artifact))
         return artifact
 
@@ -372,6 +503,16 @@ class Runtime:
             if row["room"] != room or row["closed"]:
                 raise RuntimeError("This session is no longer active.")
             session = self.manager.rooms.get((row["agent"], room))
+            if not session and data.get("action")=="new" and row["host"]=="local":
+                if row["state"] in ("Working","Waiting on owner","Starting"):
+                    raise RuntimeError("Resolve the running turn before opening a new session.")
+                info = await asyncio.to_thread(self.hub.store.run,"v2_input",dict(room=room,restore=row["agent"]))
+                if not info:
+                    raise ValueError("The agent is unavailable.")
+                spec = await self.prepare(room,info,reset=True)
+                new = self.manager.session(spec,reset=True)
+                new.transition("Asleep")
+                return {"session":new.id}
             if not session or session.id != sid:
                 raise RuntimeError("The session host is offline.")
             action = data["action"]
@@ -425,6 +566,9 @@ class Runtime:
                 binding = await self.store.lookup(sid)
                 if binding["host"] != peer or any(e["room"] != binding["room"] for e in batch if e["session"] == sid):
                     raise PermissionError
+                for e in batch:
+                    if e["session"] == sid:
+                        e["agent"]=binding["agent"]
             for e in batch:
                 k = e["session"], e["item"]
                 if e["type"] == "item.started":
@@ -459,13 +603,14 @@ class Runtime:
                     else:
                         self.active[e["session"]]["data"]["message_ids"] = data["message_ids"]
                     self.by_turn[e["session"], e["turn"]] = data["message_ids"]
-                    await self.status(e["room"], data["message_ids"], "answering")
+                    await self.status(e["room"], data["message_ids"], "answering",agent=e["agent"],session=e["session"],turn=e["turn"])
                 elif typ in ("turn.stopped", "turn.failed", "turn.completed"):
                     self.partials = {k:v for k,v in self.partials.items() if (v["session"], v["turn"]) != (e["session"], e["turn"])}
                     self.active.pop(e["session"], None)
                     ids = self.by_turn.pop((e["session"], e["turn"]), [])
                     await self.status(e["room"], ids, {"turn.completed":"answered", "turn.stopped":"cancelled",
-                                      "turn.failed":"failed"}[typ], str(data.get("error") or "")[:320])
+                                      "turn.failed":"failed"}[typ], str(data.get("error") or "")[:320],agent=e["agent"])
+                    self.spawn(self.wake())
             for (pid, key), (token, rooms) in list(self.subscribers.items()):
                 if not self.hub.registry.authenticated(pid, token):
                     self.subscribers.pop((pid, key), None)

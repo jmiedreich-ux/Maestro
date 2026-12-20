@@ -51,7 +51,7 @@ def change(s, d):
         check(
             item and not item.get("sent"), "This reminder has already been delivered."
         )
-        item.update(when="now", due=time.time(), version=item["version"] + 1)
+        item.update(v2=True, when="now", due=time.time(), version=item["version"] + 1)
         return {}
     check(
         op == "save" and not (item and item.get("sent")), "Choose an unsent reminder."
@@ -105,7 +105,7 @@ def change(s, d):
         leader=aid,
         when=when,
         due=due,
-        created=time.time(),
+        v2=True, created=time.time(),
     )
     return dict(id=key)
 
@@ -116,7 +116,7 @@ def deliver(s, actor):
 
     for x in c.book(s).get("later", {}).values():
         if (
-            x["leader"] != actor
+            not x.get("v2") or x["leader"] != actor
             or x.get("sent")
             or not x["due"]
             or x["due"] > time.time()
@@ -126,8 +126,6 @@ def deliver(s, actor):
         a = s["agents"][actor]
         if not allowed(s, pid, actor) or a.get("control", {}).get("mode") != "running":
             continue
-        if sum(m["target"] == actor for _, m in c.pending(s)) >= 12:
-            return
         msg = source(s, x["room"], x["message"])
         who = (
             "Captain"
@@ -152,8 +150,10 @@ def deliver(s, actor):
             queued=time.time(),
             mention=False,
         )
+        from v2.routing import queue
+        queue(request,[actor],"reminder")
         x.update(sent=request["id"], dest=dest, version=x["version"] + 1)
-        return
+        return True
 
 
 def summary(s):

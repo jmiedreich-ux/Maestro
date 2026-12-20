@@ -27,7 +27,7 @@ CHANNELS = (
     "decisions",
     "standup",
 )
-from . import settings_files, conversation_view as inbox
+from . import conversation_view as inbox
 
 
 def scope(s, room, write=False):
@@ -47,7 +47,7 @@ def scope(s, room, write=False):
         check(group["project"] == pid, "Wrong group context")
         if write and p:
             check(
-                set(group["members"]) <= set(p["team"]),
+                set(group["members"]) <= set(topics.roster(s,p)),
                 "Membership changed. Start a new group.",
             )
     elif kind == "channel":
@@ -258,6 +258,7 @@ def owner(s, op, d):
             check(previous["author"]=="captain" and previous["text"]==d["text"]
                   and previous["parent"]==d.get("parent","") and previous["intent"]==d.get("intent","Discuss")
                   and previous.get("client_reply","")==d.get("reply_to","")
+                  and previous.get("answer_version")==d.get("answer_version")
                   and previous.get("client_targets",[])==d.get("targets",[]) and previous.get("client_target","")==d.get("target",""),"Message ID already used.")
             return visible(previous)
         check(not any(v.get("client_id")==token for v in data.get("trash",{}).get(r,{}).get("rows",[])),
@@ -276,12 +277,12 @@ def owner(s, op, d):
         check(
             not project
             or (
-                project["status"] != "archived" and set(members) <= set(project["team"])
+                project["status"] != "archived" and set(members) <= set(topics.roster(s,project))
             ),
             "Choose current project members.",
         )
         check(
-            all(require_entry(s["agents"], x)["enabled"] for x in members),
+            all(topics.capable(s,x) and (project or x in s["agents"]) for x in members),
             "Choose enabled agents.",
         )
         gid = uid()
@@ -347,9 +348,10 @@ def owner(s, op, d):
                     "This reply is no longer pending",
                 )
                 m["status"] = "cancelled"
+                if "deliveries" in m:
+                    m["deliveries"]={k:("cancelled" if v!="answered" else v) for k,v in m["deliveries"].items()}
                 m.pop("remaining", None)
             else:
-                check(kind == "dm", "Live replies are available in direct messages only.")
                 check(m.get("status") == "failed", "This request is not awaiting retry")
                 scope(s, room, True)
                 check(
@@ -373,8 +375,19 @@ def owner(s, op, d):
                 and (quoted["parent"] == d.get("parent", "") or ref == d.get("parent")),
                 "Reply in the original conversation",
             )
+        version = d.get("answer_version")
+        if version is not None:
+            check(quoted and d.get("reply_to") == quoted["id"] and quoted.get("v2_question")
+                  and quoted["request"]["state"] == "open"
+                  and type(version) is int and version == quoted["request"]["version"],
+                  "This question changed or was already answered. Check the latest message.")
+            inbox.change_state(quoted, "answered")
+            d = dict(d, targets=[quoted["author"]])
         if kind == "channel":
-            return topics.post(s,p,room,d,quoted)
+            result = topics.post(s,p,room,d,quoted)
+            if version is not None:
+                rows[-1]["answer_version"] = result["answer_version"] = version
+            return result
         targets=list(dict.fromkeys(d.get("targets",[]))) if shared else [key]
         if shared:
             if not targets and d.get("target"):
@@ -382,7 +395,8 @@ def owner(s, op, d):
             if not targets and quoted and quoted.get("author") in members:
                 targets=[quoted["author"]]
             check(all(i in members for i in targets),"Choose a participant.")
-        check(not shared or not targets, "Live replies are available in direct messages only.")
+        if shared and not targets:
+            targets=[p["lead"] if p and p["lead"] in members else members[0]]
         for selected in targets:
             check(topics.capable(s,selected) and (not p or selected in topics.roster(s,p)),
                   "Choose a current chat participant.")
@@ -392,8 +406,11 @@ def owner(s, op, d):
         )
         if ref:
             m["reply_to"] = ref
+        if version is not None:
+            m["answer_version"] = version
         if target:
-            m.update(target=target, status="waiting", queued=time.time())
+            from v2.routing import queue
+            queue(m,targets)
             m["remaining"]=targets[1:]
         return visible(m)
     p = require_entry(s["projects"], d["project"])
@@ -605,6 +622,9 @@ class Workspace(model.Store):
         if op.startswith("v2_"):
             if actor:
                 raise PermissionError
+            if op=="v2_tool":
+                from v2.routing import tool
+                return tool(s, getattr(self,"library",None), d)
             from v2.runtime import transition
             return transition(s, op, d)
         s.setdefault("_specialists", {})
@@ -736,7 +756,11 @@ class Workspace(model.Store):
         if not actor and op == "tidy_chat":
             return project_chat.tidy(s, d["room"], d["action"], d["message"])
         if not actor and op == "topic":
-            return topics.operation(s, d)
+            previous = set(s["jobs"])
+            result = topics.operation(s, d)
+            if d["action"] == "work":
+                leader_session.dispatch_new(s, previous)
+            return result
         if not actor and op == "report_feedback":
             return report_feedback(s, d)
         if not actor and op == "defer":
@@ -772,6 +796,8 @@ class Workspace(model.Store):
                 mid = result["id"] if op == "post" else d["id"]
                 row = next(m for m in book(s)["rooms"][canonical(d["room"])] if m["id"] == mid)
                 if row.get("status") == "waiting":
+                    if op=="resend" and row.get("deliveries"):
+                        row["deliveries"]={a:("waiting" if st=="failed" else st) for a,st in row["deliveries"].items()}
                     row.setdefault("v2_delivery", "initial")
                     if op == "resend":
                         row["v2_delivery"] = "retry"
@@ -780,73 +806,20 @@ class Workspace(model.Store):
             if actor:
                 raise PermissionError
             return leadership.captain(s, op, d)
+        # Only inventory uses the host polling protocol. Session agents report
+        # through authenticated tools, never by returning a worker envelope.
+        if actor and op in ("beat", "finish"):
+            check(s["agents"][actor]["runtime"] == "Host inventory", "Use the live assignment session.")
+            d = {k: v for k, v in d.items() if k in ("id", "lease", "ok", "result")}
         before = len(s["events"])
-        proposals = []
-        lesson = (
-            d.get("lesson", "")
-            if actor and op == "finish" and d.get("ok") is True
-            else ""
-        )
-        if actor and op == "finish":
-            d = dict(d)
-            d.pop("_dependency", None)
-            # A retry of a completed lease must never duplicate its proposal.
-            j = s["jobs"].get(d.get("id"))
-            p = s["projects"][j["project"]] if j else None
-            if j and j["state"]=="running" and p["lead"]==actor and d.get("ok") is True:
-                if "rules" in d:
-                    rules = field(d, "rules", 4000, True)
-                    d.pop("rules")
-                    if rules != p.get("rules", ""):
-                        proposals.append(
-                            dict(op="edit_project", project=p["id"], rules=rules)
-                        )
-                if d.get("lesson"):
-                    proposals.append(
-                        dict(
-                            op="learn",
-                            scope="project",
-                            project=p["id"],
-                            text=field(d, "lesson", 2000),
-                        )
-                    )
-                    d.pop("lesson")
-        previous_jobs = set(s["jobs"]) if op in ("task", "finish") else None
-        if op == "finish" and actor:
-            prior = s["jobs"].get(d["id"], {})
-            managed = operations.book(s)["plans"].get(prior.get("assignment"))
-            if (
-                managed
-                and prior.get("state") == "running"
-                and d.get("ok")
-                and d.get("reassign")
-            ):
-                moves = d["reassign"]
-                check(
-                    isinstance(moves, list)
-                    and all(
-                        isinstance(v, dict) and v.get("id") in managed["jobs"]
-                        for v in moves
-                    ),
-                    "Reassignment outside the current scope.",
-                )
-                managed["moves"] += len(moves)
-            if prior.get("deadline") and time.time() > prior["deadline"]:
-                d = dict(
-                    id=d["id"],
-                    lease=d["lease"],
-                    ok=False,
-                    result="Execution time exhausted. Review before retrying.",
-                )
         if op in ("retry", "reassign", "close") and not actor:
             governance.guard_job(s, op, d)
         out = model.dispatch(
-            s, actor, op, d, eligible=lambda job: governance.eligible(s, job)
+            s, actor, op, d, eligible=lambda job: (
+                s["agents"][job["agent"]]["runtime"] == "Host inventory"
+                and governance.eligible(s, job)
+            )
         )
-        if actor and op == "beat" and ("crew_mail" in d or "crew_progress" in d):
-            from . import coordination
-
-            coordination.beat(s, actor, s["jobs"][d["id"]], d, out)
         if op == "task" and d.get("room"):
             r = d["room"]
             _, project, _ = scope(s, r, True)
@@ -860,85 +833,10 @@ class Workspace(model.Store):
             s["jobs"][out["id"]]["room"] = r
             msg.update(linked_job=out["id"])
             topics.index(s)[r]["version"] += 1
-        if actor and op == "finish":
-            origin = s["jobs"][d["id"]].get("room")
-            if origin:
-                for jid in set(s["jobs"]) - previous_jobs:
-                    child = s["jobs"][jid]
-                    if child["project"] == s["jobs"][d["id"]]["project"]:
-                        child["room"] = origin
         if op == "task" and not actor:
             governance.adopt(s, s["jobs"][out["id"]])
-        if actor and op == "finish" and len(s["events"]) > before:
-            job = s["jobs"][d["id"]]
-            if d.get("artifact") and job["state"] in ("done", "attention"):
-                check(
-                    job.get("paths")
-                    and (
-                        s["agents"][actor].get("local")
-                        or s["agents"][actor].get("host_id")
-                    ),
-                    "Untrusted artifact.",
-                )
-                art = d["artifact"]
-                plan=operations.book(s)["plans"].get(job.get("assignment"))
-                if plan and plan.get("leader_session"):
-                    leader_session.lineage(s,plan,job,art)
-                if job.get("checkpoint_artifact"):
-                    prior = job.pop("checkpoint_artifact")
-                    check(art["base"] == prior["commit"], "Correction lost its prior revision.")
-                    job.setdefault("prior_artifacts", []).append(prior)
-                    art["delta_files"] = art["files"]
-                    art["review_base"] = prior.get("review_base", prior["base"])
-                    art["files"] = list(dict.fromkeys(prior["files"] + art["files"]))
-                if job["state"] == "done":
-                    job["artifact"] = art
-                else:
-                    # Unaccepted work is visible to the Leader, never deliverable.
-                    job.update(checkpoint_artifact=art, resume_from=art["commit"])
-            governance.attach(
-                s,
-                job,
-                [child for key, child in s["jobs"].items() if key not in previous_jobs],
-                d,
-            )
-            if (
-                d.get("fabric_return")
-                and job.get("assignment")
-                and (
-                    s["agents"][actor].get("local") or s["agents"][actor].get("host_id")
-                )
-            ):
-                from . import coordination
-
-                coordination.beat(
-                    s,
-                    actor,
-                    job,
-                    dict(crew_mail=d["fabric_return"]),
-                    {},
-                    returning=True,
-                )
-        if proposals:
-            try:
-                leadership.submit(
-                    s,
-                    actor,
-                    p["id"],
-                    "Assignment",
-                    leadership.Proposal(
-                        summary="Review guidance from completed work", actions=proposals
-                    ),
-                )
-            except ValueError:
-                # Keep the work result even if the review queue is full or a lesson is redundant.
-                event(
-                    s,
-                    "Suggested guidance could not be queued. Check existing guidance and pending reviews.",
-                    p["id"],
-                    actor,
-                    "alert",
-                )
+        if not actor and op in ("retry", "reassign"):
+            leader_session.dispatch(s, s["jobs"][d["id"]])
         if op == "identity":
             for project in out["projects"]:
                 project["mapped"] = bool(
@@ -975,147 +873,12 @@ class Workspace(model.Store):
                     control["blocked"] = str(err)
                     out["mode"] = "stopped"
                     out.pop("route", None)
-        if actor and op == "poll" and out:
-            p = out["project"]
-            out["job"].pop("training_context", None)
-            item = operations.book(s)["plans"].get(out["job"].get("assignment"))
-            query = (
-                item["task"]
-                if item and (out["job"].get("planning") or out["job"].get("handoff"))
-                else out["job"]["task"]
-            )
-            out["briefing"] = public_context(s, p, query)
-            out["context_policy"] = settings_files.read("Context policy")
-            if (
-                getattr(self, "library", None)
-                and out["identity"]["runtime"] != "Host inventory"
-            ):
-                out["library"] = self.library.references(
-                    s, actor, p["id"], query, False
-                )
-                out["architecture"] = enrichment.briefing(
-                    self.library, s, actor, p["id"], query
-                )
-                out["responsibilities"] = agent_files.personal(s,actor)["Role"]
-                out["job"]["training_context"] = dict(
-                    skills=s["agents"][actor].get("skills", ""),
-                    role=s["agents"][actor]["role"],
-                    acquired_skills=[
-                        (x["id"], x["version"])
-                        for x in out["library"].get("acquired_skills", [])
-                    ],
-                    references=[
-                        (x["id"], x["version"])
-                        for x in out["library"].get("references", [])
-                    ],
-                    source=out["architecture"].get("commit", ""),
-                    working_revision=out["architecture"].get("revision", ""),
-                    tools=sorted(
-                        s["agents"][actor].get("control", {}).get("tools", {})
-                    ),
-                )
-            out["operating_context"] = handbooks.core(s, actor)
-            out["assignment_scope"] = dict(
-                project=p["id"], job=out["job"]["id"], agent=actor
-            )
-            out["session"] = dict(
-                out["session"],
-                recent=memory.ranked(out["session"]["recent"], query, 5),
-            )
-            linked_id = out["job"].get("room")
-            out["messages"] = memory.ranked(
-                [
-                    msg
-                    for msg in out["messages"]
-                    if s["jobs"].get(msg.get("job"), {}).get("room") == linked_id
-                ],
-                out["job"]["task"],
-                4,
-            )
-            if p["lead"] == actor:
-                out["routing"] = specialists.routing(
-                    s, p, getattr(self, "library", None)
-                )
-                out["team"].extend(
-                    dict(
-                        x,
-                        name=specialists.NAMES[x["id"]],
-                        scope="Independent review only",
-                        runtime="Local Ollama",
-                    )
-                    for x in out["routing"]["independent_text_reviews"]
-                )
-                out["approved_guidance"] = memory.ranked(
-                    leadership.learned(s, p["id"]), out["job"]["task"], 5
-                )
-            linked = out["job"].get("room")
-            if linked in topics.index(s):
-                out["briefing"] = topics.scoped_project(
-                    s, p, linked, dict(text=out["job"]["task"], id="")
-                )
-                ids = {j["id"] for j in topics.jobs(s, linked)}
-                out["messages"] = [x for x in out["messages"] if x.get("job") in ids]
-                out["queued"] = [j for j in out["queued"] if j["id"] in ids]
-                out["project"] = dict(p, goal=topics.index(s)[linked]["objective"])
-                if "routing" in out:
-                    out["routing"]["oversight"] = []
-                    out["routing"]["assignment_reviews"] = []
-            out["worker_instructions"]=settings_files.read("Leader" if out["job"].get("leader_turn") else "Worker")
-            out["conversation_rules"]=settings_files.read("Messages")
-            out["engineering_guidance"]=settings_files.read("Engineering judgment")
-            rows = [
-                dict(
-                    channel=r.split(".")[-1],
-                    author=x["author"],
-                    text=memory.effective(x),
-                    at=x["at"],
-                )
-                for r, messages in book(s)["rooms"].items()
-                if r == (out["job"].get("room") or project_room(p["id"]))
-                for x in project_chat.displayed(messages)[-12:]
-                if not x.get("feedback", {}).get("dismissed")
-            ]
-            out["project_discussion"] = memory.ranked(
-                sorted(rows, key=lambda x: x["at"]), out["job"]["task"], 6
-            )
-            governance.claim(s, out)
-            if "execution" in out:
-                from . import machines
-                runtime=out["execution"]["route"]["runtime"]
-                out["cli_options"]=machines.settings_for(s,actor,runtime)
-                out["job"]["cli_options"]=out["cli_options"]
-                if not out.get("workspace_spec"):
-                    from v2 import worktrees as workspaces
-                    out["workspace_spec"]=workspaces.describe(s,actor,p["id"],out["job"].get("assignment",""))
-            from . import reliability
-
-            managed = operations.book(s)["plans"].get(out["job"].get("assignment"))
-            if managed:
-                reliability.continuity(
-                    s, getattr(self, "library", None), managed, out["job"], out
-                )
-            handbooks.record(s, actor, "Assignment", out)
         if actor and op == "finish" and len(s["events"]) > before:
-            j = s["jobs"][d["id"]]
-            enrichment.capture(s, j, lesson)
-            if leader_session.active(s,j):
-                checkpoint=d.get("checkpoint")
-                agent_files.handoff(s,j,checkpoint if isinstance(checkpoint,str) and checkpoint else j["result"])
-            if (
-                specialists.active(getattr(self, "library", None))
-                and not j.get("recovery_for")
-                and not leader_session.active(s,j)
-                and not (j.get("paths") and j["state"] == "attention")
-            ):
-                specialists.completed(s, j)
+            job = s["jobs"][d["id"]]
+            enrichment.capture(s, job, "")
             for e in s["events"][before:]:
                 if e["kind"] in ("result", "alert"):
-                    e["job"] = j["id"]
-                    e["attempt"] = j["attempt"]
-            if (isinstance(d.get("project_message"),str) and d["project_message"].strip()
-                    and len(d["project_message"])<=3000):
-                project_chat.say(s,j,field(d,"project_message",3000),
-                    d.get("needs_decision") is True and s["projects"][j["project"]]["lead"]==actor, d)
+                    e.update(job=job["id"], attempt=job["attempt"])
         return out
 
     def run(self, op, d, key=None, *, local=None):
