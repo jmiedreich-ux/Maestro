@@ -289,7 +289,7 @@ def effective(s):
         "- Markdown supports 32000 characters per document and 8000 for project Leader Rules. The settings editor checks the file revision before saving.",
         "- Closing is available after active work and pending replies have returned. Waiting requests stay queued while the agent is offline. Changing a runtime cancels an in-flight reply lease.",
         "- An authenticated workspace owner controls settings. Agent operations use the active lease, recipient, project, membership and assignment scope. Private messages stay separate.",
-        "- Fabric addresses recipients by ID. A message carries up to 3000 characters. The mailbox shows the latest 24. Secret detection protects transfers.",
+        "- Fabric addresses recipients by ID. A message carries up to 3000 characters. The mailbox shows the latest 24. Internal DEE notes are stored in full and expand in chat above 3000 characters. When the 48000-byte chat context fills, supporting reports remain in history and partial excerpts carry a report ID. Secret detection protects transfers.",
         "- Chat context is limited to 48000 bytes. A job objective carries up to 6000 characters and a result up to 32000. Checkpoints carry up to 4000.",
         "- Source changes require approved paths and an authorized machine. Conflicting writes share a lock. Git delivery checks the exact revision, target and publication grant.",
         "- Model selection requires an approved version supported by the host. CLI, provider and operating system permissions still apply. Settings for machines and agents are available under Machines.",

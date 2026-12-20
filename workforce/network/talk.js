@@ -1028,6 +1028,12 @@ window.talk = (() => {
   function feedbackNote(f){
     return (f?.dismissed?"<small>No action needed</small>":"")+(f?.note?'<p><b>Captain correction</b><br>'+esc(f.note)+'</p>':"");
   }
+  function messageBody(m){
+    if(m.oversight&&m.text.length>3000){
+      return '<details data-stable="oversight-'+esc(m.id)+'"><summary>Read full note to the Leader</summary><p>'+mark(m.text)+'</p></details>';
+    }
+    return reportCard(m)||"<p>"+mark(m.text)+"</p>";
+  }
   function reportCard(m){
     if(!m.system)return "";
     const row=reports().find(x=>m.report_id&&x.id===m.report_id);
@@ -1060,11 +1066,11 @@ window.talk = (() => {
       (!thread? action("thread",replies||m.parent?"Open thread":"Start thread",m.parent||m.id,""):"")+
       (active?(room.startsWith("channel.")?(linked(room)&&linked(room).state!=="Completed"?"":action("convert","Plan sprint here",m.id,"")):action("convert","Create assignment",m.id,""))+action("draft","Propose milestone",m.id,""):"")+
       action("createIssue","Create issue",m.id,"")+action("defer","Defer",m.id,"")+
-      (m.report_id&&!m.text.includes("Review failed. Check model access in Workforce.")?
+      (m.report_id&&m.report_status!=="Failed"?
         action(m.feedback?.dismissed?"restore":"dismiss",m.feedback?.dismissed?"Undo dismissal":"No action needed",m.id,"")+
         action("correct",m.feedback?.note?"Edit correction":"Correct record",m.id,""):"")+
       (topicAt(room)?action((m.attention||m.status==="failed")&&!m.resolved?"resolve":"flag",(m.attention||m.status==="failed")&&!m.resolved?"Mark resolved":"Needs attention",m.id,"")+action("decision",m.decision?"Unmark decision":"Mark decision",m.id,""):"")+
-      (!topicAt(room)&&room.startsWith("channel.")&&(m.attention||m.review||(m.author!=="captain"&&m.text.includes("?")))&&!m.resolved?action("handled","Mark resolved",m.id,""):"")+
+      (!topicAt(room)&&room.startsWith("channel.")&&(m.attention||m.review||m.reply_requested)&&!m.resolved?action("handled","Mark resolved",m.id,""):"")+
       action("copyMessage","Copy text",m.id,"");
     if(!wide()||$(".ds-layout")){
       const menu=document.createElement("template");menu.innerHTML=controls;
@@ -1319,7 +1325,7 @@ window.talk = (() => {
             (m.intent==="Suggest"?pill("Suggestion"):"")+(m.local?'<span class="local-send" aria-label="'+(m.error?"Unconfirmed":"Sending")+'">'+(m.error?"!":"◷")+'</span>':moreActions(m.id))+'</div>';
           return (
             head +
-            `<article class="tc-msg ${m.system?"tc-update":""} ${captain ? "from-owner" : "from-agent"} ${grouped ? "grouped" : ""}" data-msg="${m.id}" data-color="${speakerColor(m.author)}">${grouped ? "<time>" + stamp(m.at) + "</time>" : who}<div class="grow"><div class="message-bubble">${byline}${quote}${m.decision?pill("Decision","good"):""}${m.attention&&!m.resolved&&!m.feedback?.dismissed?pill("Needs attention","warn"):""}${m.linked_job?pill("Assigned","good"):""}${reportCard(m)||"<p>"+mark(m.text)+"</p>"}${window.leaderDesk?.inline(m.review) || ""}${status ? '<div class="tc-status">' + esc(status) + (m.status === "failed" ? action("retry", "Retry", m.id) + action("cancel", "Dismiss", m.id) : turn || m.status === "cancelled" ? "" : action("cancel", "Cancel reply", m.id)) + "</div>" : ""}${failed}</div>${controls}</div></article>`+close
+            `<article class="tc-msg ${m.system?"tc-update":""} ${captain ? "from-owner" : "from-agent"} ${grouped ? "grouped" : ""}" data-msg="${m.id}" data-color="${speakerColor(m.author)}">${grouped ? "<time>" + stamp(m.at) + "</time>" : who}<div class="grow"><div class="message-bubble">${byline}${quote}${m.decision?pill("Decision","good"):""}${m.attention&&!m.resolved&&!m.feedback?.dismissed?pill("Needs attention","warn"):""}${m.linked_job?pill("Assigned","good"):""}${messageBody(m)}${window.leaderDesk?.inline(m.review) || ""}${status ? '<div class="tc-status">' + esc(status) + (m.status === "failed" ? action("retry", "Retry", m.id) + action("cancel", "Dismiss", m.id) : turn || m.status === "cancelled" ? "" : action("cancel", "Cancel reply", m.id)) + "</div>" : ""}${failed}</div>${controls}</div></article>`+close
           );
         })
         .join("") || (loaded && !selected.length && !thread && room.startsWith("channel.") && room.endsWith(".general") && Object.values(state.operations?.plans||{}).some(x=>x.project===projectId&&x.state==="Attention")

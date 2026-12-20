@@ -12,6 +12,10 @@
 | Project settings | Words in project instructions changed source permissions. | Read-only project IDs are selected in System. Project instructions are delivered verbatim. A write still needs a source grant and an authorized host. |
 | Chat and GitHub | The server scanned for repository names, issues, and trigger words. | A private Leader can request an explicit GitHub read. Write proposals retain the owner's approval flow and revision checks. |
 
+## Leader handoffs in 0.13.2
+
+The Leader receives the addressed note and its report ID. Long internal notes expand inside the conversation. Supporting evidence remains available in review history when the context window fills. A text-only review supplies the original report alongside its metadata. Ordinary Librarian reports use Markdown. An optional second-opinion request uses a complete JSON envelope.
+
 ## How to inspect and change the rules
 
 Open **Settings → Server operations → Rules & Markdown**. Choose a document, preview it, edit the Markdown and save. The editor shows the actual path. A stale revision fails without replacing the current file. Disk files are private and included in the workspace backup. Never commit live workspace documents.

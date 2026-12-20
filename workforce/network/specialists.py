@@ -1228,7 +1228,7 @@ def run(s, lib, op, d):
                 room=dest,
                 routine=True,
             )
-            post.update(mention=False,seen=True,leader_only=True,report_id=x["id"],report_model=x["model"])
+            post.update(mention=False,seen=True,leader_only=True,report_id=x["id"],report_model=x["model"],report_status=x["status"])
             if x.get("contributors"):
                 post["contributors"]=x["contributors"]
             event(s,label+" · "+status,p["id"],kind="activity")
@@ -1267,7 +1267,10 @@ def oversight(s,p,x,*,forward=False):
     data=x.get("agent_data") or {}
     findings=[f for f in data.get("findings",[]) if f.get("matched") and f.get("finding") and f.get("impact")]
     note=data.get("leader_note","")
-    if not isinstance(note,str) or not note.strip() or len(note)>3000 or source_review.RISK.search(note):
+    if not isinstance(note,str) or not note.strip():
+        return
+    if source_review.RISK.search(note):
+        x["handoff_error"]="A private-data check prevented sharing this note."
         return
     lead=p["lead"]
     job=s["jobs"].get(x.get("job"),{})
@@ -1303,6 +1306,14 @@ def oversight(s,p,x,*,forward=False):
     elif not (x.get("leader")==lead and job):
         topics.dispatch_reply(s,dest,p,msg,lead)
     return dest
+
+
+def review_context(row):
+    """A metadata-only return must not replace the report in a Leader's context."""
+    data=row.get("agent_data") or {}
+    if data.get("unstructured") or not data.get("verdict"):
+        return dict(data,report=row["answer"],review=row["id"])
+    return data
 
 
 def routing(s, p, lib):
@@ -1353,7 +1364,7 @@ def routing(s, p, lib):
             (
                 dict(captain_correction=x["feedback"]["note"], report=x["id"])
                 if x.get("feedback", {}).get("note")
-                else x.get("agent_data") or x["answer"][:1250]
+                else review_context(x)
             )
             for x in records(s)
             if x["project"] == p["id"]

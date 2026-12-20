@@ -816,7 +816,8 @@ def claim(s, actor, out):
         row=next((r for r in specialists.records(s) if r["id"]==m["oversight"] and r["project"]==p["id"]
                   and r.get("handoff",{}).get("message")==m["id"]),None)
         if row:
-            out["conversation"]["context"]["oversight_report"]=row["answer"][:3800]
+            ctx["oversight_report"]=row["answer"]
+            ctx["oversight_id"]=row["id"]
     # Never expose private operating context to channels or unassigned Leaders.
     if (
         agent["role"] == "Leader"

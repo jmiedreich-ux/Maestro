@@ -161,6 +161,23 @@ def fit(ctx):
         api.pop("github", None)
     if size() > cap:
         ctx.pop("maestro", None)
+    if size()>cap and ctx.get("oversight_id"):
+        # The note is the addressed message. Remove its supporting report first.
+        ctx.pop("oversight_report",None)
+        ctx["report_in_history"]=True
+        text=ctx.get("message","")
+        if size()>cap and text:
+            ctx["message"]=""
+            allowance=max(0,cap-size()-32)
+            # Respect byte limits even for escaped or multibyte characters.
+            lo,hi=0,min(len(text),allowance)
+            while lo<hi:
+                n=(hi+lo+1)//2
+                if len(json.dumps(text[:n],ensure_ascii=False).encode())<=allowance:
+                    lo=n
+                else:
+                    hi=n-1
+            ctx["message"]=text[:lo]
     if size() > cap:
         raise ValueError("Context exceeds chat limit")
     return ctx
