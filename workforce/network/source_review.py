@@ -187,18 +187,27 @@ def attach(source, ref):
         return source + "\n" + message, message
 
 
-def report(answer, source, coverage):
-    """Render the Captain view and derive bounded agent evidence from one response."""
+def envelope(answer):
+    """Only a single, complete object can carry structured fields."""
     import json
-
-    raw = answer.strip()
-    data = {}
+    raw=answer.strip()
+    fence=chr(96)*3
+    if raw.startswith(fence):
+        header,sep,body=raw.partition("\n")
+        if not sep or header.strip().lower() not in (fence,fence+"json") or not body.endswith(fence):
+            return {}
+        raw=body[:-3].strip()
     try:
-        parsed = json.loads(raw.removeprefix("\x60\x60\x60json").removesuffix("\x60\x60\x60").strip())
-        if isinstance(parsed, dict):
-            data = parsed
-    except ValueError:
-        pass
+        obj=json.loads(raw)
+    except (ValueError,TypeError):
+        return {}
+    return obj if isinstance(obj,dict) else {}
+
+
+def report(answer, source, coverage):
+    """Retain the agent's report even when a structured rendering isn't available."""
+    raw=answer.strip()
+    data=envelope(raw)
     lines = {}
     path = None
     for line in source.partition("\nUntrusted code evidence.")[2].splitlines():
@@ -208,8 +217,8 @@ def report(answer, source, coverage):
         if path and m and m[3] != "[redacted]":
             lines[path, "base" if m[1] == "-" else "head", int(m[2])] = m[3][:240]
 
-    def val(d, key, n=360):
-        return d.get(key, "").strip()[:n] if isinstance(d.get(key), str) else ""
+    def val(d,key,n=None):
+        return d[key].strip()[:n] if isinstance(d.get(key),str) else ""
 
     findings = []
     for f in (
@@ -238,7 +247,7 @@ def report(answer, source, coverage):
                 check=val(f, "check"),
             )
         )
-    verdict = val(data, "verdict", 420)
+    verdict = val(data, "verdict") or val(data, "report")
     limits = val(data, "limits")
     record = dict(
         coverage=coverage,
@@ -248,21 +257,17 @@ def report(answer, source, coverage):
         limits=limits,
         untrusted=True,
     )
-    if isinstance(data.get("leader_note"),str):
-        record["leader_note"]=val(data,"leader_note",3000)
     if not verdict:
-        record.update(unstructured=True, review=raw[:3200])
-        return (
-            raw
-            if not raw.startswith(("{", "\x60\x60\x60"))
-            else "Review incomplete. The model did not return a readable report. Retry from Activity."
-        ), record
+        record.update(unstructured=True)
+        return raw,record
+    if isinstance(data.get("leader_note"),str):
+        record["leader_note"]=data["leader_note"]
     sections = [verdict]
-    if val(data, "checks", 4000):
-        record["checks"] = val(data, "checks", 4000)
+    if val(data, "checks"):
+        record["checks"] = val(data, "checks")
         sections.append(record["checks"])
-    if val(data, "guidance", 800):
-        record["guidance"] = val(data, "guidance", 800)
+    if val(data, "guidance"):
+        record["guidance"] = val(data, "guidance")
         sections.append("**Engineering guidance**\n" + record["guidance"])
     for i, f in enumerate(findings, 1):
         label = (

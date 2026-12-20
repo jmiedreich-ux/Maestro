@@ -1150,6 +1150,8 @@ def run(s, lib, op, d):
                 return {}
         answer = d["answer"]
         status = "Ready" if answer else "Failed"
+        if answer and d.get("agent_data",{}).get("unstructured"):
+            status = "Text only"
         if d.get("retried"):
             x["retried"] = d["retried"]
         if not answer:
@@ -1184,7 +1186,7 @@ def run(s, lib, op, d):
                     role=NAMES[r["agent"]],
                     status=r["status"],
                     model=r.get("model", ""),
-                    answer=r.get("answer", "")[:4000],
+                    answer=r.get("answer", ""),
                 )
                 for r in deps
             ]

@@ -142,11 +142,7 @@ def reserve(s, d):
 
 
 def split(answer):
-    import json
-    try:
-        value=json.loads(answer)
-    except (TypeError,ValueError):
-        return answer,None
+    value=source_review.envelope(answer)
     if not isinstance(value,dict) or not isinstance(value.get("report"),str):
         return answer,None
     body=value["report"]

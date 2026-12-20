@@ -89,8 +89,8 @@ def _review(role, source, cfg=None, kind="Library", knowledge_attempt=None):
     elif role==LIBRARIAN and kind in knowledge.KINDS and cfg.get("escalation_model"):
         guide+="\n"+knowledge.REQUEST
     elif code:
-        guide+=('\nReturn JSON with verdict, findings (array of objects with file, side (head or base), '
-                'line, finding, impact and check), limits, attention, guidance and optional leader_note.')
+        guide+=('\nReturn one complete JSON object without surrounding text. Use verdict (string), findings (array of objects with file, side (head or base), '
+                'line, finding, impact and check), limits (string), attention (Boolean), guidance (string) and optional leader_note (string).')
     elif role==DIRECTOR and kind in ("Monitoring","Sprint review","Leader review"):
         guide+='\nReturn JSON with report and optional leader_note for the project Leader.'
     prompt="\n".join([role,kind,profile,guide,cfg.get("memory","")])
@@ -139,7 +139,7 @@ def _review(role, source, cfg=None, kind="Library", knowledge_attempt=None):
             if knowledge_attempt is not None:
                 if not answer:
                     raise IncompleteAnswer("Empty local knowledge response")
-                if choice.get("finish_reason") != "stop" or len(answer) > 9000:
+                if choice.get("finish_reason") != "stop":
                     raise IncompleteAnswer("Incomplete local knowledge response")
                 return answer
             if choice.get("finish_reason") == "length" and answer:
@@ -168,7 +168,7 @@ def _review(role, source, cfg=None, kind="Library", knowledge_attempt=None):
             answer = r.json()["message"]["content"].strip()
         if not answer:
             raise ValueError("No local answer")
-        return answer[: 5000 if deep else 2400]
+        return answer
 
 
 class Team:
@@ -471,7 +471,7 @@ class Team:
                     if kind=="Project conversation":
                         import json
                         try:
-                            envelope=json.loads(answer)
+                            envelope=source_review.envelope(answer)
                         except ValueError:
                             envelope={}
                         if isinstance(envelope,dict) and isinstance(envelope.get("reply"),str):
@@ -486,7 +486,7 @@ class Team:
                     elif role==DIRECTOR:
                         import json
                         try:
-                            envelope=json.loads(answer)
+                            envelope=source_review.envelope(answer)
                         except ValueError:
                             envelope={}
                         if isinstance(envelope,dict) and isinstance(envelope.get("report"),str):

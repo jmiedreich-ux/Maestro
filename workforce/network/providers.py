@@ -447,7 +447,7 @@ def invoke(name, effort, prompt, source, images=(), runtime_options=None, worksp
         text = result["result"]
         usage = result.get("usage") or {}
     check(text.strip(), "Empty response.")
-    return text[:5000], {
+    return text, {
         key: usage.get(key)
         for key in (
             "input_tokens",
