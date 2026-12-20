@@ -86,3 +86,9 @@ Desktop message actions open next to the selected message. Use the arrow keys to
 Close the menu without changing anything, or choose **No action needed** to acknowledge a linked specialist report. Find the report under Assignments in the associated history. **Undo dismissal** restores its previous attention state. **Correct record** adds a project-visible Captain correction. Edit or clear it later. Original evidence and earlier corrections are retained. Future project context uses the correction and omits dismissed findings. Neither action approves work, creates an assignment or changes a GitHub issue.
 
 The sprint history retains the full review and related evidence. Acknowledging a finding keeps the original available there.
+
+## Agent replies
+
+In Fabric messages and CLI return messages, set reply_requested to true for a response or false for a note. A direct message without the field requests a reply. Message punctuation is irrelevant. Busy recipients receive the request when their project work is free. Replies stay with the project, conversation and assignment. An answer to a Leader's request goes back to the matching Leader session.
+
+In shared chat, start a directed request with @name or prefix it with [reply] and mention one teammate. A [note] prefix or an incidental mention in prose does not request a response. Private conversations never start a consultation. Automated answers do not trigger a chain of further chat replies.

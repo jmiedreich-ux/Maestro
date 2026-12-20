@@ -401,6 +401,32 @@ def post(s, p, r, d, quoted, initial=None):
     return c.visible(msg)
 
 
+def requested(text):
+    """An explicit chat request or a direct address. Mentions in prose stay references."""
+    if re.match(r"(?i)^\s*\[note\]", text):
+        return False
+    return bool(re.match(r"(?i)^\s*(?:\[reply\]\s*|@)", text))
+
+
+def dispatch_reply(s, r, p, msg, target):
+    from . import conversations as c, leader_session
+    if msg.get("status") or not target or target == msg["author"]:
+        return
+    msg.update(reply_requested=True, target=target, asked=[target])
+    if (p and (p["status"] != "active" or target not in roster(s,p))) or not capable(s,target):
+        msg.update(status="failed", failure="Participant unavailable for replies.")
+        return
+    if sum(other.get("target")==target for _,other in c.pending(s))>=12:
+        msg.update(status="failed",failure="Participant reply queue is full.")
+        return
+    item=index(s).get(r)
+    if item and target not in item["members"]:
+        item["members"].append(target)
+    msg.update(status="waiting",queued=time.time())
+    if p and r.startswith("channel.") and target==p["lead"]:
+        leader_session.signal(s,p,r,msg)
+
+
 def after_reply(s, r, m, msg, p, work_update=False):
     item = index(s).get(r)
     if item:
@@ -415,24 +441,13 @@ def after_reply(s, r, m, msg, p, work_update=False):
     if m.get("remaining"):
         m.update(target=m["remaining"].pop(0), queued=time.time(), status="waiting")
         m.pop("lease", None)
-    if (work_update or m["author"] == "captain" and not m.get("system")) and "?" in msg[
-        "text"
-    ]:
-        from . import conversations as c
-
-        other = [
-            a for a in names(s, p, msg["text"]) if a != msg["author"] and capable(s, a)
-        ]
-        if (
-            len(other) == 1
-            and other[0] not in m.get("asked", [])
-            and other[0] != m.get("target")
-            and sum(x["target"] == other[0] for _, x in c.pending(s)) < 12
-        ):
-            target = other[0]
-            msg.update(target=target, status="waiting", queued=time.time())
-            if item and target not in item["members"]:
-                item["members"].append(target)
+    if (work_update or m.get("author")=="captain" and not m.get("system")) and requested(msg["text"]):
+        other=[a for a in names(s,p,msg["text"]) if a!=msg["author"]]
+        if len(other)==1 and other[0] not in m.get("asked",[]) and other[0]!=m.get("target"):
+            dispatch_reply(s,r,p,msg,other[0])
+    if m.get("fabric_to")==msg["author"] and m.get("assignment"):
+        from . import coordination
+        coordination.return_reply(s,r,p,m,msg)
 
 
 def scoped_project(s, p, r, m):
@@ -478,6 +493,7 @@ def claim_specialist(s, lib):
             speaker=label(s, m["author"]),
             audience="Private with Captain" if private else "Shared project",
             may_consult=not private and m["author"] == "captain",
+            reply_requested=m.get("reply_requested",False),
             quoted=memory.effective(ref)[:900] if ref else "",
             history=memory.recall(s, rows, m),
             project=scoped_project(s, p, r, m),

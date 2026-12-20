@@ -9,7 +9,8 @@ from . import evidence, operations, source_review
 def participants(s, x):
     p = s["projects"][x["project"]]
     if x.get("leader_session"):
-        return set(p["team"])
+        from . import topics
+        return set(topics.roster(s,p))
     return ({p["lead"]} | {s["jobs"][i]["agent"] for i in x["jobs"]}) & set(p["team"])
 
 
@@ -17,6 +18,39 @@ def mailbox(s, x, actor):
     if actor not in participants(s, x):
         return []
     return [m for m in x.get("fabric", []) if actor in (m["sender"], m["to"])][-24:]
+
+
+def route_note(s, x, room, note, msg, requested):
+    from . import topics
+    p=s["projects"][x["project"]]
+    check(room==(x.get("room") or "channel."+p["id"]+".general")
+          and note["sender"]==msg["author"] and note["to"]==msg["fabric_to"]
+          and note["job"] in x["jobs"] and msg["assignment"]==x["id"],
+          "Wrong conversation or assignment.")
+    if "reply_requested" in msg or msg.get("status"):
+        return
+    note.update(reply_requested=requested,message=msg["id"])
+    msg.update(reply_requested=requested,fabric_id=note["id"])
+    if requested:
+        topics.dispatch_reply(s,room,p,msg,note["to"])
+
+
+def return_reply(s,room,p,original,msg):
+    from . import leader_session
+    plan=operations.book(s)["plans"].get(original["assignment"])
+    if not plan or plan["project"]!=p["id"] or room!=(plan.get("room") or "channel."+p["id"]+".general"):
+        return
+    actor=msg["author"]
+    sender=original["author"]
+    if sender not in participants(s,plan) or actor not in participants(s,plan):
+        return
+    original["resolved"]=True
+    msg.update(assignment=plan["id"],fabric_to=sender,reply_requested=False)
+    plan.setdefault("fabric",[]).append(dict(id=msg["id"],sender=actor,to=sender,
+        text=msg["text"],at=msg["at"],job=None,reply_requested=False,reply_to=original["id"]))
+    if sender==p["lead"]:
+        msg["target"]=sender
+        leader_session.signal(s,p,room,msg)
 
 
 def beat(s, actor, j, d, out, returning=False):
@@ -58,7 +92,7 @@ def beat(s, actor, j, d, out, returning=False):
             actor not in participants(s, x)
             or target not in participants(s, x)
             or target == actor
-            or not s["agents"][target]["enabled"]
+            or not topics.capable(s,target)
         ):
             continue
         if not text or len(text)>3000 or source_review.RISK.search(text):
@@ -78,8 +112,6 @@ def beat(s, actor, j, d, out, returning=False):
         if any(v["id"] == key for v in rows):
             out.setdefault("crew_sent", []).append(msg["key"])
             continue
-        if len(rows) >= 100:
-            continue
         rows.append(
             dict(
                 id=key, sender=actor, to=target, text=text, at=time.time(), job=j["id"]
@@ -93,19 +125,7 @@ def beat(s, actor, j, d, out, returning=False):
         spoken = text if target in topics.names(s, p, text) else prefix + text
         m = c.append(s, room, actor, spoken)
         m.update(assignment=x["id"], fabric_to=target, mention=False)
-        if (
-            "?" in text
-            and topics.capable(s, target)
-            and not any(
-                s["jobs"][i]["agent"] == target
-                and s["jobs"][i]["state"] in ("running", "queued")
-                for i in x["jobs"]
-            )
-            and sum(v.get("target") == target for _, v in c.pending(s)) < 12
-        ):
-            m.update(
-                target=target, status="waiting", queued=time.time(), asked=[target]
-            )
+        route_note(s,x,room,rows[-1],m,msg.get("reply_requested",True) is True)
         operations.log(
             s,
             "Fabric",
@@ -391,7 +411,7 @@ def packet(s, x, j, out):
         out["verification_tools"] = {
             aid: "Windows project build and check runner via Bash. Narrator speech requires separate observation."
             for aid in s["projects"][x["project"]]["team"]
-            if s.get("_machines", {}).get(s["agents"][aid].get("host_id"), {}).get("companion") in ("0.6.2","0.6.3","0.6.4")
+            if s.get("_machines", {}).get(s["agents"][aid].get("host_id"), {}).get("companion") in ("0.6.2","0.6.3","0.6.4","0.6.5")
             and any("checks/Checks.csproj" == path or "checks/Checks.csproj".startswith(path + "/") for path in prev.get("paths", []))
         }
         out["failure"] = {

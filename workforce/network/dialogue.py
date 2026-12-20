@@ -42,7 +42,7 @@ For discussion alone use {"reply":"your answer"}. Keep the reply concise. Do not
     else:
         instruction += " In this chat discuss and advise only. Reply with just your message, without a speaker label."
     if context["room"] in ("group", "channel"):
-        instruction += " This is a shared discussion. Answer only the question in scope. Never reveal private messages. Avoid acknowledgments. Only if may_consult is true and help is necessary, ask one specific question with @name of a different eligible conversation participant in can_reply. Otherwise do not start another exchange. When coordination is true, identify the next useful step for the blocker and escalate uncertain decisions to the Captain. Use @Captain when the owner needs to respond. Keep replies short."
+        instruction += " This is a shared discussion. Answer only the question in scope. Never reveal private messages. Avoid acknowledgments. Only if may_consult is true and help is necessary, start with @name or [reply] and ask one specific question with @name of a different eligible conversation participant in can_reply. Otherwise do not start another exchange. When coordination is true, identify the next useful step for the blocker and escalate uncertain decisions to the Captain. Use @Captain when the owner needs to respond. Keep replies short."
     if context.get("coordinates_topic"):
         instruction += " You coordinate this project conversation as its Leader. Answer the Captain directly from the current discussion and linked work. Distinguish a plan from an outcome. Consult one relevant participant with @name only when necessary and permitted. Never imply a new assignment started merely because someone asked a question."
     if context.get("catchup"):

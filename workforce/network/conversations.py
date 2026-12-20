@@ -175,25 +175,10 @@ def team_post(s, job, actor, tag, text):
     return True
 
 
-def question(s, p, actor, text, post, members=None):
-    # Only Captain-initiated discussions or explicit work updates start a handoff.
-    targets = mentions(s, dict(team=members) if members is not None else p, text)
-    if (
-        (p and p["status"] != "active")
-        or "?" not in text
-        or len(targets) != 1
-        or targets[0] == actor
-    ):
-        return
-    target = targets[0]
-    a = s["agents"][target]
-    if (
-        a["enabled"]
-        and a["runtime"] in model.engines.TOOLS
-        and a.get("control", {}).get("mode") == "running"
-        and sum(m["target"] == target for _, m in pending(s)) < 12
-    ):
-        post.update(target=target, status="waiting", queued=time.time())
+def question(s, p, actor, text, post, members, room):
+    targets = mentions(s, dict(team=members), text)
+    if topics.requested(text) and len(targets)==1 and targets[0]!=actor:
+        topics.dispatch_reply(s,room,p,post,targets[0])
 
 
 def report_feedback(s, d):
@@ -717,7 +702,10 @@ def expire(s):
                     "control", {}
                 ).get("revision"):
                     raise ValueError
-            elif m["queued"] + 3600 < time.time():
+            elif m["queued"] + 3600 < time.time() and not (
+                m.get("reply_requested") and p and any(j["agent"]==m["target"] and j["state"]=="running"
+                    and j["project"]==p["id"] for j in s["jobs"].values())
+            ):
                 raise ValueError
         except ValueError:
             m["failure"]="Conversation delivery expired or the runtime changed."
@@ -761,6 +749,11 @@ def claim(s, actor, out):
         return
     requests = [(r, m) for r, m in pending(s) if m["target"] == actor]
     if not requests or any(m["status"] == "answering" for _, m in requests):
+        return
+    # Keep an explicit request queued until the worker is free in this project.
+    busy={j["project"] for j in s["jobs"].values() if j["agent"]==actor and j["state"]=="running"}
+    requests=[(r,m) for r,m in requests if not m.get("reply_requested") or r.split(".")[1] not in busy]
+    if not requests:
         return
     room, m = min(requests, key=lambda x: x[1]["queued"])
     kind, p, key = scope(s, room, True)
@@ -894,6 +887,7 @@ def claim(s, actor, out):
             if m["author"] == "captain"
             else topics.label(s, m["author"]),
             message=m["text"],
+            reply_requested=m.get("reply_requested",False),
             may_consult=kind in ("channel", "group")
             and m["author"] == "captain"
             and not m.get("system"),
@@ -905,6 +899,16 @@ def claim(s, actor, out):
         ),
     )
     # Never expose private operating context to channels or unassigned Leaders.
+    if m.get("reply_requested") and p and kind=="channel" and m.get("assignment"):
+        plan=operations.book(s)["plans"].get(m["assignment"])
+        if (plan and plan["project"]==p["id"] and actor in p["team"]
+                and room==(plan.get("room") or project_room(p["id"]))):
+            state=s.get("_machines",{}).get(agent.get("host_id"),{})
+            out["conversation"]["context"]["runtime_status"]=dict(
+                machine=agent.get("machine"),runtime=agent["runtime"],
+                reported_tools=state.get("tools",[]),dotnet=state.get("dotnet"),
+                desktop=state.get("desktop"),source_revisions=[a["commit"] for a in leader_session.artifacts(s,plan)],
+                scope="Server records only. A saved revision is not proof of a local checkout or command permission.")
     if (
         agent["role"] == "Leader"
         and not m.get("system")
@@ -956,27 +960,6 @@ def answer(s, actor, d):
         m["parent"],
     )
     msg["reply_to"] = m["id"]
-    if m.get("fabric_to") == actor and m.get("assignment"):
-        from . import coordination
-
-        assignment = operations.book(s)["plans"].get(m["assignment"])
-        if (
-            assignment
-            and m["author"] in coordination.participants(s, assignment)
-            and actor in coordination.participants(s, assignment)
-            and len(assignment.get("fabric", [])) < 100
-        ):
-            msg.update(assignment=assignment["id"], fabric_to=m["author"])
-            assignment.setdefault("fabric", []).append(
-                dict(
-                    id=msg["id"],
-                    sender=actor,
-                    to=m["author"],
-                    text=text,
-                    at=msg["at"],
-                    job=None,
-                )
-            )
     if m.get("followup"):
         msg["mention"] = True
     if m["author"] == "captain" and not m.get("system"):
@@ -988,14 +971,10 @@ def answer(s, actor, d):
                 actor,
                 text,
                 msg,
-                book(s)["groups"][key]["members"] if kind == "group" else p["team"],
+                book(s)["groups"][key]["members"],room,
             )
     if kind == "channel":
         topics.after_reply(s, room, m, msg, p)
-        if m.get("fabric_to")==actor and m["author"]==p["lead"] and not msg.get("target"):
-            msg.update(target=p["lead"])
-        if msg.get("target")==p["lead"]:
-            leader_session.signal(s,p,room,msg)
     if rid:
         msg["review"] = rid
     return {}

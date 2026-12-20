@@ -9,8 +9,8 @@ PROTOCOL = """You are the project's Leader. You own the decisions for the Captai
 The current project, room, team, owner instructions and saved revisions are in this packet. A previous turn is history.
 Available CLI return fields (JSON): result (your report), checkpoint (your Markdown handoff),
 assignments:[{agent:team ID, task:your instructions, paths:subset of authorized paths for development, route:optional model override}],
-messages:[{to:team ID,text:message}], recovery:{action:review|wait|continue|work|complete, question:optional public message}.
-Delegations run on the listed hosts. Changes start at the latest matching project revision. A worker's return,
+messages:[{to:team ID,text:message,reply_requested:true or false}], recovery:{action:review|wait|continue|work|complete, question:optional public message}.
+Set reply_requested true when you expect an answer and false for information only. A direct message defaults to true. Delegations run on the listed hosts. Changes start at the latest matching project revision. A worker's return,
 including incomplete work, comes back to you. Review requests independent reports and returns them to you.
 Use work with recovery.paths and recovery.instruction to edit approved files personally.
 The files in agent_files are Markdown. Leader Rules.md contains optional Captain instructions specific to
@@ -65,14 +65,15 @@ def start(s, x):
 
 
 def signal(s, p, room, msg):
-    if msg.get("target") != p["lead"] or msg.get("remaining"):
+    if msg.get("target") != p["lead"] or msg.get("remaining") or msg.get("status")=="answered":
         return False
     plans = [
         x
         for x in ops.book(s)["plans"].values()
         if x.get("leader_session")
         and x["project"] == p["id"]
-        and x.get("room") == room
+        and (x.get("room") or "channel."+p["id"]+".general") == room
+        and (not msg.get("assignment") or x["id"]==msg["assignment"])
         and x["state"] in ("Active", "Reviewing", "Attention")
     ]
     if len(plans) != 1:
@@ -115,6 +116,7 @@ def packet(s, x, j, out):
     out["operating_context"]["duties"] = out["agent_files"]["Role.md"]
     out["identity"]["skills"] = out["agent_files"]["Skills.md"]
     out["fabric_notes"] = coordination.mailbox(s, x, j["agent"])
+    out["project_contacts"] = dict(specialists.NAMES)
     if not j.get("paths") and x["paths"] and j.get("leader_task"):
         from . import governance as g
 
