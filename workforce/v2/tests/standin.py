@@ -91,7 +91,8 @@ class Handler(BaseHTTPRequestHandler):
             send("response.output_item.done", output_index=0, item=item)
             send("response.completed", response=dict(response, status="completed", output=[item],
                  usage=dict(input_tokens=50, output_tokens=10, total_tokens=60)))
-        except (BrokenPipeError, ConnectionResetError):
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            # Cancelling a streamed turn can also produce WSAECONNABORTED on Windows.
             pass
 
 
