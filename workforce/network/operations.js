@@ -206,7 +206,7 @@ window.workforceOps=(()=>{
       '<div id="op-routes"></div>'+note("A temporary model applies to this task only. Cloud use may be billed."),job?"Apply":"Save",async d=>{
         const data={action:job?"delegate":"plan",id:job?.assignment,job:job?.id,project:p.id,agent:d.agent||p.lead,task:d.task,paths:(d.paths||"").split("\n").map(x=>x.trim()).filter(Boolean),when:d.when};
         if(d.choice&&d.choice!=="default"){
-          const [runtime,model]=JSON.parse(d.choice);data.route={runtime,model,level:d.level==="default"?"":d.level};
+          const [runtime,model]=JSON.parse(d.choice);data.route={runtime,model,level:d.level==="default"?"":d.level||""};
         }else if(job?.temporary?.model)data.route={};
         await call(data);
       });
@@ -220,7 +220,7 @@ window.workforceOps=(()=>{
         for(const [runtime,c] of Object.entries(a.control?.catalog||{})){
           if(!cfg.escalate&&runtime!==a.runtime)continue;
           for(const [m,efforts] of Object.entries(c.models)){
-            if(cfg.allowed.includes(m)&&efforts.some(withinLimit))
+            if(cfg.allowed.includes(m)&&(efforts.some(withinLimit)||(runtime==="Qwen CLI"&&!efforts.length)))
               routes.push({id:JSON.stringify([runtime,m]),name:m});
           }
         }
@@ -231,7 +231,7 @@ window.workforceOps=(()=>{
         if(pick.value==="default"){$("#op-effort").innerHTML="";return;}
         const [runtime,m]=JSON.parse(pick.value);
         const available=a.control.catalog[runtime].models[m].filter(withinLimit);
-        $("#op-effort").innerHTML=select("level","Reasoning effort",[{id:"default",name:"Automatic (up to medium)"},...available],job?.temporary?.level||"default");
+        $("#op-effort").innerHTML=available.length?select("level","Reasoning effort",[{id:"default",name:"Automatic (up to medium)"},...available],job?.temporary?.level||"default"):"";
       };
       pick.onchange();
     }

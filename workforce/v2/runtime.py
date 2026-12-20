@@ -33,7 +33,7 @@ async def maintain(hub):
 
 
 def available(a):
-    return bool((a.get("local") or a.get("host_id")) and a.get("enabled") and a.get("runtime") in ("Codex CLI", "Claude Code CLI")
+    return bool((a.get("local") or a.get("host_id")) and a.get("enabled") and a.get("runtime") in ("Codex CLI", "Claude Code CLI", "Qwen CLI")
                 and a.get("control", {}).get("mode") == "running")
 
 
@@ -135,7 +135,13 @@ def transition(s, op, d):
                 from .assignments import fail_delivery
                 fail_delivery(s,room,msg,aid,msg["failure"])
         return
+    from network import governance
     route = model.engine(a)
+    task=s["jobs"].get(msg.get("job")) if msg else None
+    if task and task.get("agent")==aid and task.get("temporary") and task.get("state") in ("queued","running"):
+        model.check(p and task.get("project")==p["id"] and task.get("room")==room,
+                    "The temporary model belongs to a different assignment.")
+        route=governance.allowed_route(s,a,task["temporary"],governance.limits(s,p["id"]))
     model.require_model(s, route)
     # The local session host runs in this process, independent of the V1 worker heartbeat.
     host_id="" if a.get("local") else a["host_id"]
@@ -147,19 +153,20 @@ def transition(s, op, d):
     else:
         model.validate_host(dict(a["control"], seen=time.time(), **d.get("capabilities", {})), route)
     options = machines.settings_for(s, aid, route["runtime"])
-    provider = "claude" if route["runtime"] == "Claude Code CLI" else "codex"
-    if provider == "claude":
+    provider = {"Claude Code CLI":"claude","Codex CLI":"codex","Qwen CLI":"qwen"}[route["runtime"]]
+    if provider=="qwen":
+        options.setdefault("permission","default")
+    elif provider == "claude":
         options.setdefault("permission", "auto")
     else:
         options.setdefault("approval", "on-request" if options.get("sandbox") == "read-only" else "review")
-    from network import governance
     repo = governance.project_repo(p) if p and p.get("repo") else ""
     readonly = bool(p and governance.protected(p))
     grants = sorted({path for j in s["jobs"].values()
                      if p and j["project"] == p["id"] and j["agent"] == aid
                      and j.get("state") in ("queued","running") for path in j.get("paths",[])})
     if readonly:
-        if provider == "claude":
+        if provider in ("claude","qwen"):
             options["permission"] = "plan"
         else:
             options.update(sandbox="read-only", approval="on-request", network="off")
@@ -207,6 +214,10 @@ class Runtime:
         home = hub.home / "sessions"
         def adapter(spec):
             env = worktrees.environment(spec.author or spec.agent_id, spec.agent_id)
+            if spec.provider=="qwen":
+                from .qwen import Qwen
+                import engines
+                return Qwen(engines.discover()["Qwen CLI"],home/"logs",env)
             if spec.provider == "claude":
                 from .claude import Claude
                 import engines
@@ -396,7 +407,7 @@ class Runtime:
                 capabilities = {}
                 if self.native:
                     from network.providers import host_catalog
-                    tools = ["Codex CLI", "Claude Code CLI"]
+                    tools = ["Codex CLI", "Claude Code CLI", "Qwen CLI"]
                     capabilities = dict(tools=tools, catalog=await asyncio.to_thread(host_catalog, tools))
                 info = await asyncio.to_thread(self.hub.store.run, "v2_input",
                                                dict(room=room, id=mid, agent=agent, capabilities=capabilities))
@@ -592,8 +603,12 @@ class Runtime:
                 tools = engines.discover()
                 cli = ([tools.get("Codex CLI", "codex"), "resume"] if row["provider"]=="codex"
                        else [tools.get("Claude Code CLI", "claude"), "--resume"])
+                if row["provider"]=="qwen":
+                    from .qwen import terminal
+                    cli=terminal(tools["Qwen CLI"],self.manager.home/"logs",session.spec.provider_session_id,
+                                 session.spec.model,session.spec.cwd)
                 return {"command": "cd " + shlex.quote(row["folder"]) + " && " +
-                        shlex.join([*cli, session.spec.provider_session_id])}
+                        shlex.join(cli if row["provider"]=="qwen" else [*cli, session.spec.provider_session_id])}
             else:
                 raise ValueError("Unknown session control")
             return {"session": sid}

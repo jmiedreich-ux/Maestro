@@ -23,9 +23,23 @@ def discover():
     result = {}
     for label, tool in TOOLS.items():
         path = shutil.which(tool + (".exe" if os.name == "nt" else ""), path=paths)
+        if not path and label=="Qwen CLI" and os.name=="nt":
+            shim=shutil.which("qwen.cmd",path=paths)
+            if shim:
+                entry=Path(shim).parent / "node_modules/@qwen-code/qwen-code/cli-entry.js"
+                if not entry.is_file():
+                    entry=Path(shim).parent.parent / "@qwen-code/qwen-code/cli-entry.js"
+                if entry.is_file() and shutil.which("node",path=paths):
+                    path=str(entry)
         if path and Path(path).is_absolute():
             result[label] = str(Path(path))
     return result
+
+
+def executable(path):
+    if str(path).endswith((".js",".mjs",".cjs")):
+        return [shutil.which("node") or "node",str(path)]
+    return [str(path)]
 
 
 def validate(route):
@@ -35,7 +49,7 @@ def validate(route):
     model = route.get("model", "")
     level = route.get("level", "")
     if not isinstance(model, str) or (
-        model and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_./:@+-]{0,119}", model)
+        model and not (runtime=="Qwen CLI" and model=="Qwen4 35B-A3B") and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_./:@+-]{0,119}", model)
     ):
         raise ValueError("Enter a model ID, without command options.")
     if not isinstance(level, str) or level and level not in LEVELS[runtime]:
@@ -45,6 +59,7 @@ def validate(route):
 
 # Empty options deliberately leave CLI permission and tool policy to the host.
 OPTIONS = {
+    "Qwen CLI": {"permission":("default","plan","auto-edit","auto")},
     "Codex CLI": {
         "sandbox": ("read-only", "workspace-write"),
         "approval": ("on-request", "never", "review"),
@@ -128,6 +143,9 @@ def native_flags(runtime, options):
         ):
             if k in o:
                 args += ["--enable" if o[k] == "on" else "--disable", feature]
+    elif runtime=="Qwen CLI":
+        if o.get("permission"):
+            args += ["--approval-mode",o["permission"]]
     else:
         if o.get("prompts") == "none":
             args += ["--permission-prompts", "none"]
@@ -172,10 +190,8 @@ def command(route, tools, options=None):
         ]
         if effort:
             cmd += ["-c", f'model_reasoning_effort="{effort}"']
-    elif name == "Claude Code CLI":
-        raise ValueError("Claude work uses a live session. Open its conversation.")
     else:
-        cmd += ["-p", "Respond to the request supplied on stdin."]
+        raise ValueError("Open the agent’s conversation to use this live session.")
     if spec["model"]:
         cmd += ["--model", spec["model"]]
     if name == "Codex CLI":
@@ -183,9 +199,33 @@ def command(route, tools, options=None):
     return cmd
 
 
+def qwen_probe(folder, route, path):
+    import asyncio, uuid
+    from v2.base import SessionSpec
+    from v2.qwen import Qwen
+
+    async def run():
+        adapter=Qwen(path, folder/"logs")
+        try:
+            await adapter.open(SessionSpec("probe","probe","probe",provider="qwen",cwd=folder,
+                                           model=route["model"],permission="plan"))
+            await adapter.send("Reply only MAESTRO_OK. Do not use tools.",uuid.uuid4().hex)
+            async for event in adapter.events():
+                if event.type=="request.opened":
+                    await adapter.decide(event.data["id"],dict(behavior="deny"))
+                if event.type=="turn.completed" and adapter.last_text.strip()=="MAESTRO_OK":
+                    return "Test passed. Qwen returned MAESTRO_OK."
+                if event.type in ("turn.failed","turn.completed","turn.stopped","session.state"):
+                    break
+            return "Test failed. Check the local Qwen endpoint and model."
+        finally:
+            await adapter.close()
+    return asyncio.run(run())
+
+
 def probe(route, tools, live=False):
     name = route["runtime"]
-    cmd = [tools[name]] if name == "Claude Code CLI" else command(route, tools)
+    cmd = executable(tools[name]) if name in ("Claude Code CLI","Qwen CLI") else command(route, tools)
     with tempfile.TemporaryDirectory() as tmp:
 
         def run(args, text="", limit=12):
@@ -199,6 +239,8 @@ def probe(route, tools, live=False):
             )
 
         try:
+            if live and name=="Qwen CLI":
+                return qwen_probe(Path(tmp),validate(route),tools[name])
             if live and name == "Claude Code CLI":
                 from v2.claude import probe
                 return probe(Path(tmp), validate(route), cmd[0])
@@ -210,7 +252,7 @@ def probe(route, tools, live=False):
                 ):
                     return "Test passed. The CLI returned MAESTRO_OK."
                 return "Test failed. Check login, model access and supported CLI flags."
-            if run([cmd[0], "--version"]).returncode:
+            if run(executable(tools[name])+["--version"]).returncode:
                 return "CLI failed its version check."
             if name == "Qwen CLI":
                 return "CLI detected. Use Test connection to confirm model access."

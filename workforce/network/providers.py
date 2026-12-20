@@ -231,7 +231,7 @@ def metadata(refresh=False):
             for runtime, exe in tools.items():
                 try:
                     result = subprocess.run(
-                        [exe, "--version"], cwd=cwd, capture_output=True, timeout=4
+                        engines.executable(exe)+["--version"], cwd=cwd, capture_output=True, timeout=4
                     )
                     match = re.search(rb"\b\d+\.\d+\.\d+[\w.-]*", result.stdout)
                     if result.returncode == 0 and match:
@@ -292,6 +292,16 @@ def host_catalog(tools):
         return {}
     info = metadata()
     result = {}
+    if "Qwen CLI" in tools and info["versions"].get("Qwen CLI")=="0.30.8":
+        from . import specialists
+        # Probe loopback model endpoints only, independently of provider sign-ins.
+        with LOCK:
+            if CACHE.get("qwen_at",0)<time.time()-60:
+                CACHE.update(qwen_models={m:[] for m in specialists.installed() if m.lower().startswith("qwen")},
+                             qwen_at=time.time())
+            models=CACHE.get("qwen_models",{})
+        if models:
+            result["Qwen CLI"]=dict(version="0.30.8",models=dict(models))
     for label, levels in info["levels"].items():
         runtime = "Claude Code CLI" if label.startswith("Claude / ") else "Codex CLI"
         if runtime not in tools or runtime not in info["versions"]:

@@ -33,7 +33,7 @@ class Invitation(BaseModel):
 class Developer(BaseModel):
     host: str
     name: str
-    runtime: Literal["Codex CLI", "Claude Code CLI"]
+    runtime: Literal["Codex CLI", "Claude Code CLI", "Qwen CLI"]
     model: str = ""
     level: str = ""
     skills: str = ""
@@ -397,8 +397,10 @@ def create_api(hub):
     def state():
         snapshot = hub.store.run("state", {})
         from v2.runtime import available
+        from .providers import host_catalog
+        local = host_catalog(["Qwen CLI"]).get("Qwen CLI",{}).get("models",{}) if hub.sessions.native else {}
         for item in snapshot.get("specialists",[]):
-            item["session_available"]=item["runtime"] in ("Codex","Claude")
+            item["session_available"]=item["runtime"] in ("Codex","Claude") or item.get("model") in local
         for agent in snapshot["agents"].values():
             agent["session_available"] = available(agent)
             if agent.get("local"):

@@ -326,7 +326,7 @@ window.maestroNetwork = (() => {
         break;
       case "Settings":{
         const host=state.machines?.find(h=>h.cli_agents?.includes(a.id));
-        const linkToRuntime=host?'<a class="wf-back" href="'+cliLink(host,a.id,host.tools.includes(a.runtime)?a.runtime:codexCLI)+'">Runtime settings · '+esc(host.name)+' ›</a>':"";
+        const linkToRuntime=host&&host.tools.includes(agentCLI(a))?'<a class="wf-back" href="'+cliLink(host,a.id,agentCLI(a))+'">Runtime settings · '+esc(host.name)+' ›</a>':"";
         body+=linkToRuntime;
         if(a.needsModel)body+='<p role="status">Work is paused until you choose an approved model for this agent.</p>';
         if(phone()&&!local){
@@ -427,10 +427,17 @@ window.maestroNetwork = (() => {
         '<div id="logout">' + btn("signOut", "Sign out", "", "link") + "</div>",
       );
   }
-  const codexCLI="Codex CLI",claudeCLI="Claude Code CLI";
-  const cliName=k=>k===codexCLI?"Codex":"Claude Code";
-  const cliSlug=k=>k===codexCLI?"codex":"claude";
-  const cliLink=(h,id="",k=codexCLI)=>"#machines/"+h.id+"/runtime/"+(id||"defaults")+"/"+cliSlug(k);
+  const codexCLI="Codex CLI",claudeCLI="Claude Code CLI",qwenCLI="Qwen CLI";
+  const cliNames={[codexCLI]:"Codex",[claudeCLI]:"Claude Code",[qwenCLI]:"Qwen Code"};
+  const cliName=k=>cliNames[k];
+  const cliSlug=k=>k.split(" ")[0].toLowerCase();
+  const agentCLI=a=>a.runtime==="Codex"?codexCLI:a.runtime==="Claude"?claudeCLI:
+    a.runtime?.startsWith("Local ")&&/^qwen/i.test(a.model)?qwenCLI:a.runtime;
+  const availableCLIs=h=>Object.keys(cliNames).filter(k=>h.tools.includes(k));
+  const cliLink=(h,id="",k)=>{
+    const tools=availableCLIs(h);
+    return "#machines/"+h.id+"/runtime/"+(id||"defaults")+"/"+cliSlug(tools.includes(k)?k:tools[0]);
+  };
   const agentsFor=h=>(h.cli_agents||[]).map(id=>A[id]||state.specialists?.find(a=>a.id===id)).filter(Boolean);
   const cliCount=(cfg,id)=>Object.values(id?cfg.agents[id]||{}:cfg.defaults).reduce((n,v)=>n+Object.keys(v).length,0);
   const both={on:"On",off:"Off"};
@@ -451,6 +458,12 @@ window.maestroNetwork = (() => {
         ["profile","Local profile","profile","Existing Codex profile name on the host. A missing profile can prevent startup."],
         ["hooks","Hooks",both,"Use trusted hooks configured on this machine."],
         ["summary","Reasoning summary",{auto:"Automatic",concise:"Concise",detailed:"Detailed",none:"None"},"Applies to models that support summaries."]
+      ]]
+    ],
+    [qwenCLI]:[
+      ["Permissions",[
+        ["permission","Approval mode",{default:"Ask for approval",plan:"Plan only","auto-edit":"Auto-approve edits",auto:"Auto review"},
+          "Plan only keeps work read-only. Auto-approve edits allows file changes. Auto review lets Qwen assess actions before asking you. Qwen declines unanswered requests after 10 minutes."]
       ]]
     ],
     [claudeCLI]:[
@@ -476,7 +489,7 @@ window.maestroNetwork = (() => {
     if(!h)return null;
     const agents=agentsFor(h);
     const a=agents.find(v=>v.id===scope),id=a?.id||"";
-    const tools=[codexCLI,claudeCLI].filter(k=>h.tools.includes(k));
+    const tools=availableCLIs(h);
     const k=tools.find(tool=>cliSlug(tool)===key)||tools[0];
     if(!k)return null;
     const cfg=h.runtime_settings;
@@ -484,6 +497,7 @@ window.maestroNetwork = (() => {
     return {h,agents,a,id,k,tools,cfg,base,own};
   }
   function cliDefault(runtime,key,settings) {
+    if(runtime===qwenCLI && key==="permission")return "Ask for approval";
     if(runtime===claudeCLI && key==="permission")return "Auto";
     if(runtime===codexCLI && key==="approval")return settings.sandbox==="read-only"?"On request":"Automatic review";
     if(runtime===codexCLI && key==="sandbox")return "Workspace write";
@@ -503,16 +517,16 @@ window.maestroNetwork = (() => {
       const block='<section class="panel cr-card"><div class="cr-head"><h3>'+heading+'</h3><button type="button" class="link" data-cli-edit="'+index+'" aria-label="Edit '+heading+'">Edit</button></div>'+rows+'</section>';
       return heading==="Advanced"?'<details data-stable="runtime-advanced" class="cr-more"><summary>Advanced settings</summary>'+block+'</details>':block;
     }).join("");
+    const agentLink=v=>cliLink(h,v?.id||"",v&&tools.includes(agentCLI(v))?agentCLI(v):k);
     const side=(v)=>{
       const who=v?.id||"",n=cliCount(cfg,who),active=id===who;
-      const tool=v&&tools.includes(v.runtime)?v.runtime:k;
-      return '<a class="cr-person" '+(active?'aria-current="page"':'')+' href="'+cliLink(h,who,tool)+'">'+(v?avatar(v):'<span class="cr-machine">'+ico("layers")+'</span>')+
+      return '<a class="cr-person" '+(active?'aria-current="page"':'')+' href="'+agentLink(v)+'">'+(v?avatar(v):'<span class="cr-machine">'+ico("layers")+'</span>')+
         '<span>'+esc(v?agentName(v):"Machine defaults")+'<small>'+esc(n?n+" custom "+(n===1?"setting":"settings"):who?"Uses machine defaults":"Uses defaults")+'</small></span></a>';
     };
     const models=a&&A[id]?'<a class="cr-model" href="'+href(a,"settings")+'"><span>Model & effort</span><b>'+esc([a.model,a.level].filter(Boolean).join(" · ")||"Choose model")+' ›</b></a>':"";
     return '<div class="cr"><a class="wf-back" href="#machines">‹ Machines</a><div class="cr-top"><h1>Runtime settings</h1>'+pill(h.ready?"Online":"Offline",h.ready?"good":"")+'</div><p class="cr-sub">'+esc(h.name+" · "+h.os+" · "+h.hostname)+'</p>'+
       '<div class="cr-layout"><div role="navigation" class="cr-side" aria-label="Settings scope">'+side(null)+'<h3>Agent overrides</h3>'+agents.map(side).join("")+'</div><div class="cr-body">'+
-      '<label class="cr-pick">Settings for<select id="cr-scope">'+[null,...agents].map(v=>'<option value="'+cliLink(h,v?.id||"",v&&tools.includes(v.runtime)?v.runtime:k)+'" '+((v?.id||"")===id?"selected":"")+'>'+esc(v?agentName(v):"Machine defaults")+'</option>').join("")+'</select></label>'+
+      '<label class="cr-pick">Settings for<select id="cr-scope">'+[null,...agents].map(v=>'<option value="'+agentLink(v)+'" '+((v?.id||"")===id?"selected":"")+'>'+esc(v?agentName(v):"Machine defaults")+'</option>').join("")+'</select></label>'+
       '<div class="cr-tools">'+tools.map(v=>'<a '+(k===v?'aria-current="page"':'')+' href="'+cliLink(h,id,v)+'">'+cliName(v)+'</a>').join("")+'</div>'+
       '<div class="cr-byline"><b>'+esc(a?agentName(a):h.name)+'</b><small>'+esc(cliName(k)+" "+(h.catalog[k]?.version||""))+'</small></div>'+
       '<p class="cr-explain">'+(a?"Overrides apply only to this agent.":"Applies to agents on this machine unless they override a setting.")+' CLI default follows the installed tool. Unattended prompts can stop a command.</p>'+
@@ -538,6 +552,9 @@ window.maestroNetwork = (() => {
       const value=own[key]||"";
       const first=id?"Inherit · "+cliLabel(f,base[key],k,{...base,...own}):"Default · "+cliDefault(k,key,base);
       const opts={"":first,...(id?{native:cliDefault(k,key,{...base,...own})}:{}),...(typeof choices==="object"?choices:{custom:"Set value"})};
+      // Qwen's explicit default and an empty CLI setting both ask for approval.
+      if(k===qwenCLI&&id)delete opts[value==="native"?"default":"native"];
+      if(k===qwenCLI&&!id&&value!=="default")delete opts.default;
       const curr=typeof choices==="string"&&value&&value!=="native"?"custom":value;
       return '<label>'+label+'<select name="'+key+'">'+Object.entries(opts).map(([v,name])=>'<option value="'+esc(v)+'" '+(v===curr?"selected":"")+'>'+esc(name)+'</option>').join("")+'</select>'+
       (typeof choices==="string"?'<input aria-label="'+label+'" name="'+key+'_custom" '+(key==="budget"?'type="number" min="0.01" step="0.01" placeholder="USD"':'maxlength="64" placeholder="Profile name"')+' value="'+esc(curr==="custom"?value:"")+'">':"")+
@@ -560,7 +577,7 @@ window.maestroNetwork = (() => {
 
 
   let hostSnapshot, hostRead;
-  const toolNames={git:"Git",python:"Python",node:"Node.js",dotnet:".NET",codex:"Codex",claude:"Claude Code"};
+  const toolNames={git:"Git",python:"Python",node:"Node.js",dotnet:".NET",codex:"Codex",claude:"Claude Code",qwen:"Qwen Code"};
   function diskSize(bytes){
     if(!Number.isFinite(bytes)||bytes<0)return "Size unavailable";
     let i=0;

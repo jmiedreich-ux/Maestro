@@ -33,7 +33,7 @@ window.maestroSession = (() => {
     "item/tool/requestUserInput":"Answer a question"
   };
   function decisions({method,params:p}) {
-    if(method==="claude/canUseTool"){
+    if(method==="claude/canUseTool"||method==="qwen/canUseTool"){
       const choices=p.questions?[["Send answers",null]]:[["Allow once",{behavior:"allow"}]];
       if(!p.questions&&!p.autoModeUnchecked&&p.suggestions?.length){
         choices.push(["Allow for this session",{behavior:"allow",scope:"session"}]);
@@ -91,7 +91,7 @@ window.maestroSession = (() => {
       project+(agent==="general"?"":"/conversation/"+agent);
     const changes=p.changes && Object.entries(p.changes).map(([key,c])=>
       (c.path||key)+"\n"+(c.diff??c.unified_diff??c.content??JSON.stringify(c,null,2))).join("\n");
-    const claude=r.data.method==="claude/canUseTool";
+    const claude=["claude/canUseTool","qwen/canUseTool"].includes(r.data.method);
     const title=claude?(p.questions?"Answer a question":p.title||p.toolName):reqType[r.data.method];
     const detail=p.command||p.diff||changes||JSON.stringify(claude?(p.questions?null:p.input):p.permissions||p.requestedSchema,null,2);
     const choices=decisions(r.data);
@@ -152,7 +152,7 @@ window.maestroSession = (() => {
       catch {throw Error("Enter valid JSON for this tool.");}
     }
     if(result)return result;
-    const claude=r.data.method==="claude/canUseTool";
+    const claude=["claude/canUseTool","qwen/canUseTool"].includes(r.data.method);
     const answers=Object.create(null);
     const labels=section.querySelectorAll("label");
     p.questions.forEach((q,i)=>{
@@ -307,11 +307,12 @@ window.maestroSession = (() => {
   function statusRow(v) {
     const opts = v.agent;
     const runtime = state.machines?.find(h=>h.cli_agents?.includes(opts.id))?.runtime_settings;
-    const claude=opts.runtime==="Claude Code CLI";
-    const field=claude?"permission":"approval";
-    const approval = v.permission || runtime?.agents?.[opts.id]?.[opts.runtime]?.[field] || runtime?.defaults?.[opts.runtime]?.[field] || (claude?"auto":"review");
+    const qwen=opts.runtime==="Qwen CLI"||opts.runtime?.startsWith("Local ");
+    const claude=qwen||opts.runtime==="Claude Code CLI"||opts.runtime==="Claude";
+    const field=claude?"permission":"approval",cliKey=qwen?"Qwen CLI":claude?"Claude Code CLI":"Codex CLI";
+    const approval = v.permission || runtime?.agents?.[opts.id]?.[cliKey]?.[field] || runtime?.defaults?.[cliKey]?.[field] || (qwen?"default":claude?"auto":"review");
     const policies=claude?{auto:"Auto",review:"Auto",default:"Manual",manual:"Manual","on-request":"Manual",
-      acceptEdits:"Accept edits",plan:"Plan only",dontAsk:"Don’t ask",bypassPermissions:"Bypass permissions"}:
+      "auto-edit":"Accept edits",acceptEdits:"Accept edits",plan:"Plan only",dontAsk:"Don’t ask",bypassPermissions:"Bypass permissions"}:
       {"review":"Auto review", "auto_review":"Auto review", "never":"Never prompt", "on-request":"Ask"};
     const policy=policies[approval]||approval;
     const used = v.usage?.context_used, size = v.usage?.context_size;
@@ -319,13 +320,13 @@ window.maestroSession = (() => {
     const busy = ["Working","Waiting on owner"].includes(v.state);
     const area=document.querySelector("#tc-form textarea");
     if(area&&!v.view.shared){
-      if(busy&&!area.dataset.v2Original){area.dataset.v2Original=area.placeholder;area.placeholder=(claude?"Message ":"Steer ")+opts.name+"…";}
+      if(busy&&!area.dataset.v2Original){area.dataset.v2Original=area.placeholder;area.placeholder=(qwen?"Queue for ":claude?"Message ":"Steer ")+opts.name+"…";}
       if(!busy&&area.dataset.v2Original){area.placeholder=area.dataset.v2Original;delete area.dataset.v2Original;}
     }
     const broken=v.state==="Broken";
-    const canCompact=/context/i.test(v.reason||"");
+    const canCompact=!qwen&&/context/i.test(v.reason||"");
     const menu=v.session?'<details data-stable="v2-tools" class="v2-tools"><summary>Session</summary><div>'+
-      control(v,"compact","Compact now",busy)+control(v,"new","New session",busy)+
+      (qwen?"":control(v,"compact","Compact now",busy))+control(v,"new","New session",busy)+
       control(v,"terminal","Open in terminal",busy)+'</div></details>':"";
     const progress = v.view.disconnected ? "Reconnecting…" : busy && v.started ? v.state+" "+seconds(Date.now()-v.started) : v.state;
     return '<div class="v2-status" data-stable="session-'+escape(opts.id)+'" data-session-agent="'+escape(opts.id)+'" role="group" aria-label="'+escape(opts.name)+'">'+

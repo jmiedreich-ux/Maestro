@@ -110,8 +110,8 @@ def details():
     env = login()
     installed = engines.discover()
     tools, signed = {}, {}
-    for label in ("git","node","python","dotnet","codex","claude"):
-        path = installed.get({"codex":"Codex CLI","claude":"Claude Code CLI"}.get(label))
+    for label in ("git","node","python","dotnet","codex","claude","qwen"):
+        path = installed.get({"codex":"Codex CLI","claude":"Claude Code CLI","qwen":"Qwen CLI"}.get(label))
         path = path or shutil.which(label,path=env.get("PATH"))
         if not path and label=="python":
             path = shutil.which("python3",path=env.get("PATH"))
@@ -120,7 +120,7 @@ def details():
             continue
         try:
             def probe(*args):
-                return subprocess.run([path,*args], capture_output=True, env=env, timeout=8)
+                return subprocess.run([*engines.executable(path),*args], capture_output=True, env=env, timeout=8)
             res = probe("--version")
             if not res.returncode:
                 tools[label] = (res.stdout or res.stderr).decode(errors="replace").splitlines()[0][:100]

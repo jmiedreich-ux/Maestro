@@ -106,15 +106,41 @@ def claude_models(path):
     return models
 
 
+def local_qwen():
+    import http.client
+    models={}
+    for port in (18080,11434):
+        connection=http.client.HTTPConnection("127.0.0.1",port,timeout=2)
+        try:
+            connection.request("GET","/v1/models")
+            response=connection.getresponse()
+            if response.status==200:
+                for item in json.loads(response.read(1<<20))["data"]:
+                    mid=item["id"]
+                    if port==18080 and mid=="qwen4-local":
+                        models["Qwen4 35B-A3B"]=[]
+                    elif port==11434 and mid.lower().startswith("qwen"):
+                        models[mid]=[]
+        except (OSError, http.client.HTTPException,ValueError,TypeError,KeyError):
+            pass
+        finally:
+            connection.close()
+    return models
+
+
 def discover():
     catalog = {}
     for name, path in engines.discover().items():
-        if name not in ("Codex CLI", "Claude Code CLI"):
+        if name not in ("Codex CLI", "Claude Code CLI","Qwen CLI"):
             continue
         try:
-            version = re.search(r"\d+\.\d+\.\d+[\w.-]*", output(path, "--version"))[0]
+            command=[shutil.which("node"),path] if path.endswith(".js") else [path]
+            version = re.search(r"\d+\.\d+\.\d+[\w.-]*", output(*command, "--version"))[0]
             models = {}
-            if name == "Codex CLI":
+            if name=="Qwen CLI":
+                if version=="0.30.8":
+                    models=local_qwen()
+            elif name == "Codex CLI":
                 data = json.loads(output(path, "debug", "models"))
                 for v in data["models"]:
                     if v["visibility"] == "list":

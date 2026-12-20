@@ -221,7 +221,7 @@ class Session:
                 if provider_id in known:
                     self.sent(row["id"])
                 else:
-                    status = "queued" if self.manager.requeue_unconfirmed else "failed"
+                    status = "queued" if self.manager.requeue_unconfirmed and self.spec.provider!="qwen" else "failed"
                     self.db.execute("UPDATE deliveries SET status=? WHERE session=? AND id=?",
                                     (status, self.id, row["id"]))
             running = last.get("status") == "inProgress"
@@ -263,7 +263,7 @@ class Session:
         if self.adapter:
             await self.adapter.configure(model, effort, permission)
         if permission is not None:
-            field = "permission" if self.spec.provider == "claude" else "approval"
+            field = "approval" if self.spec.provider == "codex" else "permission"
             self.spec.options = dict(self.spec.options, **{field: permission})
         for key, value in (("model", model), ("effort", effort), ("permission", permission),
                            ("instructions", instructions)):

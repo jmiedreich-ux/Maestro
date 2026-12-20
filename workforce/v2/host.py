@@ -178,6 +178,9 @@ class Host:
     def _adapter(self, spec):
         env = worktrees.environment(spec.author or spec.agent_id, spec.agent_id)
         tools = engines.discover()
+        if spec.provider=="qwen":
+            from .qwen import Qwen
+            return Qwen(tools["Qwen CLI"],self.home/"logs",env)
         if spec.provider == "claude":
             from .claude import Claude
             return Claude(tools["Claude Code CLI"], self.home / "logs", env)
@@ -379,8 +382,19 @@ class Host:
             if session.state != "Asleep":
                 raise ValueError("Finish the current turn first.")
             args = ["claude", "--resume", sid] if session.spec.provider == "claude" else ["codex", "resume", sid]
+            if session.spec.provider=="qwen":
+                from .qwen import terminal,home_for
+                args=terminal(engines.discover()["Qwen CLI"],self.home/"logs",sid,session.spec.model,session.spec.cwd)
             if os.name == "nt":
                 quote = lambda v: "'" + str(v).replace("'", "''") + "'"
+                if session.spec.provider=="qwen":
+                    home=home_for(self.home/"logs",sid)
+                    env={"QWEN_HOME":home,"QWEN_RUNTIME_DIR":home/"runtime","OPENAI_API_KEY":"local-only","QWEN_TELEMETRY_ENABLED":"false"}
+                    # Use a child process so resuming a session cannot change the user's shell.
+                    script="Set-Location -LiteralPath "+quote(session.spec.cwd)+"; "
+                    script+="".join("$env:"+k+"="+quote(v)+"; " for k,v in env.items())
+                    script+="& "+" ".join(map(quote,args))
+                    return {"command":"powershell.exe -NoProfile -Command "+quote(script)}
                 return {"command": "Set-Location -LiteralPath " + quote(session.spec.cwd) +
                         "; & " + " ".join(map(quote, args))}
             return {"command": "cd " + shlex.quote(str(session.spec.cwd)) + " && " + shlex.join(args)}

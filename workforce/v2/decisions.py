@@ -29,7 +29,7 @@ def validate(request, result):
                  and set(answers) == {q["id"] for q in params["questions"]}
                  and all(isinstance(v, dict) and isinstance(v.get("answers"), list)
                          and all(isinstance(a, str) for a in v["answers"]) for v in answers.values()))
-    elif method == "claude/canUseTool":
+    elif method in ("claude/canUseTool","qwen/canUseTool"):
         valid = result.get("behavior") in ("allow","deny")
     else:
         valid = False

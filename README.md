@@ -2,6 +2,10 @@
 
 Maestro coordinates project development through Planning, Execution, and Monitoring.
 
+## Maestro Workforce V2
+
+Development continues on `feature/maestro-workforce-v2`, based on `feature/maestro-network`. Start with [Workforce](workforce/README.md) and the [current handoff](ai/handoffs/current.md). The session host and provider adapters live in [workforce/v2](workforce/v2). The Network hub, chat and identity services live in [workforce/network](workforce/network).
+
 ## Development
 
 - [Ordered development outcomes](docs/product/v1/outcomes.md)

@@ -1,6 +1,6 @@
 # Conversations in Maestro Network
 
-Live replies are available in direct messages with a running local Codex agent. Open the agent’s direct conversation to ask a question. Shared project discussions and specialist history remain readable. A saved project message can show that a live reply is unavailable. It does not leave a specialist waiting to respond.
+Open an agent’s conversation or address a teammate in project chat. A separate session keeps each participant’s history in that conversation. The preview supports Codex, Claude Code and local Qwen Code. A paired Windows developer also needs the updated service and signed-in companion.
 
 ## Desktop project chat
 
@@ -45,11 +45,13 @@ The browser saves drafts, filters, threads and reading positions on this device.
 
 Model calls can incur usage. Inventory workers do not support live chat.
 
-A Leader who needs a choice uses needs_decision or recovery.question. For the same question, reuse decision_id. Set decision_changed only when a materially different choice needs an answer. Use decision_state with answered or withdrawn to retire a request. Keep the problem, impact, owner and next step brief. Keep technical evidence with the work.
+The Leader can ask for a decision in the conversation. Use a choice or Answer to resolve the question. Reply asks for clarification and leaves the decision open. If the question changes, refresh before answering. The first confirmed answer wins.
 
 ## Context boundaries
 
-Each supported direct conversation has its own Codex session. Codex retains the thread and its history on the host. Maestro restores the session when the agent returns. The hub stores completed items and sends the current partial reply when a browser reconnects.
+The CLI keeps the native session on its host. Maestro saves completed items and restores the partial reply when the browser reconnects. New session keeps the chat history and opens a fresh provider thread.
+
+Codex can accept direction during a turn. Claude and Qwen queue messages when the CLI cannot steer. Use Send now to interrupt the current turn first. Qwen Code 0.30.8 supports one-time decisions and expires approvals after ten minutes. Its shell results appear when the tool finishes.
 
 **Generate fresh summary** runs local Qwen4 privately for the selected room or the project's shared conversations. Choose unread messages, one day, a week, or the time since the last successful summary in this session. The result links to original messages and identifies any omitted older material. Regenerate takes a new snapshot. Summaries expire after fifteen minutes and never send an agent message.
 

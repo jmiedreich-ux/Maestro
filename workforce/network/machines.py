@@ -224,7 +224,7 @@ def route(store, s, owner, request, artifact=None):
         return {"owner":owner}
     if op == "presence":
         tools = {
-            k: k for k in ("Codex CLI", "Claude Code CLI") if k in d.get("tools", [])
+            k: k for k in ("Codex CLI", "Claude Code CLI","Qwen CLI") if k in d.get("tools", [])
         }
         catalog = model.worker_catalog(tools, d.get("catalog"))
         m.update(

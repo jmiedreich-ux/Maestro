@@ -328,7 +328,7 @@ def task_choices(s, a, policy):
             efforts = [
                 v for v in levels if EFFORT.index(v) <= EFFORT.index(policy["effort"])
             ]
-            if mid in policy["allowed"] and efforts:
+            if mid in policy["allowed"] and (efforts or runtime=="Qwen CLI" and not levels):
                 available[mid] = efforts
         if available:
             choices[runtime] = dict(entry, models=available)

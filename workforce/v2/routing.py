@@ -111,13 +111,20 @@ def tool(s, library, d):
         msg=dispatch(s,room,aid,matches[0],args["text"],note=not args.get("expect_reply",True),return_reply=True)
         return dict(message=msg["id"])
     if op in ("library_search","library_read"):
-        check(library is not None and aid in s["agents"],"No library access for this account.")
+        check(library is not None,"No library access for this account.")
+        if aid in specialists.ROLES:
+            # The specialist's room membership was verified above. Limit this read
+            # view to the current project without changing the saved team.
+            check(p is not None,"Select a project for the specialist.")
+            s=dict(s,agents={aid:participant(s,aid)},
+                   projects={p["id"]:dict(p,team=[aid])})
         scopes={"workspace"}
         if p:
             scopes.add("project/"+p["id"])
         elif room.startswith("dm."):
             scopes.add("personal/"+aid)
-        available=[v for v in library.call(s,aid,"catalog",{})["items"] if v["scope"] in scopes]
+        available=[v for v in library.call(s,aid,"catalog",{})["items"] if v["scope"] in scopes
+                   and (aid not in specialists.ROLES or v["status"]=="Published")]
         if op=="library_search":
             return [v for v in available if args["query"].casefold() in v["name"].casefold()]
         check(any(v["id"]==args["id"] for v in available),"Library item unavailable.")
