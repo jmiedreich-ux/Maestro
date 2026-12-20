@@ -90,6 +90,38 @@ window.talk = (() => {
     if(Object.keys(data().trash||{}).some(k=>k.split(".")[1]===r.split(".")[1]))actions.push(btn("trashList","Recently deleted","rotate-ccw"));
     return actions.join("");
   }
+  function bulkClose(p){
+    const rows=Object.entries(data().topics||{}).filter(([,x])=>x.project===p.id&&x.state!=="Completed")
+      .sort((a,b)=>b[1].last-a[1].last)
+      .map(([r,x])=>({r,x,tail:info(r).tail||"",unread:info(r).unread||0}));
+    const html=rows.map(({r,x,unread},i)=>{
+      const note=[x.close_reason||cue(r)?.label||x.state,unread?unread+" unread":"",day(x.last)].filter(Boolean).join(" · ");
+      return '<label><input type="checkbox" name="chat" value="'+i+'" '+(x.close_reason?"disabled":"")+'><span><strong>'+esc(x.title)+'</strong><small>'+esc(note)+'</small></span></label>';
+    }).join("");
+    show("Close conversations",'<div class="bulk-top"><strong>'+esc(p.name)+'</strong><button type="button" class="link" id="bulk-all">Select all</button></div>'+
+      '<div class="bulk-chats">'+html+'</div><small>Selected chats will be marked read and moved to Closed. You can reopen them anytime. Work history stays intact.</small>',
+      "Close selected",async(_,form)=>{
+        const chosen=form.getAll("chat").map(i=>rows[Number(i)]);
+        if(!chosen.length)throw Error("Select at least one conversation.");
+        if(chosen.some(v=>Array.from(outgoing.values()).some(item=>item.room===v.r&&!item.saved)))throw Error("Finish sending your messages first.");
+        const selected=chosen.map(({x,tail})=>({id:x.id,version:x.version,tail}));
+        const result=await topicCall(p,null,"close_many",{selected});
+        modal.close();
+        if(chosen.some(v=>v.r===room))location.hash=p.id;
+        await refresh(true);
+        toast(result.closed+" conversation"+(result.closed===1?"":"s")+" closed");
+      });
+    const boxes=Array.from(modal.querySelectorAll("[name=chat]:enabled"));
+    const all=$("#bulk-all"),submit=modal.querySelector("button[type=submit]");
+    const sync=()=>{
+      const n=boxes.filter(el=>el.checked).length;
+      submit.disabled=!n;submit.textContent=n?"Close selected ("+n+")":"Close selected";
+      all.disabled=!boxes.length;all.textContent=n&&n===boxes.length?"Deselect all":"Select all";
+    };
+    all.onclick=()=>{const checked=!boxes.every(el=>el.checked);boxes.forEach(el=>el.checked=checked);sync();};
+    modal.querySelector(".bulk-chats").onchange=sync;
+    sync();
+  }
   function workForm(p,m){
     const r=room,x=topicAt(r),busy=state.operations.sprints?.[p.id]?.current;
     const initial=m?.feedback?.note||m?.text||x?.objective||"";
@@ -380,14 +412,16 @@ window.talk = (() => {
       }
       return fold?'<details data-stable="'+label+'" '+(q||visible.some(x=>x.r===room)?"open":"")+'><summary>'+label+" · "+visible.length+'</summary>'+body+'</details>':'<section data-stable="'+label+'"><h3>'+label+'</h3>'+body+'</section>';
     };
-    const regular=list.slice(1).filter(x=>!pins.includes(x.r)).sort((a,b)=>(info(b.r).last||0)-(info(a.r).last||0));
-    const pinned=pins.map(r=>list.find(x=>x.r===r)).filter(Boolean);
+    const regular=list.slice(1).filter(x=>!pins.includes(x.r)||x.status==="Completed").sort((a,b)=>(info(b.r).last||0)-(info(a.r).last||0));
+    const pinned=pins.map(r=>list.find(x=>x.r===r)).filter(x=>x&&x.status!=="Completed");
     const groups=section("Conversations",[...(p.id==="all"?[]:[list[0]]),...pinned,...regular.filter(x=>!["Completed","Deferred"].includes(x.status))])+
       section("Team",directs.filter(x=>!x.a.history&&!x.a.mcl&&!pins.includes(x.r)))+
       section("Workspace",directs.filter(x=>(x.a.history||x.a.mcl)&&!pins.includes(x.r)))+
       section("Deferred",regular.filter(x=>x.status==="Deferred"),true)+
       section("Closed",regular.filter(x=>x.status==="Completed"),true);
-    return groups||'<p class="ds-none">No matching conversations or agents.</p>';
+    const canSelect=p.status!=="archived"&&Object.values(data().topics||{}).some(x=>x.project===p.id&&x.state!=="Completed");
+    const selectChats=canSelect?action("bulkClose","Select",p.id,"bulk-select"):"";
+    return selectChats+groups||'<p class="ds-none">No matching conversations or agents.</p>';
   }
   function mobileRows(query){
     const p=P[projectId];
@@ -1564,6 +1598,7 @@ window.talk = (() => {
       if(room===r&&topic)location.hash=p.id;
       await refresh(true);return;
     }
+    if(op==="bulkClose")return bulkClose(P[id]);
     if(op==="chatWork")return workForm(p);
     if(op==="trashChat"&&room===id){
       const tail=info(id).tail||"",pid=id.split(".")[1];

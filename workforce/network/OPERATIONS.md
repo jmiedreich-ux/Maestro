@@ -182,3 +182,6 @@ Received means the server stored the message. Only standalone status questions u
 Successful delivery produces one card per affected project conversation. A failed integration returns to the Leader without a completion. Published cards use the verified GitHub receipt. Read status does not acknowledge completion. Closing preserves the card, report and execution records. General stays available. Agent exchanges can be expanded in place.
 
 On iPhone, open the Home Screen app and choose More → iPhone notifications. Permission is per device. Only new sprint completions and outstanding Leader decisions after subscription are eligible. Notifications show the project name and a link to the private conversation. Apple receives encrypted Web Push traffic. The Workforce Server stores device subscriptions separately from the chat and keeps the signing key in the private hub folder. Removing notifications in the same menu unsubscribes the phone.
+
+
+Use Select in a project's conversation list to close multiple named conversations. Select all includes eligible conversations in the current project. Work in progress, pending replies and outstanding Leader decisions are protected. If a selected conversation changes before submission, the entire request is rejected. Closed conversations retain their messages and work records.

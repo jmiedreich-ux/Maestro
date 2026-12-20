@@ -8,9 +8,17 @@ class Tidy(BaseModel):
     message: str = ""
 
 
+class CloseItem(BaseModel):
+    id: str = Field(pattern=r"^[a-f0-9]{12}$")
+    version: int
+    tail: str
+
+
 class Topic(BaseModel):
+    selected: list[CloseItem] = Field(default_factory=list)
+
     paths: list[str] = Field(default_factory=list, max_length=24)
-    action: Literal["create", "work", "edit", "summary", "state", "flag", "resolve", "decision"]
+    action: Literal["close_many", "create", "work", "edit", "summary", "state", "flag", "resolve", "decision"]
     project: str
     id: str = ""
     message: str = ""

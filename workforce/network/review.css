@@ -800,3 +800,16 @@ details[data-fold][open]>summary:before{transform:rotate(45deg)}
  .done-top time{display:none}
  #tc-log .done-card h3{font-size:19px}
 }
+
+:is(#ds-list,#ph-rows) .bulk-select{display:flex;margin:0 6px 0 auto;background:none;border:none;color:var(--purple);min-height:38px;font-weight:650;font-size:14px}
+#ds-list .bulk-select{float:right;min-height:30px;margin-top:-6px}
+#ph-rows .bulk-select{min-height:44px}
+#modal .bulk-top{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:14px}
+#modal .bulk-top button{flex:none;min-height:42px;color:var(--purple)}
+#modal .bulk-chats{max-height:46dvh;overflow:auto;overscroll-behavior:contain;margin:4px 0 12px}
+#modal .bulk-chats label{display:flex;align-items:center;gap:13px;margin:0;padding:12px 10px;cursor:pointer;min-height:54px;border-radius:12px;line-height:1.4;overflow-wrap:anywhere}
+#modal .bulk-chats label:has(:checked){background:color-mix(in srgb,var(--purple) 13%,transparent)}
+#modal .bulk-chats label:has(:disabled){cursor:default;color:var(--muted)}
+#modal .bulk-chats input{width:19px;height:19px;flex:none;margin:0;accent-color:var(--purple)}
+#modal .bulk-chats small{display:block;font-size:12px;margin-top:3px;color:var(--muted)}
+#modal .bulk-chats strong{font-size:14px;font-weight:600}

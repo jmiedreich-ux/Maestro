@@ -222,6 +222,7 @@ def overview(s, r, item):
         **{k: v for k, v in item.items() if k not in ("signals", "title")},
         title=display_title(item),
         status=status,
+        close_reason=close_reason(s,r,working),
         working=list(dict.fromkeys(working)),
         attention=len(alerts),
         last=rows[-1]["at"] if rows else item["created"],
@@ -274,12 +275,42 @@ def brief(s, r, until=None):
     )
 
 
+def close_reason(s, r, working):
+    from . import closeout
+    p=s["projects"][index(s)[r]["project"]]
+    rows=s["_talk"]["rooms"].get(r,[])
+    if working or any(m.get("status") in ("waiting","answering") for m in rows):
+        return "Work or reply pending"
+    if any(closeout.decision(p,m) for m in rows):
+        return "Needs your decision"
+    if any(x.get("room")==r and x["state"]!="Completed"
+           for x in s.get("_operations",{}).get("plans",{}).values()):
+        return "Linked work still open"
+    return ""
+
+
 def operation(s, d):
     from . import conversations as c
 
     p = s["projects"].get(d["project"])
     check(p and p["status"] != "archived", "Choose an open project.")
     action = d["action"]
+    if action == "close_many":
+        items=d["selected"]
+        check(items and len({i["id"] for i in items})==len(items),"Choose distinct conversations.")
+        # Validate the entire selection in the workspace transaction before closing any.
+        for i in items:
+            r=room(p["id"],i["id"])
+            item=index(s).get(r)
+            rows=c.book(s)["rooms"].get(r,[])
+            check(item and item["project"]==p["id"] and item["state"]!="Completed"
+                  and i["version"]==item["version"] and i["tail"]==(rows[-1]["id"] if rows else ""),
+                  "A conversation changed. Nothing was closed. Reopen Select to refresh.")
+            reason=overview(s,r,item)["close_reason"]
+            check(not reason,reason+". Nothing was closed.")
+        for i in items:
+            operation(s,dict(project=p["id"],action="state",state="Completed",id=i["id"],version=i["version"]))
+        return dict(closed=len(items))
     if action == "work":
         from . import governance as g
         check(p["status"]=="active","Resume this project to start work.")
@@ -334,7 +365,7 @@ def operation(s, d):
                 not overview(s, r, item)["working"],
                 "Wait for active work and replies to finish.",
             )
-            for m in c.book(s)["rooms"][r]:
+            for m in c.book(s)["rooms"].get(r,[]):
                 m.update(resolved=True, seen=True)
                 if m.get("completion"):
                     m["completion"]["closed"]=True
