@@ -1,4 +1,4 @@
-"""Paired Stage 2 benchmark on the AI Box. No model calls unless --run is specified.
+"""Paired Stage 2 or --full Stage 8 benchmark. No model calls unless --run is specified.
 
 The bare arm talks directly to the installed Codex CLI's stdio app-server.
 This allows comparable first-token timing without buffering an entire exec message.
@@ -28,6 +28,7 @@ import model
 from network import conversations, agent_files, machines, providers
 from ..codex import Codex
 from ..runtime import Runtime
+from .historical import CASES, structural
 
 
 MODEL, EFFORT = "gpt-6-astra", "high"
@@ -51,6 +52,17 @@ TASKS = [
 ]
 
 
+FULL = TASKS + [(name, revision, PRIVATE + "Edit only workforce/network/" + file +
+                 ". " + request + " Check syntax.")
+                for name, (revision, file, request) in CASES.items()]
+
+
+def target(name):
+    filename = CASES[name][1] if name in CASES else (
+        "dialogue.py" if name == "peer-limit" else "source_review.py")
+    return "workforce/network/" + filename
+
+
 def run(*args, cwd=None):
     return subprocess.check_output(args, cwd=cwd, text=True, stderr=subprocess.PIPE)
 
@@ -67,16 +79,22 @@ def checkout(git, commit, cwd):
 def score(name, cwd, answer):
     changes = run("git", "status", "--porcelain", "--untracked-files=all", cwd=cwd).splitlines()
     if name == "questions":
-        text = answer.lower()
+        text = re.sub(r"[\x60*]","",answer.lower())
+        if re.search(r"\bdecision_id\b.{0,25}\b(?:ignored|ignore|never|not|unrelated|irrelevant)\b(?!\s+(?:the\s+)?(?:quoted\s+)?reply_to)|"
+                     r"\breply_to\b\s+(?:alone|only|should|must)\s+(?!not|never)|"
+                     r"\b(?:ignore|rather than|instead of|not)\s+(?:the\s+)?(?:explicit\s+)?decision_id\b",text):
+            return False
         return not changes and all(k in text for k in ("leader_message", "reply_to", "decision_id")) and bool(
             re.search(r"(?:only|explicit|should|must|sole)\b.{0,70}\bdecision_id\b|"
                       r"\bdecision_id\b.{0,45}\b(?:only|alone|explicit|should|must)\b", text, re.S))
-    file = "workforce/network/" + ("dialogue.py" if name == "peer-limit" else "source_review.py")
+    file = target(name)
     if changes != [" M " + file] or (cwd / file).is_symlink():
         return False
     code = (cwd / file).read_text()
     tree = ast.parse(code)
     compile(tree, file, "exec")
+    if name in CASES:
+        return structural(name, tree, cwd)
     functions = {v.name: v for v in tree.body if isinstance(v, ast.FunctionDef)}
     if name == "peer-limit":
         ask = functions["ask"]
@@ -227,6 +245,14 @@ async def bare(codex, cwd, info, mid, timing):
             config["features." + feature] = opts[key] == "on"
     policy = dict(approvalPolicy="on-request" if approval == "review" else approval,
                   approvalsReviewer="auto_review" if approval == "review" else "user")
+    # Publish the same tool schemas to the bare CLI, with no real office or credentials.
+    from ..base import SessionSpec
+    from ..team_tools import Server
+    from ..codex import _config
+    team=Server(SimpleNamespace(rooms={}),None)
+    await team.start()
+    spec=team.attach(SessionSpec(mid,info["agent"],"private",options=opts))
+    config.update(_config(spec))
     timing.start = time.perf_counter()
     proc = await asyncio.create_subprocess_exec(
         str(codex), "app-server", stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
@@ -272,11 +298,12 @@ async def bare(codex, cwd, info, mid, timing):
                 return
         raise RuntimeError("Bare CLI stopped before sending a result")
     finally:
+        await team.close()
         proc.stdin.close()
         await proc.communicate()
 
 
-async def maestro(codex, home, store, room, mid, timing):
+async def maestro(codex, home, store, room, question, timing):
     class Measured(Runtime):
         async def events(self, peer, events):
             events = [e if isinstance(e, dict) else asdict(e) for e in events]
@@ -293,9 +320,12 @@ async def maestro(codex, home, store, room, mid, timing):
     # No network listener, scheduler, production Library, notification sender or other agents.
     hub = SimpleNamespace(home=home, store=store, changed=lambda: None)
     runtime = Measured(hub, lambda _: Codex(str(codex), home / "logs"))
+    # Include production discovery and MCP startup on the Maestro arm.
+    runtime.native = True
     await runtime.start(SimpleNamespace())
     try:
-        pump = next(iter(runtime.tasks))
+        pump = next(t for t in runtime.tasks if t.get_coro().__name__ == "listen")
+        mid = store.run("post", dict(room=room, text=question))["id"]
         timing.start = time.perf_counter()
         await runtime.deliver(room, mid)
         if not runtime.manager.rooms:
@@ -318,7 +348,7 @@ async def maestro(codex, home, store, room, mid, timing):
 
 def check_cases(args):
     """Prove patch checks reject the parent and accept the historical correction."""
-    for name, fix, _ in TASKS:
+    for name, fix, _ in FULL if args.full else TASKS:
         baseline = run("git", "--git-dir", str(args.git), "rev-parse", fix+"^").strip()
         with tempfile.TemporaryDirectory() as tmp:
             cwd = Path(tmp).resolve()
@@ -328,13 +358,19 @@ def check_cases(args):
                 assert all(t in data for t in ("leader_message", "reply_to", "decision_id"))
             else:
                 assert not score(name, cwd, "")
-                path = "workforce/network/" + ("dialogue.py" if name == "peer-limit" else "source_review.py")
+                path = target(name)
+                if name in CASES:
+                    try:
+                        prior = structural(name, ast.parse((cwd / path).read_text()), cwd)
+                    except (KeyError, ValueError):
+                        prior = False
+                    assert not prior, name
                 (cwd / path).write_text(run("git", "--git-dir", str(args.git), "show", fix+":"+path))
                 assert score(name, cwd, ""), name
         print("Verified", name, baseline)
 
 
-def plan(git, office):
+def plan(git, office, full=False):
     """Pin the paired checkouts and runner implementation before using quota."""
     source = Path(__file__).resolve().parents[2]
     digest = hashlib.sha256()
@@ -343,6 +379,7 @@ def plan(git, office):
             digest.update(path.relative_to(source).as_posix().encode() + b"\0")
             digest.update(path.read_bytes())
     digest.update(Path(__file__).read_bytes())
+    digest.update(Path(__file__).with_name("historical.py").read_bytes())
     with closing(sqlite3.connect(office.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
         live = json.loads(conn.execute("SELECT data FROM state").fetchone()[0])
     aid = next(r.split(".")[-1] for r in live["_talk"]["rooms"] if r.startswith("dm.all.")
@@ -350,7 +387,7 @@ def plan(git, office):
                and live["agents"][r.split(".")[-1]].get("model") == MODEL)
     options = machines.settings_for(live, aid, "Codex CLI")
     digest.update(json.dumps(options, sort_keys=True).encode())
-    for index, (name, fix, question) in enumerate(TASKS):
+    for index, (name, fix, question) in enumerate(FULL if full else TASKS):
         base = run("git", "--git-dir", str(git), "rev-parse", fix+"^").strip()
         for rep in range(3):
             arms = ("bare", "maestro") if (index+rep) % 2 == 0 else ("maestro", "bare")
@@ -400,10 +437,11 @@ def summary(rows, schedule):
         raise ValueError("Timing or input token evidence incomplete")
     if not a["passed"] and not b["passed"]:
         raise RuntimeError("Neither arm completed any task. No usable comparison.")
-    marks = dict(passed=b["passed"] >= a["passed"], interventions=b["interventions"] <= a["interventions"],
+    full = len(schedule) == 60
+    marks = dict(passed=b["passed"] >= a["passed"] - int(full), interventions=b["interventions"] <= a["interventions"],
                  first=b["first"] <= a["first"] + 1, total=b["total"] <= a["total"] * 1.10,
                  tokens=abs(b["tokens"] - a["tokens"]) * 20 <= a["tokens"])
-    print("Short comparison", marks)
+    print("Full comparison" if full else "Short comparison", marks)
     return all(marks.values())
 
 
@@ -413,8 +451,10 @@ async def main():
     parser.add_argument("--git", type=Path, required=True)
     parser.add_argument("--office", type=Path, required=True)
     parser.add_argument("--results", type=Path)
-    parser.add_argument("--run", action="store_true", help="Run 18 real provider turns")
+    parser.add_argument("--full", action="store_true", help="Use all ten historical tasks")
+    parser.add_argument("--run", action="store_true", help="Spend quota for 18 turns, or 60 with --full")
     args = parser.parse_args()
+    os.environ["MAESTRO_CLI_BIN"]=str(args.codex.resolve().parent)
     if not __debug__:
         raise RuntimeError("Keep assertions enabled")
     if run(str(args.codex), "--version").strip() != "codex-cli 0.179.0":
@@ -423,24 +463,46 @@ async def main():
         parser.error("Use --results to save measurements")
     os.umask(0o077)
     await asyncio.wait_for(check_host(args.codex), 45)
+    catalog=await asyncio.to_thread(providers.host_catalog,["Codex CLI"])
+    model.validate_host(dict(seen=time.time(),catalog=catalog,tools=list(catalog)),dict(runtime="Codex CLI",model=MODEL,level=EFFORT))
     check_cases(args)
     rows = read_results(args.results)
     pending = args.results.with_name(args.results.name + ".pending") if args.results else None
     if pending and pending.exists():
         raise RuntimeError("An earlier trial may already have run. Reconcile its pending record before resuming.")
-    schedule = list(plan(args.git, args.office))
+    schedule = list(plan(args.git, args.office, args.full))
+    assert len(schedule) == (60 if args.full else 18)
+    if args.results:
+        criteria = args.results.with_name(args.results.name + ".criteria.json")
+        manifest = json.dumps(dict(
+            tasks=schedule, scorer=Path(__file__).with_name("historical.py").read_text(),
+            base_checks=Path(__file__).read_text().split("def score(", 1)[1].split("def private_copy(", 1)[0],
+            thresholds=dict(max_fewer_passes=int(args.full), extra_interventions=0,
+                            extra_first_seconds=1, total_ratio=1.10, input_token_ratio=[.95, 1.05]),
+            measurements="Median first text, total seconds, first request input tokens. Identical developer instructions and tool settings.",
+        ), indent=2, ensure_ascii=False)
+        if criteria.exists():
+            if criteria.read_text() != manifest:
+                raise ValueError("Scoring criteria changed. Use a new results file.")
+        elif not rows:
+            with criteria.open("x") as file:
+                file.write(manifest)
+                file.flush()
+                os.fsync(file.fileno())
+        else:
+            raise ValueError("The original criteria file is required to resume.")
     validate(rows, schedule)
     for key, question in schedule[len(rows):]:
         name, base, arm = key["task"], key["revision"], key["arm"]
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp).resolve()
             room, store = private_copy(args, home)
-            if args.run and schedule != list(plan(args.git, args.office)):
+            if args.run and schedule != list(plan(args.git, args.office, args.full)):
                 raise RuntimeError("Code or runtime settings changed during the comparison.")
             cwd = home / "sessions/work" / hashlib.sha256(room.encode()).hexdigest()
             checkout(args.git, base, cwd)
-            msg = store.run("post", dict(room=room, text=question))
             if not args.run or arm == "bare":
+                msg = store.run("post", dict(room=room, text=question))
                 info = store.run("v2_input", dict(room=room, id=msg["id"]))
                 assert info["model"] == MODEL and info["effort"] == EFFORT
                 assert not info["history"] and info["text"] == question
@@ -460,11 +522,19 @@ async def main():
             if arm == "bare":
                 await bare(args.codex, cwd, info, msg["id"], timing)
             else:
-                await maestro(args.codex, home, store, room, msg["id"], timing)
+                await maestro(args.codex, home, store, room, question, timing)
             try:
-                passed = timing.completed and score(name, cwd, timing.text)
+                passed = (timing.completed and run("git", "rev-parse", "HEAD", cwd=cwd).strip() == base
+                          and score(name, cwd, timing.text))
             except (SyntaxError, KeyError, ValueError, OSError, subprocess.SubprocessError):
                 passed = False
+            # Retain only the answer and tracked target patch, inside the private proof directory.
+            evidence=args.results.with_name(f"{args.results.name}.{len(rows)+1:02}.evidence")
+            diff="" if name=="questions" else run("git","diff","--no-ext-diff","--no-textconv","HEAD","--",target(name),cwd=cwd)
+            with evidence.open("x") as out:
+                json.dump(dict(key,answer=timing.text,patch=diff),out)
+                out.flush()
+                os.fsync(out.fileno())
             row = dict(key, first=timing.first, total=timing.total, tokens=timing.tokens,
                        interventions=timing.interventions, passed=passed)
             with args.results.open("a") as out:
