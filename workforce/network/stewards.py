@@ -197,6 +197,7 @@ def _review(role, source, cfg=None, kind="Library", knowledge_attempt=None):
             source,
             cfg.pop("_images", []),
             None if kind=="Skill test" else cfg.get("_runtime_options",{}),
+            cfg.get("_workspace_spec") if kind!="Skill test" and cfg.get("_runtime_options",{}) is not None else None,
         )
         cfg["_usage"] = usage
         return answer

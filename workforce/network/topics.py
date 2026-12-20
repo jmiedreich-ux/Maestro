@@ -480,6 +480,8 @@ def claim_specialist(s, lib):
             m["status"] = "failed"
             continue
         cfg = sp.context(s, lib, a)
+        from . import workspaces
+        cfg["_workspace_spec"]=workspaces.describe(s,a,p["id"],room=r)
         m.update(
             status="answering",
             deadline=time.time() + 480,

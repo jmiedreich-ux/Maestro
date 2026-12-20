@@ -47,8 +47,11 @@ For discussion alone use {"reply":"your answer"}. Keep the reply concise. Do not
         instruction += " You coordinate this project conversation as its Leader. Answer the Captain directly from the current discussion and linked work. Distinguish a plan from an outcome. Consult one relevant participant with @name only when necessary and permitted. Never imply a new assignment started merely because someone asked a question."
     if context.get("catchup"):
         instruction += " Give a concise project catch-up based only on the supplied shared records. Distinguish current totals from updates since the previous summary. If some updates are omitted say so. Skip empty sections."
-    payload = (instruction + "\n" + json.dumps(context, ensure_ascii=False)).encode()
-    with tempfile.TemporaryDirectory() as cwd, tempfile.TemporaryFile() as out:
+    from . import workspaces
+    with workspaces.project(turn.get("workspace_spec")) as (cwd,rev), tempfile.TemporaryFile() as out:
+        if turn.get("workspace_spec"):
+            context["checkout"]=dict(revision=rev,folder=str(cwd))
+        payload = (instruction + "\n" + json.dumps(context, ensure_ascii=False)).encode()
         result = subprocess.run(
             cmd,
             input=payload,

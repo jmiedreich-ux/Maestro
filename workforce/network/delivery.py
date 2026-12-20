@@ -180,35 +180,29 @@ def run(cfg, root, bundle, beat):
     from . import development, crew
 
     job = bundle["job"]
-    if job.get("pull") or (job.get("leader_session_root") and not execution.get("review_sources")):
-        repo=job["repository"]
-        revision=job.get("pull","head")
-        if revision=="head":
-            base,revision,branch=setup(repo)
-        else:
-            base=cache(repo)
-        with checkout(base,revision) as tree, tempfile.TemporaryDirectory(dir=ROOT) as tmp:
-            work,files=development.prepare(tree,Path(tmp),revision)
-            bundle["source_review"]=dict(revision=revision,repo=repo,access="Read-only source pulled by agent. Git metadata is separate.")
-            return crew.run(bundle,work,tools,beat)
-    if execution.get("review_sources"):
-        with review_sources(execution["review_sources"]) as (work, index):
-            bundle["source_review"] = dict(
-                revisions=index, layout="Current directory is the single revision" if len(index)==1
-                else "Each path is relative to the current directory",
-                instructions="Inspect these exact task snapshots. Git metadata is intentionally absent. "
-                "Local commits are made by the server. Distinguish source inspection from test evidence."
-            )
-            if job.get("investigation") or job.get("review_of") or job.get("linked_review"):
-                return worker.run_cli(config, work, bundle, beat)
-            return crew.run(bundle, work, tools, beat)
-    if job.get("investigation") or job.get("review_of") or job.get("linked_review"):
-        return worker.run_cli(config, root, bundle, beat)
+    from . import workspaces
     if execution["approved_paths"]:
-        return development.develop(bundle, tools, beat)
-    if job["agent"] == bundle["project"]["lead"]:
-        return crew.run(bundle, root, tools, beat)
-    return worker.run_cli(config, root, bundle, beat)
+        return development.develop(bundle,tools,beat)
+    spec=dict(bundle.get("workspace_spec") or dict(agent=job["agent"],project=job["project"],repo="",revision=""))
+    if job.get("pull"):
+        spec.update(repo=job["repository"],revision="" if job["pull"]=="head" else job["pull"])
+    arts=execution.get("review_sources",[])
+    if len(arts)==1 and not job.get("pull"):
+        spec.update(repo=arts[0]["repo"],revision=arts[0]["commit"])
+    with workspaces.project(spec) as (work,revision):
+        bundle["checkout"]=dict(folder=str(work),revision=revision)
+        if len(arts)>1 and not job.get("pull"):
+            for art in arts:
+                dst=workspaces.path(job["agent"],job["project"])/"branches"/art["commit"]
+                with worker.project_lock(dst),checkout(cache(art["repo"]),art["commit"]) as tree:
+                    workspaces.refresh(dst,tree,art["commit"])
+        bundle["source_review"]=dict(revision=revision,revisions=[
+            dict(revision=a["commit"],parent=a["base"],files=a["files"],path="." if a["commit"]==revision else "../branches/"+a["commit"]+"/code")
+            for a in arts if not job.get("pull")],
+            instructions="Persistent project folder. Source is pulled through the runtime. Git metadata is separate. Inspect without editing unless assigned write paths.")
+        if job["agent"]==bundle["project"]["lead"] or job.get("leader_task"):
+            return crew.run(bundle,work,tools,beat)
+        return worker.run_cli(config, work, bundle, beat)
 
 
 def patch(artifact, source):

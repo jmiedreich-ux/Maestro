@@ -249,7 +249,27 @@ def route(store, s, owner, request, artifact=None):
                 for k in ("dotnet", "companion", "cpu", "memory")
             },
         )
+        from . import workspaces
+        reported=d.get("workspaces",{})
+        m["workspaces"]={}
+        specs={}
+        for i,a in s["agents"].items():
+            if a.get("host_id")!=owner or not a["enabled"] or a["role"]!="Developer":
+                continue
+            specs[i]={}
+            m["workspaces"][i]={}
+            for pid,p in s["projects"].items():
+                if i not in p["team"] or p["status"]!="active":
+                    continue
+                specs[i][pid]=workspaces.describe(s,i,pid)
+                v=reported.get(i,{}).get(pid,{})
+                if v and isinstance(v,dict):
+                    m["workspaces"][i][pid]=dict(ready=v.get("ready") is True,
+                        revision=str(v.get("revision",""))[:40],path=str(v.get("path",""))[:350],
+                        files=v.get("files") if type(v.get("files")) is int else None,
+                        error=str(v.get("error",""))[:140])
         return dict(
+            workspaces=specs,
             members=[
                 i
                 for i, a in s["agents"].items()
@@ -266,6 +286,14 @@ def route(store, s, owner, request, artifact=None):
         or a.get("local")
     ):
         raise PermissionError
+    if op=="workspace":
+        from . import workspaces
+        pid=d.get("project")
+        p=s["projects"].get(pid)
+        check(p and p["status"]=="active" and aid in p["team"] and not operations.book(s)["paused"],
+              "Project access unavailable.")
+        spec=workspaces.describe(s,aid,pid,d.get("assignment",""),d.get("room",""))
+        return dict(repository=spec["repo"],resume_from=spec["revision"],project=pid)
     if op not in {
         "sync",
         "poll",
@@ -333,7 +361,8 @@ def route(store, s, owner, request, artifact=None):
         }
         if d.get("ok") is False and isinstance(d.get("result"), str):
             d["result"] = blocked_report(d["result"])
-        if job.get("paths") and (d.get("ok") or artifact) and job["state"] == "running":
+        if job.get("paths") and (d.get("ok") or artifact) and job["state"] == "running" and artifact is not False:
+
             check(
                 artifact and artifact["repo"] == job["repository"],
                 "No verified source return.",
@@ -349,18 +378,22 @@ def route(store, s, owner, request, artifact=None):
 def exchange(store, run, key, payload):
     # The authenticated service can request only its own child operations.
     op = payload.get("op")
+    payload=dict(payload)
+    payload.pop("verified_unchanged",None)
     data = payload.get("data", {})
 
     def call(req, artifact=None):
         return run("machine_call", dict(request=req, artifact=artifact), key)
 
-    if op != "source" and not (
-        op == "finish" and data.get("changes")
+    if op not in ("workspace","source") and not (
+        op == "finish" and (data.get("changes") or data.get("unchanged"))
     ):
         return call(payload)
-    job = call(dict(payload, op="source"))
+    job = call(dict(payload,op="workspace" if op=="workspace" else "source"))
     repo = job["repository"]
-    if op=="source" and job.get("resume_from"):
+    if op=="workspace" and not repo:
+        return dict(base="",files={})
+    if op in ("workspace","source") and job.get("resume_from"):
         base=delivery.cache(repo)
         revision=job["resume_from"]
     else:
@@ -371,7 +404,7 @@ def exchange(store, run, key, payload):
         tempfile.TemporaryDirectory(dir=delivery.ROOT) as tmp,
     ):
         work, original = development.prepare(tree, Path(tmp), revision)
-        if op == "source":
+        if op in ("source","workspace"):
             check(
                 len(original) <= 6000
                 and sum((work / f).stat().st_size for f in original) <= 24000000,
@@ -385,6 +418,16 @@ def exchange(store, run, key, payload):
                 },
             )
         check(data["base"] == revision, "Source moved. Reconcile before delivery.")
+        if data.get("unchanged") and not data.get("changes"):
+            import hashlib,json
+            expected=hashlib.sha256(json.dumps(original,sort_keys=True).encode()).hexdigest()
+            check(expected==data["unchanged"],"Unchanged source does not match the saved Git revision.")
+            result, marker, note=data["result"].rpartition("\nProject message: ")
+            if not marker:
+                result=data["result"]
+                note=""
+            confirmed=dict(data,result=result[:29500]+"\nVerified unchanged source "+revision+marker+note[:1200])
+            return call(dict(payload,data=confirmed),False)
         for f, encoded in data["changes"].items():
             target = delivery.file_path(work, f, job["paths"])
             target.parent.mkdir(parents=True, exist_ok=True)

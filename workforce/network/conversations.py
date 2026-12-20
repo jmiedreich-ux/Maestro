@@ -752,7 +752,7 @@ def claim(s, actor, out):
         return
     # Keep an explicit request queued until the worker is free in this project.
     busy={j["project"] for j in s["jobs"].values() if j["agent"]==actor and j["state"]=="running"}
-    requests=[(r,m) for r,m in requests if not m.get("reply_requested") or r.split(".")[1] not in busy]
+    requests=[(r,m) for r,m in requests if r.split(".")[1] not in busy]
     if not requests:
         return
     room, m = min(requests, key=lambda x: x[1]["queued"])
@@ -898,17 +898,14 @@ def claim(s, actor, out):
             ),
         ),
     )
+    if p:
+        from . import workspaces
+        spec=workspaces.describe(s,actor,p["id"],m.get("assignment",""),room)
+        out["conversation"]["workspace_spec"]=spec
+        out["conversation"]["context"]["runtime_status"]=workspaces.runtime(s,actor,p["id"])
+        if actor==p["lead"]:
+            out["conversation"]["context"]["team_runtime"]=[workspaces.runtime(s,i,p["id"]) for i in p["team"]]
     # Never expose private operating context to channels or unassigned Leaders.
-    if m.get("reply_requested") and p and kind=="channel" and m.get("assignment"):
-        plan=operations.book(s)["plans"].get(m["assignment"])
-        if (plan and plan["project"]==p["id"] and actor in p["team"]
-                and room==(plan.get("room") or project_room(p["id"]))):
-            state=s.get("_machines",{}).get(agent.get("host_id"),{})
-            out["conversation"]["context"]["runtime_status"]=dict(
-                machine=agent.get("machine"),runtime=agent["runtime"],
-                reported_tools=state.get("tools",[]),dotnet=state.get("dotnet"),
-                desktop=state.get("desktop"),source_revisions=[a["commit"] for a in leader_session.artifacts(s,plan)],
-                scope="Server records only. A saved revision is not proof of a local checkout or command permission.")
     if (
         agent["role"] == "Leader"
         and not m.get("system")
@@ -1446,8 +1443,9 @@ class Workspace(model.Store):
                 )
         if op in ("retry", "reassign", "close") and not actor:
             governance.guard_job(s, op, d)
+        chatting={r.split(".")[1] for r,m in pending(s) if m["target"]==actor and m["status"]=="answering"} if op=="poll" else set()
         out = model.dispatch(
-            s, actor, op, d, eligible=lambda job: governance.eligible(s, job)
+            s, actor, op, d, eligible=lambda job: job["project"] not in chatting and governance.eligible(s, job)
         )
         if actor and op == "beat" and ("crew_mail" in d or "crew_progress" in d):
             from . import coordination
@@ -1751,6 +1749,9 @@ class Workspace(model.Store):
                 runtime=out["execution"]["route"]["runtime"]
                 out["cli_options"]=machines.settings_for(s,actor,runtime)
                 out["job"]["cli_options"]=out["cli_options"]
+                if not out.get("workspace_spec"):
+                    from . import workspaces
+                    out["workspace_spec"]=workspaces.describe(s,actor,p["id"],out["job"].get("assignment",""))
             from . import reliability
 
             managed = operations.book(s)["plans"].get(out["job"].get("assignment"))

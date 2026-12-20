@@ -325,7 +325,7 @@ def validate(policy, models, efforts, consent):
             )
 
 
-def invoke(name, effort, prompt, source, images=(), runtime_options=None):
+def invoke(name, effort, prompt, source, images=(), runtime_options=None, workspace_spec=None):
     provider, model = name.split(" / ", 1)
     info = metadata(True)
     name = info["aliases"].get(name, name)
@@ -406,7 +406,8 @@ def invoke(name, effort, prompt, source, images=(), runtime_options=None):
             json.dumps(dict(type="user", message=dict(role="user", content=blocks)))
             + "\n"
         )
-    with tempfile.TemporaryDirectory() as cwd:
+    from . import workspaces
+    with workspaces.project(workspace_spec) as (cwd, revision):
         res = subprocess.run(
             cmd,
             input=payload.encode(),

@@ -153,3 +153,9 @@ CLI default omits the corresponding launch option. The host CLI, installed confi
 Codex settings cover the sandbox, approvals, workspace network, web search, subagents, shell, apps, hooks, profile and reasoning summaries. Claude Code settings cover permission mode, tool set, settings sources, MCP, skills, browser integration, unanswered prompts and API budget. Only use installed profiles and options supported by the selected model. Isolation for skill comparisons and host capability discovery remains separate.
 
 The server stores per-machine and per-agent values in workspace operations. Both adapters validate a typed set of options. Model, effort, credentials, project write paths, session identifiers and transport arguments are separate. An options change can start a fresh CLI session. Project handoffs and agent files remain available. User settings do not change running commands.
+
+### Project workspaces
+
+Project chat and development use the same private working folder per agent and project. On the server it is under the agent's work/<project>/workspace/code directory. Windows uses DesktopCompanion/agents/<agent>/work/<project>/workspace/code. The runtime obtains a filtered source tree from the project repository or the saved assignment revision. It keeps prior trees in workspace/history when switching revisions. Local edits and generated files can persist. The checkout marker identifies the baseline, not a clean working tree. Private chat outside a project stays separate.
+
+The Leader sees reported tools, desktop availability, permissions and checkout status. A verified unchanged baseline lets Windows return build or check results without a source edit. It does not certify a manual test. Claude Auto is selected per developer under Machines / Runtime. The native CLI still evaluates requests.

@@ -10,6 +10,74 @@ from urllib.error import HTTPError
 from urllib.parse import urlsplit
 
 
+# Project work survives CLI turns and runtime restarts on both platforms.
+import contextlib
+import hashlib
+import uuid
+_project_locks = {}
+
+
+@contextlib.contextmanager
+def project_lock(folder):
+    folder=Path(folder)
+    if folder.resolve()!=folder:
+        raise ValueError("Invalid project folder")
+    folder.mkdir(mode=0o700,parents=True,exist_ok=True)
+    lock=_project_locks.setdefault(str(folder),threading.RLock())
+    with lock:
+        yield
+
+
+def project_status(folder):
+    try:
+        doc=json.loads((folder/"checkout.json").read_bytes())
+        root=folder/"code"
+        return dict(revision=doc["revision"],ready=root.is_dir() and root.resolve()==root,
+                    path=str(root),updated=doc.get("updated"),files=len(doc["files"]))
+    except (OSError,ValueError,KeyError,TypeError):
+        return dict(ready=False)
+
+
+def project_tree(folder,revision,files):
+    """Install a filtered Git tree. Preserve earlier trees, builds and local edits."""
+    root=folder/"code"
+    record=folder/"checkout.json"
+    if folder.resolve()!=folder or root.resolve()!=root or record.resolve()!=record:
+        raise ValueError("Unsafe project location")
+    hashes={k:hashlib.sha256(v).hexdigest() for k,v in files.items()}
+    old=json.loads(record.read_bytes()) if record.exists() else {}
+    if root.exists() and old.get("revision")==revision and old.get("files")==hashes:
+        return root
+    staging=folder/("incoming-"+uuid.uuid4().hex)
+    staging.mkdir(mode=0o700)
+    names=set()
+    for name,data in files.items():
+        target=staging/name
+        if not name or name.casefold() in names or target.resolve()!=target or staging not in target.parents or Path(name).is_absolute() or ".." in Path(name).parts:
+            raise ValueError("Invalid checkout member")
+        names.add(name.casefold())
+        target.parent.mkdir(parents=True,exist_ok=True)
+        target.write_bytes(data)
+    old_dir=None
+    if root.exists():
+        old_dir=folder/"history"/uuid.uuid4().hex
+        old_dir.mkdir(mode=0o700,parents=True)
+        if record.exists():
+            shutil.copyfile(record,old_dir/"checkout.json")
+        root.rename(old_dir/"code")
+    try:
+        staging.rename(root)
+        relay.put(record,dict(revision=revision,files=hashes,updated=time.time()))
+    except Exception:
+        if root.exists():
+            root.rename(staging)
+        if old_dir:
+            (old_dir/"code").rename(root)
+        raise
+    return root
+
+
+
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args):
         return None

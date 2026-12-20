@@ -234,18 +234,13 @@ def develop(bundle, tools, beat):
     paths = bundle["execution"]["approved_paths"]
     base, head, branch = d.setup(repo)
     baseline = j.get("resume_from") or bundle["execution"].get("base") or head
-    key = crew.digest(
-        repo,
-        baseline,
-        j["project"],
-        j["assignment"],
-        j["agent"],
-        j.get("work_id", j["id"]),
-        paths,
-    )
-    folder = crew.HOME / "work" / key
-    with crew.exclusive(folder), d.checkout(base, baseline) as tree:
-        root, original = prepare(tree, folder, baseline)
+    from . import workspaces
+    import worker
+    folder=workspaces.path(j["agent"],j["project"])
+    with worker.project_lock(folder),d.checkout(base,baseline) as tree:
+        root=workspaces.refresh(folder,tree,baseline)
+        original=json.loads((folder/"checkout.json").read_bytes())["files"]
+        bundle["checkout"]=dict(folder=str(root),revision=baseline)
         bundle["delivery_instructions"] = (
             "This is a real isolated source checkout without Git metadata. Edit files directly ONLY under execution.approved_paths. "
             "Keep all generated output in /tmp. Never edit the checkout on the server or publish. Build and check relevant changes here. "
@@ -261,7 +256,7 @@ def develop(bundle, tools, beat):
             )
             return answer
         # An inspection may legitimately return findings without a patch.
-        if j.get("leader_task") and inventory(root) == original:
+        if inventory(root) == original:
             return answer
         if not answer.get("ok", True):
             return answer

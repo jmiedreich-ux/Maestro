@@ -94,6 +94,11 @@ def signal(s, p, room, msg):
 def packet(s, x, j, out):
     p = s["projects"][x["project"]]
     lead = j["agent"] == p["lead"]
+    from . import workspaces
+    out["workspace_spec"]=workspaces.describe(s,j["agent"],p["id"],x["id"])
+    if lead:
+        out["team_runtime"]=[workspaces.runtime(s,i,p["id"]) for i in p["team"]]
+        out["team_runtime_scope"]="Chat and work share one persistent folder per member per project. A normal development assignment pulls its pinned revision automatically. Unchanged source is valid for build and inspection. Source pulls are available separately. Host reports describe observed state, not permission guarantees."
     out["approved_objective"] = x["task"]
     member=s["agents"][j["agent"]]
     if (p.get("repo") and j["agent"] in p["team"] and member["role"] in ("Leader","Developer","MCL Engineer")
