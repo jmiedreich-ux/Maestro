@@ -12,6 +12,7 @@ DEFAULTS = dict(
     read_only_projects=[],
     advisory_roles=["Director of Engineering Excellence"],
     chat_seconds=120,
+    chat_context_bytes=0,
     review_seconds=480,
     assignments_per_project=1,
     allow_parallel_chat=True,
@@ -28,6 +29,7 @@ The JSON block below controls the next request. Edit the values or use the contr
 - **assignments_per_project** limits simultaneous assignments inside a project. Zero removes this limit. Each agent has one working directory per project.
 - **allow_parallel_chat** lets a busy agent answer outside its occupied checkout. This does not permit a second writer.
 - **automatic_ownership** syncs recorded component owners from the architecture map. Existing owners are preserved.
+- **chat_context_bytes** limits serialized chat context in UTF-8 bytes. Zero uses the model and transport limits. The supporting DEE report is omitted before the addressed note or project decisions. The complete record remains in history.
 - **chat_seconds** and **review_seconds** set response timeouts in seconds. See Execution limits for work sessions.
 - Project source grants, approved model lists and machine settings still apply. See Effective settings for actual values and transport boundaries.
 
@@ -55,6 +57,8 @@ def parse(body):
         cfg = json.loads(parts[1][5:])
     except ValueError:
         raise ValueError("Invalid settings JSON.")
+    if isinstance(cfg,dict):
+        cfg.setdefault("chat_context_bytes",DEFAULTS["chat_context_bytes"])
     check(
         isinstance(cfg, dict) and cfg.keys() == DEFAULTS.keys(),
         "Keep all supported settings.",
@@ -63,7 +67,7 @@ def parse(body):
         value = cfg[k]
         check(type(value) == type(v), "Wrong type for " + k)
         if type(v) == int:
-            check(value >= (0 if k == "assignments_per_project" else 1), "Check " + k)
+            check(value >= (0 if k in ("assignments_per_project","chat_context_bytes") else 1), "Check " + k)
         if isinstance(v, list):
             check(
                 all(type(i) == str and i for i in value)
@@ -289,8 +293,8 @@ def effective(s):
         "- Markdown supports 32000 characters per document and 8000 for project Leader Rules. The settings editor checks the file revision before saving.",
         "- Closing is available after active work and pending replies have returned. Waiting requests stay queued while the agent is offline. Changing a runtime cancels an in-flight reply lease.",
         "- An authenticated workspace owner controls settings. Agent operations use the active lease, recipient, project, membership and assignment scope. Private messages stay separate.",
-        "- Fabric addresses recipients by ID. A message carries up to 3000 characters. The mailbox shows the latest 24. Internal DEE notes are stored in full and expand in chat above 3000 characters. When the 48000-byte chat context fills, supporting reports remain in history and partial excerpts carry a report ID. Secret detection protects transfers.",
-        "- Chat context is limited to 48000 bytes. A job objective carries up to 6000 characters and a result up to 32000. Checkpoints carry up to 4000.",
+        "- Fabric addresses recipients by ID. A message carries up to 3000 characters. The mailbox shows the latest 24. Internal DEE notes are stored in full and expand in chat above 3000 characters. When a configured context limit is reached, supporting reports remain in history and partial excerpts carry a report ID. Secret detection protects transfers.",
+        "- Chat context limit in bytes · "+str(options()["chat_context_bytes"])+" (zero uses provider and transport limits). A job objective carries up to 6000 characters and a result up to 32000. Checkpoints carry up to 4000.",
         "- Source changes require approved paths and an authorized machine. Conflicting writes share a lock. Git delivery checks the exact revision, target and publication grant.",
         "- Model selection requires an approved version supported by the host. CLI, provider and operating system permissions still apply. Settings for machines and agents are available under Machines.",
         "- Retrying a request uses its receipt. Closing a thread preserves evidence and work history. A pending reply or running job keeps the thread available until it returns.",
@@ -339,6 +343,14 @@ def document(s, d):
         if key.startswith("execution."):
             files.put(target, fallback)
         body = files.read(target, fallback)
+        if key=="System" and len(body.split(FENCE))==3:
+            fields=body.split(FENCE)
+            if '"chat_context_bytes"' not in fields[1]:
+                cfg=parse(body)
+                fields[0]+="\n"+next(line for line in SYSTEM.splitlines() if line.startswith("- **chat_context_bytes**"))+"\n\n"
+                fields[1]="json\n"+json.dumps(cfg,indent=2,ensure_ascii=False)+"\n"
+                body=FENCE.join(fields)
+                files.put(target,body)
 
     def version(value):
         return hashlib.sha256((str(target) + "\n" + value).encode()).hexdigest()

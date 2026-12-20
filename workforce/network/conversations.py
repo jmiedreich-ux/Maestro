@@ -1373,7 +1373,6 @@ class Workspace(model.Store):
                         ctx["architecture"] = enrichment.briefing(
                             self.library, s, actor, pid, ctx["message"]
                         )
-                        memory.fit(ctx)
                 if (
                     not ctx.get("catchup")
                     and ctx.get("project", {}).get("you_lead")
@@ -1400,7 +1399,6 @@ class Workspace(model.Store):
                             )
                             for x in matching[-4:]
                         ]
-                        memory.fit(ctx)
                 pid=ctx.get("project",{}).get("id","")
                 ctx["agent_files"]=agent_files.context(s,actor,pid)
                 ctx["responsibilities"]=ctx["agent_files"]["Role.md"]
@@ -1409,6 +1407,16 @@ class Workspace(model.Store):
                         for t in s["jobs"].values() if t["project"]==pid and t["agent"]==actor
                         and t.get("room")==ctx["boundary"] and t.get("result")][-2:]
                 handbooks.record(s, actor, "Conversation", ctx)
+            if "conversation" in out:
+                turn=out["conversation"]
+                try:
+                    memory.fit(turn["context"])
+                except ValueError:
+                    for _,pending_message in pending(s):
+                        if pending_message["id"]==turn["id"]:
+                            pending_message.update(status="failed",failure="Chat context exceeds the configured limit. Check System settings and retry.")
+                            break
+                    out.pop("conversation")
         if actor and op == "poll" and out:
             p = out["project"]
             out["job"].pop("training_context", None)

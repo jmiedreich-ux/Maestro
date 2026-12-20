@@ -16,6 +16,10 @@
 
 The Leader receives the addressed note and its report ID. Long internal notes expand inside the conversation. Supporting evidence remains available in review history when the context window fills. A text-only review supplies the original report alongside its metadata. Ordinary Librarian reports use Markdown. An optional second-opinion request uses a complete JSON envelope.
 
+## Chat context in 0.13.3
+
+System settings include an optional chat size limit in bytes. Zero leaves capacity to the transport and provider. If a configured limit is reached, the supporting report stays in history before other context is shortened. The Leader keeps the report ID and the addressed note. An oversized note carries an explicit partial flag. Marked project decisions remain intact. An envelope that cannot fit the configured limit fails visibly and can be retried.
+
 ## How to inspect and change the rules
 
 Open **Settings → Server operations → Rules & Markdown**. Choose a document, preview it, edit the Markdown and save. The editor shows the actual path. A stale revision fails without replacing the current file. Disk files are private and included in the workspace backup. Never commit live workspace documents.

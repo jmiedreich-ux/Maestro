@@ -42,7 +42,7 @@ window.workforceOps=(()=>{
     const controls=system?'<div id="rules-controls"><h3>Leader actions</h3>'+note("Available in a project conversation with the Captain.")+
       '<div class="rules-checks">'+list(Object.fromEntries(doc.actions.map(id=>[id,titles[id]])),"leader_actions")+'</div>'+
       '<h3>Read-only projects</h3>'+note("Checked projects have no source write access. Other projects still require approved paths.")+list(doc.projects,"read_only_projects")+
-      '<h3>Work and replies</h3><div class="op-inputs">'+number("chat_seconds","Chat timeout · seconds",cfg.chat_seconds,null,1)+number("review_seconds","Specialist chat · seconds",cfg.review_seconds,null,1)+number("assignments_per_project","Assignments per project",cfg.assignments_per_project)+'</div>'+
+      '<h3>Work and replies</h3><div class="op-inputs">'+number("chat_seconds","Chat timeout · seconds",cfg.chat_seconds,null,1)+number("review_seconds","Specialist chat · seconds",cfg.review_seconds,null,1)+number("assignments_per_project","Assignments per project",cfg.assignments_per_project)+number("chat_context_bytes","Chat bytes · 0 uses model limits",cfg.chat_context_bytes??0)+'</div>'+
       check("allow_parallel_chat","Allow chat while working","yes",cfg.allow_parallel_chat)+check("automatic_ownership","Sync recorded architecture owners","yes",cfg.automatic_ownership)+
       field("advisory_roles","Advisory roles, one per line",cfg.advisory_roles.join("\n"),true,true)+'</div>':"";
     const tools=readOnly?"":'<div class="actions rules-tabs">'+(system?'<button type="button" data-tab="controls">Controls</button>':'')+

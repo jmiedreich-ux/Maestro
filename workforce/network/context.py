@@ -125,10 +125,16 @@ def fit(ctx):
     def size():
         return len(json.dumps(ctx, ensure_ascii=False).encode())
 
-    cap = 48000
-    if size() <= cap:
+    from .settings_files import options
+    cap=options()["chat_context_bytes"]
+    if not cap or size() <= cap:
         return ctx
     ctx["partial"] = True
+    if ctx.get("oversight_id") and "oversight_report" in ctx:
+        ctx.pop("oversight_report")
+        ctx["report_in_history"]=True
+        if size()<=cap:
+            return ctx
     api = ctx.get("maestro", {})
     project = ctx.get("project", {})
     github = api.get("github", {})
@@ -145,7 +151,6 @@ def fit(ctx):
         (project, "latest", 0),
         (project, "directions", 1),
         (project, "milestones", 1),
-        (project, "decisions", 1),
         (ctx, "history", 1),
     ]:
         values = obj.get(k)
@@ -161,23 +166,21 @@ def fit(ctx):
         api.pop("github", None)
     if size() > cap:
         ctx.pop("maestro", None)
-    if size()>cap and ctx.get("oversight_id"):
-        # The note is the addressed message. Remove its supporting report first.
-        ctx.pop("oversight_report",None)
-        ctx["report_in_history"]=True
-        text=ctx.get("message","")
-        if size()>cap and text:
-            ctx["message"]=""
-            allowance=max(0,cap-size()-32)
-            # Respect byte limits even for escaped or multibyte characters.
-            lo,hi=0,min(len(text),allowance)
-            while lo<hi:
-                n=(hi+lo+1)//2
-                if len(json.dumps(text[:n],ensure_ascii=False).encode())<=allowance:
-                    lo=n
-                else:
-                    hi=n-1
-            ctx["message"]=text[:lo]
+    if size()>cap and ctx.get("oversight_id") and ctx.get("message"):
+        # Measure the actual serialized envelope, including escapes and UTF-8.
+        text=ctx["message"]
+        ctx["note_in_history"]=True
+        lo,hi=0,len(text)
+        while lo<hi:
+            mid=(hi+lo+1)//2
+            ctx["message"]=text[:mid]
+            if size()<=cap:
+                lo=mid
+            else:
+                hi=mid-1
+        if not lo:
+            raise ValueError("Chat context limit too small for this message.")
+        ctx["message"]=text[:lo]
     if size() > cap:
         raise ValueError("Context exceeds chat limit")
     return ctx
