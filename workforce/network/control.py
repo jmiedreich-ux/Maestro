@@ -132,6 +132,8 @@ class Hub:
         self.library.store = self.store
         self.library.start(self.store.notify)
         self.monitor_stop = threading.Event()
+        from .iphone import Alerts
+        self.iphone=Alerts(self.home,self.monitor_stop)
         self.monitor = threading.Thread(
             target=library.enrichment.track_baselines,
             args=(self, self.monitor_stop),
@@ -301,6 +303,18 @@ def create_api(hub):
     from fastapi import APIRouter
 
     api = APIRouter(prefix="/api/v1", dependencies=[Depends(auth)])
+
+    @api.get("/iphone")
+    def iphone_key():
+        return dict(key=hub.iphone.public())
+
+    @api.post("/iphone")
+    def iphone_settings(req:Request,data:dict):
+        return hub.iphone.device(req.headers["X-Peer"],data)
+
+    @api.post("/conversations/{room}/close/{message}")
+    def close_chat(room:str,message:str):
+        return hub.store.run("close_sprint_chat",dict(room=room,id=message))
 
     @api.get("/session")
     def session(name=Depends(auth)):

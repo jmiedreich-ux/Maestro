@@ -1414,7 +1414,7 @@ def finish(s, cohort, message):
         title = "Sprint " + str(ss["number"]) + " complete"
         ss["history"].append(
             dict(
-                id=ss["current"],
+                id=ss["current"],number=ss["number"],
                 at=time.time(),
                 count=len(cohort),
                 message=message,
@@ -1422,6 +1422,8 @@ def finish(s, cohort, message):
                 limitations=notes,
             )
         )
+        from . import closeout
+        closeout.publish(s,cohort,message)
         count = ss["continuation"]
         ss.update(state="Idle", current="", continuation=0)
         if (
@@ -1445,7 +1447,7 @@ def finish(s, cohort, message):
         + ("\n" + notes[-1] if notes else "")
         + "\n"
         + "\n".join("• " + v["task"][:110] for v in cohort[:10]),
-        room=cohort[0].get("room") if len(cohort) == 1 else None,
+        routine=True,room=cohort[0].get("room") if len(cohort) == 1 else None,
     )
     log(s, title, message, pid)
 

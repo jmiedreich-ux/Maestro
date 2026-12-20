@@ -236,6 +236,7 @@ def routine_ids(rows):
 
 
 def summary(s):
+    from . import closeout
     data = book(s)
     # Every project has one shared room, even before its first message.
     rooms = {project_room(pid): dict(last=0, unread=0) for pid in s["projects"]}
@@ -290,7 +291,7 @@ def summary(s):
         )[:30],
         deferred=deferred.summary(s),
         trash={r:v["title"] for r,v in data.get("trash",{}).items()},
-        rooms=rooms,
+        signals=closeout.signals(s),rooms=rooms,
         groups=data.get("groups", {}),
         topics={r: topics.overview(s, r, item) for r, item in topics.index(s).items()},
         plans=data["plans"],
@@ -1313,6 +1314,9 @@ class Workspace(model.Store):
 
     def handle(self, s, actor, op, d):
         expire(s)
+        if not actor and op=="close_sprint_chat":
+            from . import closeout
+            return closeout.acknowledge(s,d["room"],d["id"])
         if not actor and op == "execution_history":
             return project_chat.history(s, d["project"], d["kind"], d["id"])
         if not actor and op == "tidy_chat":
@@ -1724,6 +1728,12 @@ class Workspace(model.Store):
                 from . import machines
                 turn=out["conversation"]
                 turn["cli_options"]=machines.settings_for(s,actor,turn["route"]["runtime"])
+            if "conversation" in out and not out["conversation"].get("quick"):
+                ctx=out["conversation"]["context"]
+                scope=ctx["boundary"]
+                if scope.startswith("channel."):
+                    ctx["confirmed_deliveries"]=[dict(receipt=x["receipt"][:400],outcome=x.get("outcome",""),deferred=x.get("deferred_note",""))
+                        for x in operations.book(s)["plans"].values() if x.get("room")==scope and x.get("receipt")][-3:]
             if "conversation" in out and not out["conversation"].get("quick") and getattr(self, "library", None):
                 ctx = out["conversation"]["context"]
                 ctx["operations"] = handbooks.core(s, actor)
@@ -1759,6 +1769,8 @@ class Workspace(model.Store):
                                 id=x["id"],
                                 state=x["state"],
                                 scope=memory.clip(x["task"], 650),
+                                delivery=x.get("receipt","")[:350],
+                                deferred=x.get("deferred_note","")[:420],
                                 reason=x.get("reason", "")[:350],
                             )
                             for x in matching[-4:]

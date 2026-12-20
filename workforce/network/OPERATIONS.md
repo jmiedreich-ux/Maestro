@@ -175,3 +175,10 @@ Delete chat moves an inactive conversation to Recently deleted across devices. R
 Project delegation credits and refill actions have been retired. Task counts remain usage records. Provider billing and account quotas, configured models, authorized source paths and concurrency settings still apply.
 
 Received means the server stored the message. Only standalone status questions use an independent Leader reply. A project DM includes current project assignments, delivery receipts and unresolved limitations. A workspace DM includes summaries of projects led by that Leader. Shared discussion uses the current conversation. Ambiguous, quoted or mixed instructions stay on the normal route. Quick Codex calls use read-only mode with shell, network, search, apps, hooks and delegation disabled. Quick Claude calls disable built-in tools and external MCP servers and retain configured spend caps. Unsupported runtimes stay on the normal route. The active model uses low effort if supported. The development session and its saved effort stay unchanged. Work instructions and sprint decisions continue through the existing Leader session.
+
+
+### Sprint closeout
+
+Successful delivery produces one card per affected project conversation. A failed integration returns to the Leader without a completion. Published cards use the verified GitHub receipt. Read status does not acknowledge completion. Closing preserves the card, report and execution records. General stays available. Agent exchanges can be expanded in place.
+
+On iPhone, open the Home Screen app and choose More → iPhone notifications. Permission is per device. Only new sprint completions and outstanding Leader decisions after subscription are eligible. Notifications show the project name and a link to the private conversation. Apple receives encrypted Web Push traffic. The Workforce Server stores device subscriptions separately from the chat and keeps the signing key in the private hub folder. Removing notifications in the same menu unsubscribes the phone.

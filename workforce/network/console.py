@@ -177,7 +177,7 @@ def application(node, port, mobile=None):
                 .read_text(encoding="utf-8")
                 .replace(
                     "</head>",
-                    '<link rel="stylesheet" href="/talk.css"><link rel="stylesheet" href="/review.css"></head>',
+                    '<link rel="stylesheet" href="/talk.css"><link rel="stylesheet" href="/review.css"><link rel="manifest" href="/manifest.webmanifest"></head>',
                 )
                 .replace(
                     '<script src="/app.js">',
@@ -185,6 +185,11 @@ def application(node, port, mobile=None):
                 )
             )
             return web.Response(text=index, content_type="text/html")
+        if req.path=="/manifest.webmanifest":
+            return web.json_response(dict(name="Maestro",short_name="Maestro",start_url="/",scope="/",display="standalone",
+                background_color="#19191c",theme_color="#19191c"),content_type="application/manifest+json")
+        if req.path=="/maestro-sw.js":
+            return web.Response(body=(HERE/"maestro-sw.js").read_bytes(),content_type="application/javascript")
         name = req.path[1:]
         if name not in {
             "login.js",

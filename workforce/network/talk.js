@@ -47,13 +47,27 @@ window.talk = (() => {
     return Object.values(state.operations?.plans||{}).filter(x=>x.room===r)
       .sort((a,b)=>Number(a.state==="Completed")-Number(b.state==="Completed")||b.created-a.created)[0];
   }
+  const cue=r=>data().signals?.[r];
+  function projectCue(pid){
+    const order={"Needs you":0,Completed:1,Working:2,Closed:3};
+    return Object.entries(data().signals||{}).filter(([r,v])=>v.project===pid)
+      .sort(([,a],[,b])=>order[a.label]-order[b.label]||b.at-a.at)[0];
+  }
+  function statusBadge(v){
+    return v?'<span class="outcome-tag" data-status="'+esc(v.label)+'">'+esc(v.label)+'</span>':"";
+  }
+  function chatPath(r){
+    const [,pid,k]=r.split("."),v=cue(r);
+    return v?.id&&v.label!=="Closed"?pid+"/conversation/"+k+"/focus/"+v.id:destination(pid,k);
+  }
   function workLabel(r){
+    if(cue(r))return cue(r).label+" · "+agentName(P[cue(r).project].lead)+" leading";
     const x=linked(r);
     if(!x)return "";
     const ss=state.operations.sprints?.[x.project];
     if(["Next sprint","Backlog"].includes(x.state))return x.state;
     const label=x.sprint?"Sprint"+(x.sprint===ss?.current?" "+ss.number:""):"Assignment";
-    const stage=x.state==="Reviewing"&&x.reason?.startsWith("@Captain")?"awaiting your reply":({Completed:"complete",Reviewing:"in review",Active:"in progress",Attention:"needs attention"})[x.state]||x.state;
+    const stage=x.state==="Reviewing"&&x.reason?.startsWith("@Captain")?"awaiting your reply":({Completed:"complete",Reviewing:"in review",Active:"in progress",Attention:"on hold"})[x.state]||x.state;
     return label+" "+stage+" · "+agentName(P[x.project].lead)+" leading";
   }
   function workHeader(r){
@@ -349,10 +363,10 @@ window.talk = (() => {
     const row=x=>{
       const m=info(x.r),active=room===x.r,pinned=pins.includes(x.r);
       const t=m.last?(day(m.last)===day(Date.now()/1000)?stamp(m.last):new Date(m.last*1000).toLocaleDateString([],{month:"short",day:"numeric"})):"";
-      const preview=workLabel(x.r)||(phone&&x.a&&!pinned?(x.a.history?"":x.sub):m.preview?(m.speaker==="captain"?"You":agentName(m.speaker))+": "+m.preview:x.sub);
-      return '<div class="ds-entry'+(m.unread?" has-new":"")+(active?" chosen":"")+'" data-stable="'+esc(x.r)+'"><a href="#'+esc(x.href)+'" '+(active?'aria-current="page"':'')+'>'+
+      const preview=cue(x.r)?cue(x.r).label:workLabel(x.r)||(phone&&x.a&&!pinned?(x.a.history?"":x.sub):m.preview?(m.speaker==="captain"?"You":agentName(m.speaker))+": "+m.preview:x.sub);
+      return '<div class="ds-entry'+(m.unread?" has-new":"")+(active?" chosen":"")+'" data-stable="'+esc(x.r)+'"><a href="#'+esc(x.r.startsWith("channel.")?chatPath(x.r):x.href)+'" '+(active?'aria-current="page"':'')+'>'+
         (phone&&pinned?glyph("pin"):x.a?avatar(x.a):glyph(x.icon||"message-square"))+
-        '<span><b>'+esc(x.title)+'</b><small>'+esc(preview)+'</small></span><span class="ds-meta">'+(t&&!phone?'<time>'+esc(t)+'</time>':'')+badge(x.r)+'</span></a>'+
+        '<span><b>'+esc(x.title)+'</b><small>'+(cue(x.r)?statusBadge(cue(x.r)):esc(preview))+'</small></span><span class="ds-meta">'+(t&&!phone?'<time>'+esc(t)+'</time>':'')+badge(x.r)+'</span></a>'+
         (phone||x.r===main?"":dbtn("pin",(pinned?"Unpin ":"Pin ")+x.title,"pin",x.r,'aria-pressed="'+pinned+'"'))+'</div>';
     };
     const section=(label,items,fold=false)=>{
@@ -372,7 +386,7 @@ window.talk = (() => {
       section("Team",directs.filter(x=>!x.a.history&&!x.a.mcl&&!pins.includes(x.r)))+
       section("Workspace",directs.filter(x=>(x.a.history||x.a.mcl)&&!pins.includes(x.r)))+
       section("Deferred",regular.filter(x=>x.status==="Deferred"),true)+
-      section("Resolved",regular.filter(x=>x.status==="Completed"),true);
+      section("Closed",regular.filter(x=>x.status==="Completed"),true);
     return groups||'<p class="ds-none">No matching conversations or agents.</p>';
   }
   function mobileRows(query){
@@ -447,6 +461,7 @@ window.talk = (() => {
     const q=$("#ds-find")?.value.trim().toLowerCase()||"";
     for(const row of document.querySelectorAll(".ds-layout #tc-log article"))
       row.hidden=!!q&&!row.textContent.toLowerCase().includes(q);
+    if(q)for(const fold of document.querySelectorAll("#tc-log .team-fold"))if(fold.querySelector("article:not([hidden])"))fold.open=true;
   }
   function resizeList(w){
     const pref=deskPrefs(),el=$(".ds-layout");
@@ -842,7 +857,7 @@ window.talk = (() => {
     if(!loaded||paused||log.hasAttribute("aria-busy"))return;
     const top=log.getBoundingClientRect().top;
     const rows=[...log.querySelectorAll("[data-msg]")];
-    const first=rows.find(x=>x.getBoundingClientRect().bottom>top);
+    const first=rows.find(x=>x.getClientRects().length&&x.getBoundingClientRect().bottom>top);
     if(first)positions.set(key(),{id:first.dataset.msg,y:first.getBoundingClientRect().top-top,
       bottom:log.scrollHeight-log.scrollTop-log.clientHeight<35,last:rows.at(-1).dataset.msg,notify});
   }
@@ -1135,6 +1150,10 @@ window.talk = (() => {
       more = false;
 
     }
+    const segments=parts();
+    if(segments[3]==="focus"&&segments[4]&&location.hash!==path&&/^[a-f0-9]{12}$/.test(segments[4])){
+      jump={room:r,id:segments[4],parent:cue(r)?.parent||""};
+    }
     if(jump?.room===r){thread=jump.parent;filters.delete(r);revision="";}
     const [kind, , key] = r.split("."),
       publicRoom = kind === "channel" || kind==="group",
@@ -1172,6 +1191,20 @@ window.talk = (() => {
       ...(state.specialists||[]),...vals(A).filter(v=>v.role!=="Developer"&&v.role!=="Leader"&&v.runtime!=="Host inventory")];
     return 1+Math.max(0,roster.indexOf(a))%4;
   }
+  function completionCard(m){
+    const v=m.completion,close=topicAt(room)?"Close conversation":"Acknowledge";
+    const team=v.team.map(esc).join(" · ");
+    const link=v.url?'<a href="'+esc(v.url)+'" target="_blank" rel="noopener noreferrer">View changes ↗</a>':"";
+    return '<article class="done-card" data-msg="'+esc(m.id)+'" aria-label="Sprint completed">'+
+      '<div class="done-top"><span aria-hidden="true">✓</span><b>Sprint '+v.number+' completed</b><time>'+esc(day(v.at))+'</time></div>'+
+      '<h3>'+esc(v.title)+'</h3><p>'+esc(v.summary)+'</p>'+
+      (v.notes.length?'<section><b>Deferred or unverified</b><p>'+esc(v.notes.join(" "))+'</p></section>':"")+
+      '<div class="done-meta">'+(team?'<div>Delivered by <strong>'+team+'</strong></div>':"")+
+      (v.signed?'<div>Approved by <strong>'+esc(agentName(m.author))+'</strong></div>':"")+
+      '<div>'+esc(v.delivery)+(v.commit?" · "+esc(v.commit.slice(0,7)):"")+'</div></div>'+
+      '<div class="done-links">'+link+'<button data-talk="outcomeReport" data-value="'+esc(m.id)+'">Sprint report</button></div>'+
+      (v.closed?'<small>✓ Closed</small>':action("closeOutcome",close,m.id,"done-close"))+'</article>';
+  }
   function drawLog() {
     const log = $("#tc-log");
     if (!log) return;
@@ -1189,16 +1222,23 @@ window.talk = (() => {
     }
     const inside=messages.filter(x=>{
       if(thread)return x.id===thread||x.parent===thread;
+      if(x.completion)return true;
       if(selected.length)return x.author==="captain"||selected.includes(x.author);
       return !x.parent||!history.some(y=>y.id===x.parent);
     });
     if(root&&!inside.some(x=>x.id===root.id))inside.unshift(root);
-    const firstNew=inside.find(m=>!m.seen);
+    const lead=P[projectId]?.lead;
+    const internal=m=>!!(m&&lead&&!thread&&!selected.length&&room.startsWith("channel.")&&
+      !m.system&&!m.completion&&m.author!=="captain"&&!m.attention&&!m.mention&&
+      !m.oversight&&(m.fabric_to||m.author!==lead&&m.assignment||
+      /^@[a-z]/i.test(m.text)&&!/^@captain/i.test(m.text)||
+      m.reply_to&&findMessage(m.reply_to)?.author!=="captain"&&!findMessage(m.reply_to)?.oversight));
+    const firstNew=inside.find(m=>!m.seen&&!internal(m));
     let prev;
     const rendered =
       (more ? action("older", "Load earlier messages") : "") +
       (inside
-        .map((m) => {
+        .map((m,i) => {
           const date = day(m.at);
           const grouped =
             prev && !m.activity_quote &&
@@ -1210,6 +1250,16 @@ window.talk = (() => {
             !prev || date !== day(prev.at)
               ? '<div class="tc-day">' + (!wide()&&date===day(Date.now()/1000)?"Today":date) + "</div>"
               : "";
+          if(m.completion){prev=null;return head+completionCard(m);}
+          const fold=internal(m),start=fold&&!internal(inside[i-1]),end=fold&&!internal(inside[i+1]);
+          let close="";
+          if(start){
+            let n=1;
+            while(internal(inside[i+n]))n++;
+            const names=[...new Set(inside.slice(i,i+n).map(v=>agentName(v.author)))].join(", ");
+            head+='<details class="team-fold" data-stable="team-'+esc(m.id)+'"><summary><span>Team discussion · '+n+'</span><small>'+esc(names)+'</small></summary>';
+          }
+          if(end)close="</details>";
           if(firstNew===m)head+='<div class="chat-unread">New messages</div>';
 
           prev = m;
@@ -1244,13 +1294,16 @@ window.talk = (() => {
             (m.intent==="Suggest"?pill("Suggestion"):"")+(m.local?'<span class="local-send" aria-label="'+(m.error?"Unconfirmed":"Sending")+'">'+(m.error?"!":"◷")+'</span>':moreActions(m.id))+'</div>';
           return (
             head +
-            `<article class="tc-msg ${m.system?"tc-update":""} ${captain ? "from-owner" : "from-agent"} ${grouped ? "grouped" : ""}" data-msg="${m.id}" data-color="${speakerColor(m.author)}">${grouped ? "<time>" + stamp(m.at) + "</time>" : who}<div class="grow"><div class="message-bubble">${byline}${quote}${m.decision?pill("Decision","good"):""}${m.attention&&!m.resolved&&!m.feedback?.dismissed?pill("Needs attention","warn"):""}${m.linked_job?pill("Assigned","good"):""}${reportCard(m)||"<p>"+mark(m.text)+"</p>"}${window.leaderDesk?.inline(m.review) || ""}${status ? '<div class="tc-status">' + esc(status) + (m.status === "failed" ? action("retry", "Retry", m.id) + action("cancel", "Dismiss", m.id) : turn || m.status === "cancelled" ? "" : action("cancel", "Cancel reply", m.id)) + "</div>" : ""}${failed}</div>${controls}</div></article>`
+            `<article class="tc-msg ${m.system?"tc-update":""} ${captain ? "from-owner" : "from-agent"} ${grouped ? "grouped" : ""}" data-msg="${m.id}" data-color="${speakerColor(m.author)}">${grouped ? "<time>" + stamp(m.at) + "</time>" : who}<div class="grow"><div class="message-bubble">${byline}${quote}${m.decision?pill("Decision","good"):""}${m.attention&&!m.resolved&&!m.feedback?.dismissed?pill("Needs attention","warn"):""}${m.linked_job?pill("Assigned","good"):""}${reportCard(m)||"<p>"+mark(m.text)+"</p>"}${window.leaderDesk?.inline(m.review) || ""}${status ? '<div class="tc-status">' + esc(status) + (m.status === "failed" ? action("retry", "Retry", m.id) + action("cancel", "Dismiss", m.id) : turn || m.status === "cancelled" ? "" : action("cancel", "Cancel reply", m.id)) + "</div>" : ""}${failed}</div>${controls}</div></article>`+close
           );
         })
         .join("") || (loaded && !selected.length && !thread && room.startsWith("channel.") && room.endsWith(".general") && Object.values(state.operations?.plans||{}).some(x=>x.project===projectId&&x.state==="Attention")
           ? '<div class="empty">No messages yet.<br>'+link(projectId+"/assignments","View assignments needing attention")+'</div>'
           : empty(loaded ? (selected.length?"No matching messages in this view.":"No messages yet.") : "Loading messages…")));
     window.livePatch(log,rendered);
+    for(const fold of log.querySelectorAll(".team-fold")){
+      if(jump&&Array.from(fold.querySelectorAll("[data-msg]")).some(el=>el.dataset.msg===jump.id))fold.open=true;
+    }
     filterLog();
     if (thread && !root && more)
       $("#tc-thread").insertAdjacentHTML(
@@ -1499,6 +1552,18 @@ window.talk = (() => {
       item = p && currentPlan(p).find((x) => x.id === id);
     const path = (s) => docPath(projectId, s);
     const x=topicAt(room);
+    if(op==="outcomeReport"&&m?.completion){
+      const results=await request("GET","projects/"+p.id+"/execution/sprint/"+m.completion.id);
+      return show("Sprint report",'<div class="op-box execution-history"><h3>'+esc(m.completion.title)+'</h3>'+
+        results.rows.map(v=>'<details class="op-fold"><summary>'+esc(v.label)+'</summary><p class="op-text">'+esc(v.text||"")+'</p></details>').join("")+'</div>',"");
+    }
+    if(op==="closeOutcome"&&m?.completion){
+      const r=room,topic=topicAt(r);
+      await request("POST",apiPath(r,"close/"+id),{});
+      revision="";
+      if(room===r&&topic)location.hash=p.id;
+      await refresh(true);return;
+    }
     if(op==="chatWork")return workForm(p);
     if(op==="trashChat"&&room===id){
       const tail=info(id).tail||"",pid=id.split(".")[1];
@@ -1760,7 +1825,7 @@ window.talk = (() => {
     if (b)
       click(b.dataset.talk, b.dataset.value,b).catch((err) => toast(err.message));
   });
-  return { updates,workLabel,currentRoom:()=>room,mobilePicker,mobileLinks,mobilePin,formatted,canChat, openReport, boot, restore, alerts, snapshot,clear(){outgoing.clear();try{sessionStorage.removeItem(cache+".outgoing");localStorage.removeItem(cache)}catch{}cache=null;},
+  return { updates,projectCue,statusBadge,chatPath,workLabel,currentRoom:()=>room,mobilePicker,mobileLinks,mobilePin,formatted,canChat, openReport, boot, restore, alerts, snapshot,clear(){outgoing.clear();try{sessionStorage.removeItem(cache+".outgoing");localStorage.removeItem(cache)}catch{}cache=null;},
     savedFilter:()=>shelf.pages[location.hash]?.filter||"all",
     projectPage, activity, messages, feed, inbox, remember, after, refreshFocused, sprintNotice, deferredPage,dueCount };
 })();
@@ -1817,9 +1882,44 @@ window.chatView = (() => {
   function primaryButton(){
     return workspaceLeaders().length>1?'<button data-mc="leaders">Primary Leader · '+esc(A[state.leadership.primary]?.name)+'</button>':"";
   }
+  function iphoneButton(){
+    return window.isSecureContext&&narrow.matches?'<button data-mc="iphone">iPhone notifications</button>':"";
+  }
+  async function iphoneSetup(){
+    panel.close();
+    const standalone=matchMedia("(display-mode: standalone)").matches||navigator.standalone;
+    if(!standalone||!("PushManager" in window)||!("serviceWorker" in navigator)||!("Notification" in window)){
+      sheet("iPhone notifications","<p>In Safari, tap Share → Add to Home Screen. Open Maestro from that icon and return to More → iPhone notifications.</p>");
+      return;
+    }
+    const api=window.maestroNetwork.request;
+    const key=await api("GET","iphone");
+    await navigator.serviceWorker.register("/maestro-sw.js");
+    const reg=await navigator.serviceWorker.ready;
+    let sub=await reg.pushManager.getSubscription();
+    const on=sub&&(await api("POST","iphone",{subscription:sub})).enabled;
+    sheet("iPhone notifications","<p>Only sprint completions and decisions your Leader needs from you. Your lock screen may show the project name.</p>"+
+      '<button id="toggle-alerts" class="primary">'+(on?"Turn off notifications":"Enable notifications")+'</button>');
+    find("#toggle-alerts").onclick=async function(){
+      this.disabled=true;
+      try{
+        if(!on){
+          if(await Notification.requestPermission()!=="granted")throw Error("Enable notifications for Maestro in iPhone Settings.");
+          const raw=atob(key.key.replace(/-/g,"+").replace(/_/g,"/")+"=");
+          sub=sub||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:Uint8Array.from(raw,c=>c.charCodeAt(0))});
+        }
+        const result=await api("POST","iphone",{enabled:!on,subscription:sub});
+        if(on)await sub.unsubscribe();
+        panel.close();toast(result.enabled?"Notifications enabled":"Notifications off");
+      }catch(e){this.disabled=false;toast(e.message);}
+    };
+  }
+  navigator.serviceWorker?.addEventListener("message",e=>{
+    if(typeof e.data?.route==="string"&&/^[a-f0-9]+\/conversation\/(general|[a-f0-9]+)\/focus\/[a-f0-9]+$/.test(e.data.route))location.hash=e.data.route;
+  });
   function more(){
     const links=["library","home","machines","settings"].map(key=>find('#nav a[href="#'+key+'"]')?.outerHTML||"").join("");
-    sheet("More",(state.talk.alerts?.length?'<button data-talk="alerts">Replies and mentions · '+state.talk.alerts.length+'</button>':"")+'<div class="mc-links">'+links+'</div>'+primaryButton()+
+    sheet("More",iphoneButton()+(state.talk.alerts?.length?'<button data-talk="alerts">Replies and mentions · '+state.talk.alerts.length+'</button>':"")+'<div class="mc-links">'+links+'</div>'+primaryButton()+
       '<button data-mc="theme-mode">'+(doc.dataset.theme==="dark"?"Use light mode":"Use dark mode")+'</button><button data-mc="logout">Sign out</button>');
   }
   const panel = document.createElement("dialog");
@@ -2035,6 +2135,7 @@ window.chatView = (() => {
         try { localStorage.setItem("maestro.theme",preferred); } catch {}
         applyTheme();
         break;
+      case "iphone":iphoneSetup().catch(e=>toast(e.message));break;
       case "menu": panel.close();more();break;
       case "switch": conversations();break;
       case "conversationMenu":{

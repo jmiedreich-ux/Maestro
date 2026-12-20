@@ -124,16 +124,19 @@ const badge = (j) =>
   );
 function projectRow(p) {
   const unread=window.talk?.updates(p.id)||0;
+  const cue=window.talk?.projectCue(p.id);
+  const target=cue?window.talk.chatPath(cue[0]):p.id;
+  const plans=Object.values(state.operations?.plans||{}).filter(x=>x.project===p.id);
   const due=(state.talk?.deferred||[]).filter(x=>x.project===p.id&&x.attention).length;
   const n = vals(P).indexOf(p),
     jobs = J.filter((j) => j.project === p.id),
     pending = jobs.filter((j) => j.state === "queued").length;
-  return `<a class="line" href="#${p.id}">${square(["layers", "timer", "panels-top-left", "box", "orbit"][n % 5], n % 5)}<div class="grow"><h3 class="project-chat-title"><span class="truncate">${esc(p.name)}</span>${unread?'<span class="tc-count" aria-label="'+unread+' unread messages">'+unread+'</span>':""}</h3><small class="truncate">${esc(A[p.lead].name)} leads · ${due?due+" deferred due · ":""}${pending ? pending + " queued" : jobs.length + " assignments"}</small></div><div class="stack">${p.team
+  return `<a class="line" href="#${esc(target)}">${square(["layers", "timer", "panels-top-left", "box", "orbit"][n % 5], n % 5)}<div class="grow"><h3 class="project-chat-title"><span class="truncate">${esc(p.name)}</span>${unread?'<span class="tc-count" aria-label="'+unread+' unread messages">'+unread+'</span>':""}</h3><small class="truncate">${esc(A[p.lead].name)} leads · ${due?due+" deferred due · ":""}${window.talk?plans.length+(plans.length===1?" assignment":" assignments"):jobs.length+" assignments"}</small></div><div class="stack">${p.team
     .slice(0, 4)
     .map((x) => avatar(A[x]))
     .join(
       "",
-    )}</div>${p.status === "active" ? (jobs.some((j) => j.state === "attention") ? pill("Needs review", "bad") : jobs.some((j) => j.state === "running") ? pill("Running", "run") : pill("Active", "good")) : pill(p.status === "paused" ? "Paused" : "Archived")}${ico("chevron-right")}</a>`;
+    )}</div>${cue ? window.talk.statusBadge(cue[1]) : window.talk ? pill(p.status==="active"?"Active":p.status==="paused"?"Paused":"Archived") : p.status === "active" ? (jobs.some((j) => j.state === "attention") ? pill("Needs review", "bad") : jobs.some((j) => j.state === "running") ? pill("Running", "run") : pill("Active", "good")) : pill(p.status === "paused" ? "Paused" : "Archived")}${ico("chevron-right")}</a>`;
 }
 function roster(people) {
   return (

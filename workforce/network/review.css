@@ -761,3 +761,42 @@ details[data-fold][open]>summary:before{transform:rotate(45deg)}
 #tc-log .message-bubble .local-send{margin-left:auto;display:inline-flex;align-items:center;justify-content:center;width:32px;min-height:32px;font-size:15px;color:var(--muted)}
 #tc-log .message-bubble .tc-status[role=alert]{flex-wrap:wrap;overflow-wrap:anywhere;color:var(--ink)}
 @media(max-width:800px){#tc-log .message-bubble .local-send{min-height:40px;width:40px}}
+
+
+/* Leader closeout and discussion hierarchy */
+.outcome-tag{--status:var(--muted);display:inline-flex;gap:6px;align-items:center;white-space:nowrap;font-weight:650;color:var(--status);font-size:12px;line-height:1.5;border-radius:20px;padding:4px 10px;background:color-mix(in srgb,var(--status) 11%,transparent)}
+.outcome-tag:before{content:"";background:currentColor;width:7px;height:7px;border-radius:50%}
+.outcome-tag[data-status="Completed"]{--status:#137356}
+.outcome-tag[data-status="Working"]{--status:#90671a}
+.outcome-tag[data-status="Needs you"]{--status:#ac490d}
+[data-theme=dark] .outcome-tag[data-status="Completed"]{--status:#84ddba}
+[data-theme=dark] .outcome-tag[data-status="Working"]{--status:#f2ce72}
+[data-theme=dark] .outcome-tag[data-status="Needs you"]{--status:#ffb27d}
+#ds-list .outcome-tag,#ph-rows .outcome-tag{background:none;padding:0;font-size:13px}
+#tc-log .done-card{--success:#157359;box-sizing:border-box;max-width:560px;margin:18px auto;padding:22px;border-radius:21px;background:var(--mc-card,#fff);border:1px solid color-mix(in srgb,var(--success) 42%,transparent);box-shadow:0 5px 18px #0000000b;color:var(--ink);overflow-wrap:anywhere}
+[data-theme=dark] #tc-log .done-card{--success:#83e1be}
+.done-top,.done-links{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.done-top{color:var(--success);font-size:14px}
+.done-top span{border-radius:50%;width:25px;height:25px;display:grid;place-items:center;background:color-mix(in srgb,var(--success) 15%,transparent);font-weight:800}
+.done-top time{font-size:12px;color:var(--muted);margin-left:auto}
+#tc-log .done-card h3{font-size:21px;line-height:1.28;letter-spacing:-.4px;margin:16px 0 7px}
+#tc-log .done-card p{margin:0;line-height:1.46;font-size:15px;color:var(--ink)}
+#tc-log .done-card section{margin:15px 0;padding:12px 14px;border-radius:12px;background:color-mix(in srgb,var(--ink) 6%,transparent)}
+#tc-log .done-card section b{font-size:14px;color:var(--ink)}
+#tc-log .done-card section p{margin-top:4px;font-size:14px}
+.done-meta{margin:12px 0 6px;color:var(--muted);font-size:13px;line-height:1.7}
+.done-meta strong{font-weight:600;color:var(--ink)}
+#tc-log .done-links{border-top:1px solid var(--border);justify-content:space-between;margin-top:14px;gap:2px}
+#tc-log .done-links>*{background:none;border:0;font-weight:600;font-size:14px;color:var(--purple);padding:0;min-height:44px;display:flex;align-items:center;text-decoration:none}
+#tc-log .done-close{width:100%;min-height:44px;border-radius:13px;background:var(--ink);color:var(--mc-page,#fff);justify-content:center;font-weight:650}
+#tc-log .team-fold{border-left:2px solid var(--border);margin:8px 20px;padding-left:10px;min-width:0}
+#tc-log .team-fold>summary{font-size:13px;cursor:pointer;color:var(--muted);line-height:1.6;padding:9px 0}
+.team-fold>summary small{margin-left:8px;font-size:12px}
+@media(max-width:800px){
+ #tc-log .team-fold{margin:5px 0}
+ #tc-log .team-fold>summary{min-height:44px}
+ #tc-log .team-fold>summary small{display:none}
+ html.mc-active #tc-log .done-card{padding:16px;margin:12px auto}
+ .done-top time{display:none}
+ #tc-log .done-card h3{font-size:19px}
+}

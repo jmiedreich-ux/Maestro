@@ -336,6 +336,8 @@ def operation(s, d):
             )
             for m in c.book(s)["rooms"][r]:
                 m.update(resolved=True, seen=True)
+                if m.get("completion"):
+                    m["completion"]["closed"]=True
         item["state"] = state
     else:
         m = next((m for m in c.book(s)["rooms"][r] if m["id"] == d["message"]), None)
@@ -415,6 +417,12 @@ def post(s, p, r, d, quoted, initial=None):
             status="waiting",
             queued=time.time(),
         )
+    if targets and targets[0]==p["lead"] and not quoted:
+        from .closeout import decision
+        prior=next((v for v in reversed(c.book(s)["rooms"][r][:-1])
+                    if v.get("parent")==msg["parent"] and decision(p,v)),None)
+        if prior and not c.quick_question(s,msg,r):
+            prior["resolved"]=True
     if targets:
         from . import leader_session
         leader_session.signal(s,p,r,msg)

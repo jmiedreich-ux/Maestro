@@ -111,7 +111,7 @@ def tidy(s, r, action, mid=""):
     count = 0
     for m in rows:
         if (
-            discussion(m)
+            not m.get("completion") and discussion(m)
             and not m.get("cleared")
             and (m["parent"] or m["id"]) not in keep
         ):
