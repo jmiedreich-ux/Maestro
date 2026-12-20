@@ -545,15 +545,10 @@ def eligible(s, j):
             hold(s, x, "Team membership or approved write scope changed.")
             return False
     try:
-        spec = allowed_route(s, a, j.get("temporary"), pol)
+        allowed_route(s, a, j.get("temporary"), pol)
         check(
             x["changes"] <= pol["changes"] + x["extra"], "Model change limit reached."
         )
-        if spec["runtime"] in ("Codex CLI", "Claude Code CLI"):
-            check(
-                x["calls"] < pol["cloud"] + x["extra"],
-                "Cloud task request budget reached.",
-            )
     except ValueError as err:
         hold(s, x, str(err))
         return False

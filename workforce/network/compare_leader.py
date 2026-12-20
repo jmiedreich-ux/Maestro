@@ -116,7 +116,6 @@ def main():
             args.model in pol["allowed"]
             and operations.EFFORT.index(args.effort)
             <= operations.EFFORT.index(pol["effort"])
-            and pol["cloud"] >= 4
         )
         assert (
             args.effort

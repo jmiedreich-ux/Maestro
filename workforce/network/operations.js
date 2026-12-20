@@ -11,7 +11,7 @@ window.workforceOps=(()=>{
   const note=t=>'<small>'+esc(t)+'</small>';
   const text=t=>'<p class="op-text">'+esc(t||"")+'</p>';
   const choices=p=>p.team.map(a=>A[a]).filter(a=>a?.enabled&&a.runtime!=="Host inventory");
-  const timerNames={corrections:"Corrections per finding",failures:"Repeated failures",cycles:"Review cycles",reassignments:"Reassignments",depth:"Delegation depth",tasks:"Delegated tasks",backlog:"Queued delegations per agent per project",idle:"Minutes without progress",minutes:"Assignment minutes",changes:"Model changes",projects:"Concurrent projects per agent",parallel:"Workers per assignment",assignments:"Concurrent assignments",cloud:"Cloud development calls per assignment"};
+  const timerNames={corrections:"Corrections per finding",failures:"Repeated failures",cycles:"Review cycles",reassignments:"Reassignments",depth:"Delegation depth",tasks:"Delegated tasks",backlog:"Queued delegations per agent per project",idle:"Minutes without progress",minutes:"Assignment minutes",changes:"Model changes",projects:"Concurrent projects per agent",parallel:"Workers per assignment",assignments:"Concurrent assignments"};
   const number=(k,label,value,max,min=0)=>'<label>'+esc(label)+'<input type="number" required min="'+min+'" max="'+max+'" value="'+value+'" name="'+k+'"></label>';
   const config=pid=>({...ops().defaults,...ops().policies?.[""],...ops().policies?.[pid]});
   function policy(pid){
@@ -19,7 +19,7 @@ window.workforceOps=(()=>{
     const models=new Set();
     values(A).filter(a=>(a.local||a.host_id)&&(!pid||P[pid].team.includes(a.id))).forEach(a=>values(a.control?.catalog).forEach(c=>Object.keys(c.models).forEach(m=>models.add(m))));
     show(pid?"Project execution limits":"Execution limits",note(pid?P[pid].name+" · Overrides workspace defaults":"Workspace defaults · New runs and tasks")+
-      '<div class="op-inputs">'+Object.entries(timerNames).map(([k,v])=>number(k,v,cfg[k],ops().caps[k],["corrections","reassignments","changes","cloud"].includes(k)?0:1)).join("")+'</div>'+
+      '<div class="op-inputs">'+Object.entries(timerNames).map(([k,v])=>number(k,v,cfg[k],ops().caps[k],["corrections","reassignments","changes"].includes(k)?0:1)).join("")+'</div>'+
       summary("Dynamic model routing",check("routing","Permit task-only overrides","yes",cfg.routing)+check("escalate","Permit provider changes","yes",cfg.escalate)+check("prefer_local","Prefer a local route when suitable","yes",cfg.prefer_local)+
         select("effort","Maximum override effort",["low","medium","high","xhigh","max"],cfg.effort)+
         note("Select permitted overrides. Each host must also report the model. The permanent runtime is unchanged. Cloud calls may be billed.")+
@@ -215,7 +215,7 @@ window.workforceOps=(()=>{
       if(act==="plan"||act==="delegate")return planForm(p,state.jobs[id]);
       if(act==="scope")return show("Approve write paths",text(o.plans[id].task)+field("paths","Project files or directories, one per line","",true,true)+note("Active work resumes under the same assignment. Scheduled work stays queued. Project rules still apply."),"Approve",d=>call({action:act,project:p.id,id,paths:d.paths.split("\n").map(v=>v.trim()).filter(Boolean)}));
       if(act==="extend"&&o.plans[id]?.case?.phase==="Reported")return show("Retry Leader review",note("Reopens the Leader review only, with one additional allowance and a fresh assignment clock. Existing measurements stay unchanged. Cloud use may be billed."),"Retry review",()=>call({action:act,project:p.id,id,extra:1}));
-      if(act==="extend")return show("Extend this assignment",number("extra","Additional attempts",1,5,1)+note("Restarts the assignment clock and adds this allowance to corrections, cycles, delegated tasks, cloud calls, model changes and reassignments. History is retained."),"Continue",d=>call({action:act,project:p.id,id,extra:Number(d.extra)}));
+      if(act==="extend")return show("Extend this assignment",number("extra","Additional attempts",1,5,1)+note("Restarts the assignment clock and adds this allowance to corrections, cycles, delegated tasks, model changes and reassignments. History is retained."),"Continue",d=>call({action:act,project:p.id,id,extra:Number(d.extra)}));
       if(act==="owner"){
         const [component,v]=Object.entries(o.owners[p.id])[Number(id)],agents=choices(p);
         return show("Component ownership",text(component)+select("primary","Primary owner",agents,v.primary)+select("secondary","Secondary owner",[{id:"none",name:"No secondary"},...agents],v.secondary||"none"),"Save",d=>call({action:act,project:p.id,component,primary:d.primary,secondary:d.secondary==="none"?"":d.secondary}));

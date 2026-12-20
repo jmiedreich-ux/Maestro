@@ -42,8 +42,7 @@ def permitted(s, model, level, pid=""):
     for scope in {"", pid}:
         pol = operations.limits(s, scope)
         if (
-            not pol["cloud"]
-            or not pol["escalate"]
+            not pol["escalate"]
             or key not in pol["allowed"]
             or operations.EFFORT.index(level) > operations.EFFORT.index(pol["effort"])
         ):

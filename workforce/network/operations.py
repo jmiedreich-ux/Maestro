@@ -6,7 +6,7 @@ from pathlib import Path
 from model import check, uid, approved_catalog
 from . import specialists as sp, agent_files
 
-VERSION = "0.10.0"
+VERSION = "0.10.1"
 DEFAULTS = dict(
     corrections=3,
     failures=2,
@@ -21,7 +21,6 @@ DEFAULTS = dict(
     projects=2,
     parallel=3,
     assignments=4,
-    cloud=30,
     effort="high",
     routing=True,
     escalate=True,
@@ -42,7 +41,6 @@ CAPS = dict(
     projects=8,
     parallel=8,
     assignments=32,
-    cloud=500,
 )
 EFFORT = ["", "minimal", "low", "medium", "high", "xhigh", "max"]
 
@@ -68,7 +66,9 @@ def book(s):
 
 def limits(s, pid=""):
     cfg = s.get("_operations", {}).get("policies", {})
-    return {**DEFAULTS, **cfg.get("", {}), **(cfg.get(pid, {}) if pid else {})}
+    effective = {**DEFAULTS, **cfg.get("", {}), **(cfg.get(pid, {}) if pid else {})}
+    effective.pop("cloud", None)
+    return effective
 
 
 def enqueue(s, kind, ref="", priority=5, delay=0):
@@ -360,7 +360,7 @@ def transition(s, lib, op, d):
                         type(v) == int
                         and (
                             0
-                            if k in ("changes", "cloud", "corrections", "reassignments")
+                            if k in ("changes", "corrections", "reassignments")
                             else 1
                         )
                         <= v

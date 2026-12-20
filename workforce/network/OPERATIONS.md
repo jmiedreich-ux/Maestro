@@ -159,3 +159,5 @@ The server stores per-machine and per-agent values in workspace operations. Both
 Project chat and development use the same private working folder per agent and project. On the server it is under the agent's work/<project>/workspace/code directory. Windows uses DesktopCompanion/agents/<agent>/work/<project>/workspace/code. The runtime obtains a filtered source tree from the project repository or the saved assignment revision. It keeps prior trees in workspace/history when switching revisions. Local edits and generated files can persist. The checkout marker identifies the baseline, not a clean working tree. Private chat outside a project stays separate.
 
 The Leader sees reported tools, desktop availability, permissions and checkout status. A verified unchanged baseline lets Windows return build or check results without a source edit. It does not certify a manual test. Claude Auto is selected per developer under Machines / Runtime. The native CLI still evaluates requests.
+
+Cloud task counts are for usage reporting only. Maestro does not stop an assignment at a call count. Provider quotas, billing, approved models and escalation settings still apply.
