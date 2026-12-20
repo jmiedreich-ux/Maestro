@@ -11,7 +11,7 @@ window.talk = (() => {
     focus,
     loaded = false;
   const drafts = new Map(),
-    busy = new Set();
+    outgoing = new Map(), sending = new Set();
   const data = () => state.talk;
   const info = (r) => data().rooms[r] || {};
   const parts = () => location.hash.slice(1).split("/");
@@ -802,6 +802,14 @@ window.talk = (() => {
     cache="maestro.resume."+JSON.stringify([state.console,state.owner]);
     shelf={pages:{}};
     try{
+      for(const item of JSON.parse(sessionStorage.getItem(cache+".outgoing")||"[]")){
+        if(/^[a-f0-9]{32}$/.test(item?.body?.client_id)&&typeof item.room==="string"&&typeof item.body.text==="string"){
+          item.error="Delivery unconfirmed";
+          outgoing.set(item.body.client_id,item);
+        }
+      }
+    }catch{}
+    try{
       const saved=JSON.parse(localStorage.getItem(cache));
       if(saved?.at>Date.now()-7*86400000){
         shelf=saved;paused=true;
@@ -1001,7 +1009,7 @@ window.talk = (() => {
     modal.querySelectorAll("[data-sr]").forEach(b=>b.onclick=()=>openReport(options.find(x=>x.id===b.dataset.sr)));
   }
   const moreActions=id=>'<button type="button" class="link tc-quick" aria-label="Message actions" aria-haspopup="dialog" data-talk="quick" data-value="'+esc(id)+'">•••</button>';
-  const findMessage=id=>history.find(x=>x.id===id)||(threadSource?.room===room&&threadSource.message.id===id?threadSource.message:null);
+  const findMessage=id=>history.find(x=>x.id===id)||Array.from(outgoing.values()).find(v=>v.room===room&&v.saved?.id===id)?.saved||(threadSource?.room===room&&threadSource.message.id===id?threadSource.message:null);
   let threadSource=null;
   function quick(m,anchor,secondary=false){
     if(!m)return;
@@ -1170,9 +1178,18 @@ window.talk = (() => {
     const root = thread&&findMessage(thread);
     $("#tc-thread").innerHTML = thread ? action("back", "← Back to conversation") : "";
     const selected=members();
-    const inside=history.filter(x=>{
+    const messages=history.slice();
+    for(const item of outgoing.values()){
+      if(item.room!==room)continue;
+      const id=item.body.client_id;
+      if(history.some(m=>m.client_id===id||m.id===item.saved?.id)){
+        outgoing.delete(id);saveOutgoing();continue;
+      }
+      messages.push(item.saved||{...item.body,id:"local-"+id,author:"captain",seen:true,at:item.at,local:true,error:item.error});
+    }
+    const inside=messages.filter(x=>{
       if(thread)return x.id===thread||x.parent===thread;
-      if(selected.length)return selected.includes(x.author);
+      if(selected.length)return x.author==="captain"||selected.includes(x.author);
       return !x.parent||!history.some(y=>y.id===x.parent);
     });
     if(root&&!inside.some(x=>x.id===root.id))inside.unshift(root);
@@ -1197,7 +1214,7 @@ window.talk = (() => {
 
           prev = m;
           const captain = m.author === "captain" && !m.system;
-          const replies = history.filter((x) => x.parent === m.id);
+          const replies = messages.filter((x) => x.parent === m.id);
           const turn=info(room).leader_turns?.[m.id];
           const status = turn?(turn==="running"?agentName(m.target)+" is working on this":""):{
             answering: agentName(m.target) + " is responding",
@@ -1220,12 +1237,14 @@ window.talk = (() => {
           const controls=!thread&&last?action("thread",'<span class="branch-mark" aria-hidden="true"></span><b>'+
             replies.length+(replies.length===1?" reply":" replies")+'</b>'+count(replies.filter(x=>!x.seen).length)+
             '<span class="branch-preview">'+esc(agentName(last.author)+" · "+last.text.slice(0,80))+'</span>',m.id,"branch-link"):"";
+          const failed=m.local&&m.error?'<div class="tc-status" role="alert">'+esc(m.error)+
+            action("retrySend","Retry",m.client_id)+action("discardSend","Dismiss",m.client_id)+'</div>':"";
           const speaker=m.system?(m.followup?"Deferred follow-up":"Project update"):captain?"You":agentName(m.author);
           const byline='<div class="tc-author"><b>'+esc(speaker)+'</b><time>'+stamp(m.at)+'</time>'+
-            (m.intent==="Suggest"?pill("Suggestion"):"")+moreActions(m.id)+'</div>';
+            (m.intent==="Suggest"?pill("Suggestion"):"")+(m.local?'<span class="local-send" aria-label="'+(m.error?"Unconfirmed":"Sending")+'">'+(m.error?"!":"◷")+'</span>':moreActions(m.id))+'</div>';
           return (
             head +
-            `<article class="tc-msg ${m.system?"tc-update":""} ${captain ? "from-owner" : "from-agent"} ${grouped ? "grouped" : ""}" data-msg="${m.id}" data-color="${speakerColor(m.author)}">${grouped ? "<time>" + stamp(m.at) + "</time>" : who}<div class="grow"><div class="message-bubble">${byline}${quote}${m.decision?pill("Decision","good"):""}${m.attention&&!m.resolved&&!m.feedback?.dismissed?pill("Needs attention","warn"):""}${m.linked_job?pill("Assigned","good"):""}${reportCard(m)||"<p>"+mark(m.text)+"</p>"}${window.leaderDesk?.inline(m.review) || ""}${status ? '<div class="tc-status">' + esc(status) + (m.status === "failed" ? action("retry", "Retry", m.id) + action("cancel", "Dismiss", m.id) : turn || m.status === "cancelled" ? "" : action("cancel", "Cancel reply", m.id)) + "</div>" : ""}</div>${controls}</div></article>`
+            `<article class="tc-msg ${m.system?"tc-update":""} ${captain ? "from-owner" : "from-agent"} ${grouped ? "grouped" : ""}" data-msg="${m.id}" data-color="${speakerColor(m.author)}">${grouped ? "<time>" + stamp(m.at) + "</time>" : who}<div class="grow"><div class="message-bubble">${byline}${quote}${m.decision?pill("Decision","good"):""}${m.attention&&!m.resolved&&!m.feedback?.dismissed?pill("Needs attention","warn"):""}${m.linked_job?pill("Assigned","good"):""}${reportCard(m)||"<p>"+mark(m.text)+"</p>"}${window.leaderDesk?.inline(m.review) || ""}${status ? '<div class="tc-status">' + esc(status) + (m.status === "failed" ? action("retry", "Retry", m.id) + action("cancel", "Dismiss", m.id) : turn || m.status === "cancelled" ? "" : action("cancel", "Cancel reply", m.id)) + "</div>" : ""}${failed}</div>${controls}</div></article>`
           );
         })
         .join("") || (loaded && !selected.length && !thread && room.startsWith("channel.") && room.endsWith(".general") && Object.values(state.operations?.plans||{}).some(x=>x.project===projectId&&x.state==="Attention")
@@ -1300,7 +1319,7 @@ window.talk = (() => {
         area.setSelectionRange(...focus);
       }
       form.onsubmit = send;
-      form.querySelector("button[type=submit]").disabled = busy.has(key());
+      form.querySelector("button[type=submit]").disabled = false;
       area.onkeydown = (e) => {
         if(choosing(e))return;
         if (!window.chatView.isChat() && e.key === "Enter" && !e.shiftKey && !e.isComposing) {
@@ -1404,43 +1423,58 @@ window.talk = (() => {
       sizeComposer();
     }
   }
-  async function send(e) {
-    e.preventDefault();
-    const form = e.target,
-      area = form.querySelector("textarea"),
-      text = area.value.trim(),
-      draftKey = key(),
-      r = room;
-    if (!text || busy.has(draftKey)) return;
-    const data = {
-      ...Object.fromEntries(new FormData(form)),
-      text,
-      parent: thread,reply_to:reply,
-    };
-    busy.add(draftKey);
-    form.querySelector("button[type=submit]").disabled = true;
-    try {
-      const sent=await request("POST", apiPath(r, "messages"), data);if(sent?.confirmation)toast(sent.confirmation);
-      else if(!sent?.target)toast("Message received");
-      if (key() === draftKey) {
-        const current = $("#tc-form textarea");
-        if (current?.value.trim() === text) {
-          reply="";replyBar();
-          current.value = "";
-          current.dispatchEvent(new Event("input",{bubbles:true}));
-          current.focus();
-          $("#tc-log").scrollTop = $("#tc-log").scrollHeight;
+  function saveOutgoing(){
+    try{
+      const pending=Array.from(outgoing.values()).filter(item=>!item.saved);
+      if(pending.length)sessionStorage.setItem(cache+".outgoing",JSON.stringify(pending));
+      else sessionStorage.removeItem(cache+".outgoing");
+    }catch{}
+  }
+  async function deliver(r){
+    if(sending.has(r))return;
+    sending.add(r);
+    try{
+      for(;;){
+        const item=Array.from(outgoing.values()).find(v=>v.room===r&&!v.error&&!v.saved);
+        if(!item)break;
+        const controller=new AbortController();
+        const timeout=setTimeout(()=>controller.abort(),30000);
+        try{
+          const receipt=await request("POST",apiPath(r,"messages"),item.body,controller.signal);
+          if(!receipt?.id)throw Error("Delivery unconfirmed");
+          item.saved=receipt;
+          if(receipt.confirmation&&r===room)toast(receipt.confirmation);
+        }catch(err){
+          item.error=err.name==="AbortError"?"Delivery unconfirmed":err.message||"Delivery unconfirmed";
+        }finally{clearTimeout(timeout);}
+        saveOutgoing();
+        if(r===room&&$("#tc-log")){
+          capture();
+          revision="";
+          drawLog();
         }
       }
-      if (drafts.get(draftKey)?.text.trim() === text) drafts.delete(draftKey);
-      positions.delete(draftKey);
-      persist();revision = "";
-    } catch (err) {
-      toast(err.message);
-    } finally {
-      busy.delete(draftKey);
-      await refresh(true);
+    }finally{
+      sending.delete(r);
+      refresh();
     }
+  }
+  function send(e){
+    e.preventDefault();
+    const form=e.target,area=form.querySelector("textarea"),text=area.value.trim();
+    if(!text||!room)return;
+    const client_id=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
+    const body={...Object.fromEntries(new FormData(form)),text,parent:thread,reply_to:reply,client_id};
+    outgoing.set(client_id,{room,body,at:Date.now()/1000});
+    drafts.delete(key());positions.delete(key());notify=false;reply="";
+    area.value="";
+    area.dispatchEvent(new Event("input",{bubbles:true}));
+    area.focus({preventScroll:true});
+    drawLog();
+    const log=$("#tc-log");
+    log.scrollTop=log.scrollHeight;
+    saveOutgoing();persist();
+    deliver(room);
   }
   function finish(path, method = "POST", extra = {}) {
     return async (d) => {
@@ -1522,6 +1556,15 @@ window.talk = (() => {
       return show("Correct record",'<small>Describe what the report got wrong and the correct cause. Project members and future reviews will see your correction. The original stays available.</small><label>Captain correction<textarea name="note" maxlength="1200" '+(m.feedback?.note?"":"required")+'>'+esc(m.feedback?.note||"")+'</textarea></label>'+(m.feedback?.note?"<small>Clear the text to remove your correction.</small>":""),"Save",async d=>{await save(d.note.trim()?"correct":"clear",d.note.trim());modal.close();});
     }
     if(op==="other")return quick(m,Array.from(document.querySelectorAll("#tc-log .tc-quick")).find(b=>b.dataset.value===id),true);
+    if(op==="retrySend"||op==="discardSend"){
+      const item=outgoing.get(id);
+      if(!item?.error||item.room!==room)return;
+      if(op==="retrySend")delete item.error;
+      else outgoing.delete(id);
+      saveOutgoing();drawLog();
+      if(op==="retrySend")deliver(room);
+      return;
+    }
     if(op==="original"){
       const r=room;
       const source=m||await request("GET",apiPath(r,"entry/"+id));
@@ -1717,7 +1760,7 @@ window.talk = (() => {
     if (b)
       click(b.dataset.talk, b.dataset.value,b).catch((err) => toast(err.message));
   });
-  return { updates,workLabel,currentRoom:()=>room,mobilePicker,mobileLinks,mobilePin,formatted,canChat, openReport, boot, restore, alerts, snapshot,clear(){try{localStorage.removeItem(cache)}catch{}cache=null;},
+  return { updates,workLabel,currentRoom:()=>room,mobilePicker,mobileLinks,mobilePin,formatted,canChat, openReport, boot, restore, alerts, snapshot,clear(){outgoing.clear();try{sessionStorage.removeItem(cache+".outgoing");localStorage.removeItem(cache)}catch{}cache=null;},
     savedFilter:()=>shelf.pages[location.hash]?.filter||"all",
     projectPage, activity, messages, feed, inbox, remember, after, refreshFocused, sprintNotice, deferredPage,dueCount };
 })();

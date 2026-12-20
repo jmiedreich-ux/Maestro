@@ -376,8 +376,9 @@ window.maestroNetwork = (() => {
       if(cloud.length)requireConsent(true);
     }catch(err){toast(err.message);}
   });
-  async function request(method, path, data) {
+  async function request(method, path, data, signal) {
     const r = await fetch("/api/v1/" + path, {
+      signal,
       method,
       headers: { "X-Maestro": "1", "Content-Type": "application/json" },
       body: method === "GET" ? undefined : JSON.stringify(data),

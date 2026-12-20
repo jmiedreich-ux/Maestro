@@ -50,6 +50,7 @@ class Reminder(BaseModel):
 
 
 class Post(BaseModel):
+    client_id: str = Field("", pattern=r"^(?:[a-f0-9]{32})?$")
     text: str
     parent: str = ""
     reply_to: str = ""

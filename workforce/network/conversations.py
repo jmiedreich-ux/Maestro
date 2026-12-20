@@ -326,6 +326,26 @@ def propose(s, p, text, author):
 
 def owner(s, op, d):
     data = book(s)
+    if op=="post" and d.get("client_id"):
+        # The workspace transaction serializes retries, even when the first receipt was lost.
+        token=d["client_id"]
+        check(isinstance(token,str) and re.fullmatch(r"[0-9a-f]{32}",token),"Invalid message ID.")
+        r=canonical(field(d,"room"))
+        scope(s,r)
+        rows=data["rooms"].setdefault(r,[])
+        previous=next((v for v in reversed(rows) if v.get("client_id")==token),None)
+        if previous:
+            check(previous["author"]=="captain" and previous["text"]==field(d,"text",3000)
+                  and previous["parent"]==d.get("parent","") and previous["intent"]==d.get("intent","Discuss")
+                  and previous.get("client_reply","")==d.get("reply_to","")
+                  and previous.get("client_target","")==d.get("target",""),"Message ID already used.")
+            return visible(previous)
+        check(not any(v.get("client_id")==token for v in data.get("trash",{}).get(r,{}).get("rows",[])),
+              "This chat was deleted. Restore it before retrying.")
+        result=owner(s,op,dict(d,client_id=""))
+        saved=next(v for v in reversed(rows) if v["id"]==result["id"])
+        saved.update(client_id=token,client_reply=d.get("reply_to",""),client_target=d.get("target",""))
+        return dict(result,client_id=token)
     if op == "catchup":
         p = require_entry(s["projects"], d["project"])
         lead = p["lead"]
