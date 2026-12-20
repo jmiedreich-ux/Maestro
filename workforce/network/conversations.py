@@ -550,7 +550,7 @@ def owner(s, op, d):
             m["reply_to"] = ref
         if target:
             m.update(target=target, status="waiting", queued=time.time())
-            if kind=="dm" and quick_question(s,m):
+            if kind=="dm" and quick_question(s,m,room):
                 m["quick"]=True
         return visible(m)
     p = require_entry(s["projects"], d["project"])
@@ -749,19 +749,70 @@ RESPONSIBILITIES = {
 }
 
 
-def quick_question(s,m):
-    """Only route informational questions to the independent, non-executing chat."""
+# Match the whole message. A question mark is not evidence of read-only intent.
+_STATUS_QUERY = re.compile(
+    r"(?:status(?: update)?|(?:any|what(?:'s| is) the latest) updates?"
+    r"|(?:what(?:'s| is) (?:the |our |my )?(?:current )?|)(?:project |sprint |assignment |work )?(?:progress|status)"
+    r"|what(?:'s| is) (?:left|next|remaining|pending|blocked|in progress|the latest)"
+    r"|(?:where are we|how (?:are we doing|is it going|is the (?:sprint|project) going))"
+    r"|how much (?:more )?work (?:is left|remains|is needed)"
+    r"|who(?:'s| is) (?:working|leading|handling this|working on (?:it|this))"
+    r"|(?:is|are) (?:it|we|the sprint|the project) (?:done|finished|blocked|complete|on track)"
+    r"|(?:project |delegation )?budget)"
+)
+
+
+def quick_question(s,m,room):
     a=s["agents"].get(m.get("target"),{})
-    if not (a.get("local") and a.get("role")=="Leader" and m["author"]=="captain"
-            and not (m.get("remaining") or m.get("system") or m.get("catchup"))
-            and m.get("intent","Discuss")=="Discuss"):
+    kind,pid,_=room.split(".")
+    if not (kind in ("channel","dm") and a.get("local") and a.get("role")=="Leader"
+            and a.get("control",{}).get("route",{}).get("runtime") in ("Codex CLI","Claude Code CLI")
+            and m["author"]=="captain" and m.get("intent","Discuss")=="Discuss"
+            and not any(m.get(k) for k in ("remaining","system","catchup","reply_to","parent","followup"))):
         return False
-    text=m["text"].strip().lower()
-    if len(text)>320 or "\n" in text or re.search(
-        r"\b(?:implement|fix|start|continue|resume|stop|wait|pause|approve|run|test|ask|send|change|add|create|assign|delegate|merge|push|publish|delete|check|use|please|go ahead|let's|let’s|can you|could you|will you)\b",text):
+    if pid!="all" and s["projects"].get(pid,{}).get("lead")!=m["target"]:
         return False
-    return text.endswith("?") or bool(re.match(
-        r"^(?:(?:@\w+)[, ]+)?(?:why|what|who|when|where|how|did|does|is|are|status\b|any update)\b",text))
+    text=m["text"].strip().casefold().replace("’","'")
+    if len(text)>140 or "\n" in text:
+        return False
+    text=re.sub("^@"+re.escape(a["name"].casefold())+r"[,:]?\s+","",text)
+    return bool(_STATUS_QUERY.fullmatch(text.rstrip("?. ").strip()))
+
+
+def quick_facts(s,room,actor,p):
+    """Keep workspace DMs at overview level and project conversations inside their room."""
+    private=room.startswith("dm.")
+    projects=[p] if p else [v for v in s["projects"].values() if v["lead"]==actor and v["status"]!="archived"]
+    b=operations.book(s)
+    result=[]
+    for project in projects:
+        pid=project["id"]
+        sprint=b["sprints"].get(pid,{})
+        plans=[x for x in b["plans"].values() if x["project"]==pid and
+               (private or (x.get("room") or project_room(pid))==room)]
+        def by_recency(x):
+            return (x["state"] in ("Active","Reviewing","Attention","Integrating","Reviewed"),
+                    x.get("ended") or x.get("progress") or x["created"])
+        jobs=[j for j in s["jobs"].values() if j["project"]==pid and
+              (private or (j.get("room") or project_room(pid))==room)]
+        row=dict(name=project["name"],status=project["status"],leader=topics.label(s,project["lead"]),
+                 sprint_state=sprint.get("state","Idle"),sprint_number=sprint.get("number",0),
+                 assignments={k:sum(x["state"]==k for x in plans) for k in sorted({x["state"] for x in plans})},
+                 active=[dict(agent=topics.label(s,j["agent"]),state=j["state"]) for j in jobs
+                         if j["state"] in ("running","queued")][:8])
+        if p:
+            row["work"]=[]
+            for x in sorted(plans,key=by_recency,reverse=True)[:5]:
+                source=x.get("room") or project_room(pid)
+                messages=project_chat.displayed(book(s)["rooms"].get(source,[])) if source.startswith("channel."+pid+".") else []
+                update=next((memory.effective(v)[:420] for v in reversed(messages)
+                             if v.get("assignment")==x["id"] and v["author"]==actor and not v.get("system")
+                             and not v.get("feedback",{}).get("dismissed")),"")
+                row["work"].append(dict(state=x["state"],objective=x["task"][:250],
+                    reason=x.get("reason","")[:280],delivery=x.get("receipt","")[:350],
+                    limitations=x.get("limitations",[])[:3],earlier_leader_update=update))
+        result.append(row)
+    return result
 
 
 def quick_turn(s,room,m,actor,control,p):
@@ -775,16 +826,8 @@ def quick_turn(s,room,m,actor,control,p):
     recent=[v for v in rows if v["at"]<m["at"] and not v.get("system")
             and not v.get("feedback",{}).get("dismissed") and
             (v.get("parent")==m.get("parent") or v["id"] in (m.get("reply_to"),m.get("parent")))]
-    work=[]
-    if p and room.startswith("channel."):
-        for x in operations.book(s)["plans"].values():
-            if x["project"]!=p["id"] or (x.get("room") or project_room(p["id"]))!=room:
-                continue
-            jobs=[s["jobs"][i] for i in x["jobs"]]
-            work.append(dict(state=x["state"],objective=x["task"][:350],reason=x["reason"][:280],
-                active=[dict(agent=topics.label(s,j["agent"]),state=j["state"])
-                        for j in jobs if j["state"] in ("queued","running")][:8]))
-    context=dict(name=topics.label(s,actor),project=p["name"] if p else "",work=work[-3:],
+    context=dict(name=topics.label(s,actor),scope=room.split(".")[0],
+        project=p["name"] if p else "",live_projects=quick_facts(s,room,actor,p),
         discussion=[dict(name=topics.label(s,v["author"]),text=memory.effective(v)[:500]) for v in recent[-6:]],
         question=m["text"])
     m["reply_effort"]=route.get("level","")
@@ -803,6 +846,10 @@ def claim(s, actor, out):
     requests = [(r, m) for r, m in pending(s) if m["target"] == actor]
     if not requests or any(m["status"] == "answering" for _, m in requests):
         return
+    # Recheck before dispatch if the configured provider or project Leader changed.
+    for room,msg in requests:
+        if msg.get("quick") and not quick_question(s,msg,room):
+            msg.pop("quick",None)
     # Keep an explicit request queued until the worker is free in this project.
     busy={j["project"] for j in s["jobs"].values() if j["agent"]==actor and j["state"]=="running"}
     requests=[(r,m) for r,m in requests if m.get("quick") or r.split(".")[1] not in busy]

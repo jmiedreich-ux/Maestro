@@ -68,7 +68,7 @@ def signal(s, p, room, msg):
     if msg.get("target") != p["lead"] or msg.get("remaining") or msg.get("status")=="answered":
         return False
     from . import conversations
-    if conversations.quick_question(s,msg):
+    if conversations.quick_question(s,msg,room):
         msg["quick"]=True
         return False
     plans = [
