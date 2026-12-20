@@ -4,11 +4,13 @@ import asyncio
 import os
 from pathlib import Path
 
+from network.operations import VERSION
 from network.preview import preview
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--version", action="version", version=f"Maestro Workforce Server {VERSION}")
     parser.add_argument("--home", type=Path, required=True)
     parser.add_argument("--port", type=int, default=8787)
     args = parser.parse_args()

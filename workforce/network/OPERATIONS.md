@@ -1,6 +1,6 @@
 # Workforce Server operations
 
-## Workforce Server 2.5
+## Workforce Server 2.6.0
 
 System Health → Services checks the session journal, team tools, reminders, phone alerts, architecture monitor, daily backups and context checks. When local Library services are enabled it also checks Library reviews and requested specialist work. Back up now completes after the database copies pass integrity checks and the agent documents are copied.
 

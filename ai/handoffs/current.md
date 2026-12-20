@@ -1,6 +1,6 @@
 # Current Maestro development state
 
-Workforce Server 2.5.0 is live from `feature/maestro-workforce-v2`, branched from `feature/maestro-network` at `aeacdf5`. Start with the [technical specification](https://claude.ai/artifact/4A5pdKnYR5d2V31rmSEcae#6e6a9a06-3442) and [Workforce instructions](../../workforce/README.md).
+Workforce Server 2.6.0 includes the new settings and System Health screens on `feature/maestro-workforce-v2`. Start with the [technical specification](https://claude.ai/artifact/4A5pdKnYR5d2V31rmSEcae#6e6a9a06-3442) and [Workforce instructions](../../workforce/README.md). For each release, advance the version of each changed component and verify the live numbers against the release tag and Windows manifests.
 
 The production service uses the original workspace and pairings. Keep the legacy server disabled and the temporary service stopped. Preserve the rollback backup. Use disposable copies for tests. The NucBox service and login companion both reported 0.7.0.
 

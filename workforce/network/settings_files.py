@@ -24,7 +24,7 @@ The JSON block below controls the next request. Edit the values or use the contr
 - **read_only_projects** lists project IDs that cannot receive source changes. Project and Leader instructions remain available to agents verbatim.
 - **advisory_roles** are excluded from execution assignments. Independent reviews and chat remain available.
 - **assignments_per_project** limits simultaneous assignments inside a project. Zero removes this limit. Each agent has one working directory per project.
-- **automatic_ownership** belongs to the previous scheduler. V2.5 leaves ownership decisions with the Leader.
+- **automatic_ownership** belongs to the previous scheduler. The Leader decides ownership.
 - **review_seconds** sets the timeout for independent specialist reviews and skill tests. It does not limit live conversations.
 - Project source grants, approved model lists and machine settings still apply. Open the current settings report to see their values.
 
@@ -45,7 +45,7 @@ def encode(options):
 # Remove only product-supplied lines. Keep the owner's surrounding Markdown.
 _RETIRED = {"chat_seconds", "chat_context_bytes", "allow_parallel_chat"}
 _OLD_GUIDANCE = {
-    "- **automatic_ownership** syncs recorded component owners from the architecture map. Existing owners are preserved.\n": "- **automatic_ownership** is a saved preference for the previous scheduler. V2.5 does not run it.\n",
+    "- **automatic_ownership** syncs recorded component owners from the architecture map. Existing owners are preserved.\n": "- **automatic_ownership** belongs to the previous scheduler. The Leader decides ownership.\n",
     "- **allow_parallel_chat** lets a busy agent answer outside its occupied checkout. This does not permit a second writer.\n": "",
     "- **chat_context_bytes** limits serialized chat context in UTF-8 bytes. Zero uses the model and transport limits. The supporting DEE report is omitted before the addressed note or project decisions. The complete record remains in history.\n": "",
     "- **chat_seconds** and **review_seconds** set response timeouts in seconds. See Execution limits for work sessions.\n": "- **review_seconds** sets the timeout for independent specialist reviews and skill tests. It does not limit live conversations.\n",

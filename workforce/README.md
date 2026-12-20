@@ -1,12 +1,16 @@
-# Maestro Workforce Server 2.5
+# Maestro Workforce Server 2.6.0
 
-## Workforce V2.5
+## Workspace settings and health
+
+Desktop Settings shows where each value comes from. Project Settings holds team instructions and Leader Rules. System Health shows the running server version, service checks, machine versions and cloud usage.
 
 Each participant runs a native CLI session per conversation. The Workforce Server saves the conversation, routes team calls and presents approvals. The host keeps the provider history and checkout. On Windows the service carries messages and the signed-in companion runs the CLI.
 
 The tested versions are Codex CLI 0.179.0, Claude Code 2.1.353 with Python SDK 0.2.200, and Qwen Code 0.30.8. Qwen uses a local endpoint and queues messages during work. Its approval window is ten minutes.
 
 Production uses the host's persistent service and paired workspace. The server and Windows host have separate version numbers. Keep the previous server stopped and back up the workspace before switching releases. Never share a database between running versions.
+
+For each server release, update [the server version](network/operations.py) and tag the same commit with `vMAJOR.MINOR.PATCH`. Increase the patch number for fixes, minor for compatible features and major for breaking changes. Check System Health against the tag after deployment. Update the [Windows package version](releases.py) and its manifests separately when the runtime or companion changes.
 
 For an isolated preview, use the [network build instructions](network/README.md) and run `python -m v2 --home /path/to/private-copy` against a separate copy with an existing hub and console pairing.
 
