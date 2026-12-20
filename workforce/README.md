@@ -1,4 +1,12 @@
-# Maestro Workforce Server 2.6.0
+# Maestro Workforce Server 2.7.0
+
+## Project work
+
+Open **Work** for a visual queue. Choose **Add work** to save an idea in **Backlog**. Move it to **Next sprint** to put it in the plan. **Current** shows work that has started, including work outside the sprint. **Done** opens the history of completed assignments, sprints and reviews. Open a card for its objective, conversation and execution history.
+
+On desktop, drag cards to reorder them or move them between Backlog and Next sprint. On a phone, swipe between columns or tap a stage at the top. Each planned card also has a move button. Starting work takes a separate action.
+
+In **Issues**, choose **Plan work** on a GitHub issue to create a linked assignment. Moving the assignment or editing its objective leaves the GitHub issue unchanged.
 
 ## Workspace settings and health
 

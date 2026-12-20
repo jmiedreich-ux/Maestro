@@ -83,8 +83,9 @@ window.talk = (() => {
   const updates=pid=>Object.entries(data()?.rooms||{}).reduce((n,[r,v])=>n+(r.startsWith("channel."+pid+".")?v.unread||0:0),0);
   const projectLabel=p=>p.name+(updates(p.id)?" · "+updates(p.id)+" new":"");
   function linked(r){
-    return Object.values(state.operations?.plans||{}).filter(x=>x.room===r)
-      .sort((a,b)=>Number(a.state==="Completed")-Number(b.state==="Completed")||b.created-a.created)[0];
+    const rank=x=>x.state==="Completed"?3:x.state==="Backlog"?2:x.state==="Next sprint"?1:0;
+    return Object.values(state.operations?.plans||{}).filter(x=>x.room===r||!x.room&&x.origin_room===r)
+      .sort((a,b)=>rank(a)-rank(b)||b.created-a.created)[0];
   }
   const cue=r=>data().signals?.[r];
   function projectCue(pid){
@@ -111,7 +112,8 @@ window.talk = (() => {
   }
   function workHeader(r){
     const label=workLabel(r);
-    return label?'<a class="chat-work" href="#'+esc(r.split(".")[1])+'/assignments">'+esc(label)+'</a>':"";
+    const job=linked(r);
+    return label?'<a class="chat-work" href="'+(job?window.workDesk.url(job):"#"+esc(r.split(".")[1])+"/assignments")+'">'+esc(label)+'</a>':"";
   }
   function options(p,r){
     const x=topicAt(r),job=linked(r),channelRoom=r.startsWith("channel."),active=job&&job.state!=="Completed";
@@ -119,9 +121,10 @@ window.talk = (() => {
     const actions=[];
     if(!r.endsWith(".general"))actions.push(btn("pinConversation",deskPrefs().pins.includes(r)?"Unpin conversation":"Pin conversation","pin",r));
     if(x)actions.push(btn("topicSummary","Conversation details","info",x.id),btn("topicEdit","Edit conversation","write",x.id));
-    if(channelRoom&&p?.status==="active"&&x?.state!=="Completed"&&!active)
+    if(channelRoom&&p?.status==="active"&&x?.state!=="Completed")
       actions.push(btn("chatWork","Create assignment","list"));
-    if(job&&wide())actions.push(link(p.id+"/assignments",glyph("list")+"View work"));
+    if(job&&wide())actions.push(link(window.workDesk.url(job).slice(1),glyph("list")+"View work"));
+    if(job&&!wide())actions.push(btn("viewWork","View work","list",job.id));
     if(active&&p.repo&&!job.paths.length&&["Active","Reviewing","Attention","Next sprint"].includes(job.state))
       actions.push('<button data-ops="scope" data-id="'+esc(job.id)+'">'+glyph("write")+'Approve write paths</button>');
     if(x&&!active&&x.state!=="Completed")actions.push(btn("topicState","Close conversation","list-checks","Completed"));
@@ -164,14 +167,14 @@ window.talk = (() => {
   function workForm(p,m){
     const r=room,x=topicAt(r),busy=state.operations.sprints?.[p.id]?.current;
     const initial=m?.feedback?.note||m?.text||x?.objective||"";
-    const choices=[{id:"",name:"Choose timing…"},...(busy?[]:[{id:"Now",name:"Start now"}]),"Next sprint"];
+    const choices=[{id:"",name:"Choose timing…"},{id:"Now",name:busy?"Add to current sprint now":"Start now"},"Next sprint","Backlog"];
     show("Create assignment",field("text","What should the team deliver?",initial,true)+
-      select("state","Start",choices,"")+(busy?"<small>The current sprint is active. Queue this for the next sprint.</small>":"")+
+      select("state","When",choices,"")+'<small>Next sprint puts it in the plan. Backlog saves it for later.</small>'+
       (p.repo?field("paths","Files or folders the team can edit, one per line","",true,true)+"<small>Leave blank for read-only work.</small>":"")+
       "<p>"+esc(agentName(p.lead))+" will coordinate the team and reply in this conversation.</p>","Confirm",async d=>{
         if(room!==r)throw Error("Return to the original chat.");
         await topicCall(p,x||{id:"general"},"work",{text:d.text,state:d.state,message:m?.id||"",paths:(d.paths||"").split(/\r?\n/).map(v=>v.trim()).filter(Boolean)});
-        modal.close();await refresh(true);
+        modal.close();await refresh(true);toast(d.state==="Now"?"Sent to "+agentName(p.lead)+".":"Added to "+d.state.toLowerCase()+".");
       });
   }
   document.addEventListener("toggle",e=>{
@@ -618,7 +621,11 @@ window.talk = (() => {
     let [, tab = "conversation", topic] = parts();
     if(direct)tab="conversation";
     if(tab==="channels")tab="conversation";
-    if(tab==="activity"||tab==="sprint")tab="assignments";
+    if(["activity","sprint","queue","backlog","work","planning-work"].includes(tab)){
+      const target=({queue:"queue",work:"queue",backlog:"backlog","planning-work":"next"})[tab]||"now";
+      window.history.replaceState(null,"","#"+p.id+"/assignments/"+target);
+      tab="assignments";
+    }
     if(tab==="planning"){
       const id=P[p.id].team.includes(topic)||data().rooms[dm(topic,p.id)]?topic:p.lead;
       window.history.replaceState(null,"","#messages/"+id+"/"+p.id);
@@ -632,7 +639,7 @@ window.talk = (() => {
       
       ["overview","Overview"],
       ["roadmap", "Roadmap" + count(plansPending(p).length)],
-      ["assignments", "Work"+count(Object.values(state.operations?.plans||{}).filter(x=>x.project===p.id&&x.state==="Attention").length)],
+      ["assignments","Work"],
       ...(issueRepo?[["issues","Issues"]]:[]),
       ["decisions", "Decisions"],
       ["team", "Team"],
@@ -642,7 +649,7 @@ window.talk = (() => {
       ...(window.maestroSettings.desktop()?[["settings","Settings"]]:[]),
     ];
     const section=tabs.find(([key])=>key===tab)||tabs[0];
-    const nav =
+    const nav = (tab==="assignments"||tab==="issues")?window.workDesk.navigation(p,tabs,tab):
       '<div class="mc-sections"><button data-mc="sections" type="button">'+section[1]+'<span aria-hidden="true">⌄</span></button>'+
       link("messages/"+p.lead+"/"+p.id,ico("message-square")+" "+esc(A[p.lead].name))+"</div>"+
       '<div class="tc-tabs mc-project-tabs">' +
@@ -686,11 +693,7 @@ window.talk = (() => {
         body = sprintNotice(p.id)+roadmap(p);
         break;
       case "issues":body=issueRepo?window.githubDesk.screen(p,issueRepo[1]):empty("Link a repository in project settings.");break;
-      case "assignments":{
-        const older=jobs.filter(j=>!j.assignment);
-        body=window.workforceOps.board(p)+(older.length?'<details class="panel pad"><summary>Earlier tasks</summary>'+jobRows(older)+'</details>':"");
-        break;
-      }
+      case "assignments":body=window.workDesk.board(p);break;
       case "team":
         body = panel(
           "Leader",
@@ -713,6 +716,7 @@ window.talk = (() => {
         );
         const others=p.team.filter(id=>id!==p.lead);
         if(others.length)body+=panel("Project team",others.map(id=>'<div class="line">'+avatar(A[id])+link(id,esc(A[id].name))+" · "+esc(A[id].role)+link("messages/"+id+"/"+p.id,"Message")+"</div>").join(""));
+        body+=window.workforceOps.team(p);
 
         break;
       case "decisions":
@@ -731,7 +735,7 @@ window.talk = (() => {
           nav + '<div class="grid">',
         );
     }
-    return head + nav + body;
+    return (tab==="assignments"||tab==="issues"?"":head) + nav + body;
   }
   function personLink(id, pid = "all", selectedId = vals(A)[0]?.id) {
     const a = A[id];
@@ -1388,7 +1392,7 @@ window.talk = (() => {
           );
         })
         .join("") || (loaded && !selected.length && !thread && room.startsWith("channel.") && room.endsWith(".general") && Object.values(state.operations?.plans||{}).some(x=>x.project===projectId&&x.state==="Attention")
-          ? '<div class="empty">No messages yet.<br>'+link(projectId+"/assignments","View assignments needing attention")+'</div>'
+          ? '<div class="empty">No messages yet.<br>'+link(projectId+"/assignments","View work queue")+'</div>'
           : empty(loaded ? (selected.length?"No matching messages in this view.":"No messages yet.") : "Loading messages…")));
     const running=window.maestroSession?.preserve(log,room,thread,inside,selected)||"";
     window.livePatch(log,rendered+running);
@@ -1679,6 +1683,7 @@ window.talk = (() => {
     }
     if(op==="bulkClose")return bulkClose(P[id]);
     if(op==="chatWork")return workForm(p);
+    if(op==="viewWork"&&state.operations.plans[id])return location.hash=window.workDesk.url(state.operations.plans[id]);
     if(op==="trashChat"&&room===id){
       const tail=info(id).tail||"",pid=id.split(".")[1];
       return show("Delete chat?","<p>Move this conversation to Recently deleted on all your devices. You can restore it later. Work records stay available.</p>","Delete chat",async()=>{
@@ -1936,7 +1941,7 @@ window.talk = (() => {
         const options=vals(P).filter(v=>v.status==="active");
         if(!options.length)throw Error("Open a project first.");
         return show("Create assignment",select("project","Share objective with",options,options.find(v=>v.id===p?.id)?.id||options[0].id)+
-          field("text","Objective",m.text,true)+select("state","Start",[{id:"",name:"Choose timing…"},{id:"Now",name:"Start now"},"Next sprint"],"")+
+          field("text","Objective",m.text,true)+select("state","Start",[{id:"",name:"Choose timing…"},{id:"Now",name:"Start now"},"Next sprint","Backlog"],"")+
           "<small>Only the objective goes to the selected project’s General conversation. The rest of this chat stays private.</small>",
           "Create assignment",async d=>{
             const dest=P[d.project];

@@ -206,7 +206,7 @@ def operation(s, d):
         item = index(s).get(r)
         check(r == c.project_room(p["id"]) or (item and item["state"] != "Completed"
               and item["version"] == d["version"]), "Conversation changed. Reopen it first.")
-        check(d["state"] in ("Now","Next sprint"), "Choose when to begin.")
+        check(d["state"] in ("Now","Next sprint","Backlog"), "Choose when to begin.")
         source = c.deferred.source(s,r,d["message"]) if d.get("message") else None
         x = g.chat_plan(s,p,r,field(d,"text",6000),d["state"],d.get("paths",[]))
         if source and x["jobs"]:

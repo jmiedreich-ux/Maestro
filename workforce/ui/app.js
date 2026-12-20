@@ -132,11 +132,14 @@ function projectRow(p) {
   const review=asks.length>1?' data-talk="read-requests" data-value="'+esc(p.id)+'"':"";
   const target=cue?window.talk.chatPath(cue[0]):p.id;
   const plans=Object.values(state.operations?.plans||{}).filter(x=>x.project===p.id);
+  const current=plans.filter(x=>!(["Completed","Next sprint","Backlog"].includes(x.state))).length;
+  const next=plans.filter(x=>x.state==="Next sprint").length;
+  const workCount=[current?current+" current":"",next?next+" planned":""].filter(Boolean).join(" · ")||"No current work";
   const due=(state.talk?.deferred||[]).filter(x=>x.project===p.id&&x.attention).length;
   const n = vals(P).indexOf(p),
     jobs = J.filter((j) => j.project === p.id),
     pending = jobs.filter((j) => j.state === "queued").length;
-  return `<a class="line" ${review} href="#${esc(target)}">${square(["layers", "timer", "panels-top-left", "box", "orbit"][n % 5], n % 5)}<div class="grow"><h3 class="project-chat-title"><span class="truncate">${esc(p.name)}</span>${unread?'<span class="tc-count" aria-label="'+unread+' unread messages">'+unread+'</span>':""}</h3><small class="truncate">${esc(A[p.lead].name)} leads · ${due?due+" deferred due · ":""}${window.talk?plans.length+(plans.length===1?" assignment":" assignments"):jobs.length+" assignments"}</small></div><div class="stack">${p.team
+  return `<a class="line" ${review} href="#${esc(target)}">${square(["layers", "timer", "panels-top-left", "box", "orbit"][n % 5], n % 5)}<div class="grow"><h3 class="project-chat-title"><span class="truncate">${esc(p.name)}</span>${unread?'<span class="tc-count" aria-label="'+unread+' unread messages">'+unread+'</span>':""}</h3><small class="truncate">${esc(A[p.lead].name)} leads · ${due?due+" deferred due · ":""}${window.talk?workCount:jobs.length+" assignments"}</small></div><div class="stack">${p.team
     .slice(0, 4)
     .map((x) => avatar(A[x]))
     .join(
@@ -614,6 +617,7 @@ function paint() {
   paintedHash=location.hash;
   window.talk?.after();
   window.talk?.restore();
+  window.workDesk?.restore();
 }
 
 const field = (key, label, value = "", area = false, optional = false) =>

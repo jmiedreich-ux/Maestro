@@ -1,6 +1,16 @@
 # Workforce Server operations
 
-## Workforce Server 2.6.0
+## Workforce Server 2.7.0
+
+### Plan a sprint
+
+**Work** opens the visual queue. Select a column heading to work with the whole list. **Backlog** and **Next sprint** accept drag and drop and have buttons for moving work. **Current** and **Done** reflect assignment status. A GitHub issue can stay open throughout these stages. A stopped attempt appears separately from the assignment's review status.
+
+In the project, open **Work → Next sprint**. Add an objective or select items in **Backlog** and move them to the next sprint. Use the position controls to order work. **Review & start** shows the queue and asks whether to continue after this sprint. The default is to stop and report. An open sprint stays separate while you plan the next one. **Start now** sends only the selected assignment to the Leader.
+
+If someone changes the plan while you are editing it, review the latest list before trying again. Assignment counts include each objective once. Open **Execution history** for individual attempts. For the Maestro repository, **History → Source releases** shows the GitHub publishing tools.
+
+### Service health
 
 System Health → Services checks the session journal, team tools, reminders, phone alerts, architecture monitor, daily backups and context checks. When local Library services are enabled it also checks Library reviews and requested specialist work. Back up now completes after the database copies pass integrity checks and the agent documents are copied.
 

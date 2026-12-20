@@ -1,7 +1,13 @@
 window.workforceOps=(()=>{
   const ops=()=>state.operations||{};
   const api=(d,path="operations")=>window.maestroNetwork.request("POST",path,d);
-  const call=async d=>{const result=await api(d);if(modal.open)modal.close();await refresh(true);return result;};
+  const call=async d=>{
+    const form=modal.querySelector("form");
+    const result=await api(d);
+    await refresh(true);
+    if(form?.isConnected&&modal.open)modal.close();
+    return result;
+  };
   const button=(op,title,id="",cls="")=>'<button type="button" class="'+cls+'" data-ops="'+op+'" data-id="'+esc(id)+'">'+esc(title)+'</button>';
   const date=t=>t?new Date(t*1000).toLocaleString():"Pending";
   const name=i=>A[i]?.name||state.specialists?.find(a=>a.id===i)?.name||"Unassigned";
@@ -61,8 +67,7 @@ window.workforceOps=(()=>{
     },0);
     return panel("Context",html);
   }
-  function board(p){
-    const o=ops(),list=values(o.plans).filter(x=>x.project===p.id),ss=o.sprints?.[p.id]||{};
+  function evidence(p,x){
     const decision=x=>{
       const c=x.case,d=c?.judgment;
       if(!d)return "";
@@ -73,42 +78,56 @@ window.workforceOps=(()=>{
         (c.record?'<p><a href="#library/'+esc(c.record)+'">Decision record</a></p>':"")+
         (c.issue_status==="Draft available"?button("draftIssue","Review issue draft",x.id):""));
     };
-    const rows=items=>items.map(x=>'<details class="op-fold" data-stable="'+esc(x.id)+'"><summary>'+esc(x.task.slice(0,110))+' '+note((x.disposition==="LIMITED"?"Completed with limitations":x.state)+" · "+name(x.agent))+'</summary>'+
-      text(x.task)+(x.jobs.length?button("assignmentHistory","Execution history",x.id):"")+(x.criteria?summary("Purpose and acceptance criteria",note(name(x.criteria.leader)+" · "+date(x.criteria.at))+text(x.criteria.purpose)+"<b>Required</b>"+text(x.criteria.required)+"<b>Limitations and blockers</b>"+text(x.criteria.limitations)):x.planning_job?note("Awaiting Leader plan"):"")+(x.limitations?.length?summary("Documented limitations",x.limitations.map(text).join("")):"")+decision(x)+(x.case?note("Leader assessment · "+(x.case.outcome||x.case.phase)+" · Server status · "+x.effective):"")+text(x.reason||x.receipt)+note(x.jobs.length+" tasks · "+x.cycles+" corrections · "+x.calls+" cloud task calls")+
+    return (x.criteria?summary("Purpose and acceptance criteria",note(name(x.criteria.leader)+" · "+date(x.criteria.at))+text(x.criteria.purpose)+"<b>Required</b>"+text(x.criteria.required)+"<b>Limitations and blockers</b>"+text(x.criteria.limitations)):x.planning_job?note("Awaiting Leader plan"):"")+(x.limitations?.length?summary("Documented limitations",x.limitations.map(text).join("")):"")+decision(x)+(x.case?note("Leader assessment · "+(x.case.outcome||x.case.phase)+" · Server status · "+x.effective):"")+
       (x.dependency?text("Linked evidence · "+x.dependency.status+" · "+x.dependency.job)+note(x.dependency.why):"")+
       (x.staffing_note?summary("Staffing recommendation",text(x.staffing_note.Staffing)+text(x.staffing_note.Impact)):"")+
-      (x.usage_counts?summary("Evidence and usage",note(x.usage_counts.reviews+" related checks including sprint reviews · "+x.usage_counts.cloud+" cloud · "+x.usage_counts.failed+" failed · "+x.usage_counts.retries+" retried")+lines(Object.values(x.manifests||{}).map(m=>esc(m.job+" / "+m.attempt+" · "+m.runtime+" · "+m.requested_model+" · "+m.requested_effort)+note("Reported model · "+m.resolved+" · CLI "+(m.cli||"unknown")+" · handbook "+m.version)+note(m.history.length+" prior attempts · "+m.omitted+" older omitted · "+m.digest)+note(m.missing.join(" · "))))):"")+
-      (x.paths.length?text("Write scope · "+x.paths.join(", ")):p.repo&&["Active","Next sprint","Backlog","Attention","Reviewing"].includes(x.state)?button("scope","Approve write paths",x.id):note("Read-only"))+
-      ((x.room||x.origin_room)&&!state.talk.trash?.[x.room||x.origin_room]?'<p><a href="#'+p.id+((x.room||x.origin_room).endsWith(".general")?"":"/conversation/"+esc((x.room||x.origin_room).split(".")[2]))+'">Open conversation</a></p>':"")+
-      (["Next sprint","Backlog"].includes(x.state)?'<div class="actions">'+["Now","Next sprint","Backlog"].filter(w=>w!==x.state).map(w=>button("move",w==="Now"?"Start now":w,x.id)).join("")+'</div>':"")+
-      lines(x.jobs.map(i=>state.jobs[i]).filter(Boolean).map(j=>esc(name(j.agent)+" · "+j.state+" · "+j.task.slice(0,90))+note([j.engine?.model,j.engine?.level,j.artifact?.commit?.slice(0,10)].filter(Boolean).join(" · "))+
-        (!j.planning&&["queued","attention"].includes(j.state)?button("delegate","Task settings",j.id):"")))+
-      (x.state==="Attention"?button("extend","Resume with Leader",x.id):"")+'</details>').join("");
-    const sections=[["Current work",list.filter(x=>x.jobs.length&&!["Completed","Backlog","Next sprint"].includes(x.state))],["Next sprint",list.filter(x=>x.state==="Next sprint")],["Backlog",list.filter(x=>x.state==="Backlog")]];
+      (x.usage_counts&&x.jobs.length?summary("Evidence and usage",note(x.usage_counts.reviews+" related checks including sprint reviews · "+x.usage_counts.cloud+" cloud · "+x.usage_counts.failed+" failed · "+x.usage_counts.retries+" retried")+lines(Object.values(x.manifests||{}).map(m=>esc(m.job+" / "+m.attempt+" · "+m.runtime+" · "+m.requested_model+" · "+m.requested_effort)+note("Reported model · "+m.resolved+" · CLI "+(m.cli||"unknown")+" · handbook "+m.version)+note(m.history.length+" prior attempts · "+m.omitted+" older omitted · "+m.digest)+note(m.missing.join(" · "))))):"");
+  }
+  function team(p){
+    const o=ops();
     const owners=Object.entries(o.owners?.[p.id]||{});
-    return panel(ss.current?"Sprint "+ss.number+" · "+(ss.display||ss.state):"Work",'<div class="pad op-box">'+
-      '<div class="actions">'+(ss.current?button("stopAfter","Stop after sprint",p.id):sections[1][1].length?button("start","Start next sprint",p.id,"primary"):"")+button("plan","Plan work",p.id)+(window.maestroSettings.desktop()?button("policy","Work settings",p.id):"")+'</div>'+
+    return panel("Workload and ownership",'<div class="pad op-box">'+
       summary("Team capacity",lines((o.staffing?.[p.id]||[]).map(a=>esc(a.name+" · "+(!a.ready?"Offline or unavailable":a.capacity==="full"?"Queue full":a.capacity==="waiting"?"Committed":"Available"))+note(a.running+" running · "+a.queued+" queued · "+a.other_running+" active elsewhere"))))+
-      sections.map(([label,v])=>'<h3>'+label+' · '+v.length+'</h3>'+(rows(v)||note("No assignments"))).join("")+
-      ((ss.current||ss.history?.length)?summary("Sprint history",lines([...(ss.current?[button("sprintHistory","Sprint "+ss.number+" · "+(ss.display||ss.state),ss.current)]:[]),...(ss.history||[]).map((v,i)=>button("sprintHistory","Sprint "+(i+1)+" · "+date(v.at),v.id)).reverse()])):"")+
-      ((o.reviews||[]).some(v=>v.project===p.id)?summary("Independent reviews",lines(o.reviews.filter(v=>v.project===p.id).reverse().map(v=>button("reviewHistory",v.kind+" · "+date(v.at),v.id)))):"")+
-      summary("Completed",rows(list.filter(x=>x.state==="Completed"))||note("Nothing completed yet"))+
       summary("Component ownership · "+owners.length,lines(owners.map(([k,v],i)=>button("owner",k,String(i))+note(name(v.primary)+(v.secondary?" · secondary "+name(v.secondary):"")+(v.manual?" · Captain override":""))))||note("Waiting for a mapped component"))+'</div>');
   }
 
-  function planForm(p,job){
+  function planForm(p,job,when="Next sprint",issue=null){
     const cfg=config(p.id),agents=choices(p);
     if(!agents.length)return toast("No available agents.");
-    const setup=job?"":field("task","Deliverable","",true)+select("when","Schedule",["Now","Next sprint","Backlog"],"Now")+
-      field("paths","Approved write paths, one per line (optional)","",true,true)+note("Leave paths blank for discussion or planning. Only allow specific project files or directories. Editing uses an isolated AI Box checkout.");
-    show(job?"Task settings":"Plan work",setup+(job?select("agent","Temporary contributor",agents,job.agent):note("Leader · "+name(p.lead)))+
-      '<div id="op-routes"></div>'+note("A temporary model applies to this task only. Cloud use may be billed."),job?"Apply":"Save",async d=>{
+    const version=ops().plan_versions[p.id],busy=!!ops().sprints?.[p.id]?.current;
+    const rooms=[{id:"channel."+p.id+".general",name:"General"},...Object.entries(state.talk.topics||{})
+      .filter(([,v])=>v.project===p.id&&v.state!=="Completed").map(([id,v])=>({id,name:v.title}))];
+    const timing=["Next sprint","Backlog",{id:"Now",name:busy?"Add to current sprint now":"Start now"}];
+    const setup=job?select("agent","Temporary contributor",agents,job.agent):
+      (issue?note("GitHub #"+issue.number+" · The issue stays open. Its link travels with this assignment."):"")+
+      field("task","What should the team deliver?",issue?.title||"",true)+select("when","When",timing,when)+
+      '<small id="op-when"></small>'+select("room","Conversation",rooms,rooms[0].id)+
+      note(name(p.lead)+" leads the work and replies in this project conversation.");
+    const custom='<div id="op-routes"></div>'+note("A temporary model applies only to this task. Cloud use may be billed.");
+    const extras=job?custom:summary("Files and temporary model",(p.repo?field("paths","Files or folders the team can edit, one per line","",true,true)+note("Leave empty for read-only work."):"")+custom);
+    show(job?"Task settings":issue?"Plan issue #"+issue.number:"Add work",'<div class="wk-form">'+setup+extras+'</div>',job?"Apply":"Save",async d=>{
         const data={action:job?"delegate":"plan",id:job?.assignment,job:job?.id,project:p.id,agent:d.agent||p.lead,task:d.task,paths:(d.paths||"").split("\n").map(x=>x.trim()).filter(Boolean),when:d.when};
+        if(!job)Object.assign(data,{room:d.room,plan_version:version});
+        if(issue)Object.assign(data,{issue:issue.number,repository:p.repo});
         if(d.choice&&d.choice!=="default"){
           const [runtime,model]=JSON.parse(d.choice);data.route={runtime,model,level:d.level==="default"?"":d.level||""};
         }else if(job?.temporary?.model)data.route={};
-        await call(data);
+        const result=await call(data);
+        if(!job&&result.id){
+          const plan=ops().plans[result.id];
+          if(plan)location.hash=window.workDesk.url(plan);
+          toast(d.when==="Now"?"Sent to "+name(p.lead)+".":"Added to "+d.when.toLowerCase()+".");
+        }
       });
+    if(!job){
+      const timing=modal.querySelector("[name=when]");
+      timing.onchange=()=>{
+        const now=timing.value==="Now",later=timing.value==="Backlog";
+        $("#op-when").textContent=now?(busy?"This expands the current sprint and sends the work immediately.":"Starts a sprint with just this item. The rest of your plan stays queued."):later?"Saved for later. No work starts.":"Work starts when the next sprint begins.";
+        modal.querySelector('[type="submit"]').textContent=now?"Start now":later?"Save to backlog":"Add to next sprint";
+      };
+      timing.onchange();
+    }
     const agent=modal.querySelector("[name=agent]");
     function options(){
       const a=A[agent?.value||p.lead];
@@ -180,7 +199,6 @@ window.workforceOps=(()=>{
       }
       if(act==="resumeDelegation")return call({action:act,project:p.id,id});
       if(act==="policy")return location.hash=id+"/settings/work";
-      if(act==="start")return show("Start next sprint",select("count","After this sprint",[{id:"1",name:"Stop and report"},{id:"2",name:"Continue for one more sprint"},{id:"-1",name:"Continue until scheduled work runs out"}],"1")+check("publish","Publish verified source to a new GitHub sprint branch on completion","yes",false)+note("Only scheduled work is included. Backlog remains untouched."),"Start",d=>call({action:act,project:id,count:Number(d.count),publish:!!d.publish}));
       if(act==="plan"||act==="delegate")return planForm(p,state.jobs[id]);
       if(act==="scope")return show("Approve write paths",text(o.plans[id].task)+field("paths","Project files or directories, one per line","",true,true)+note("Active work resumes under the same assignment. Scheduled work stays queued. Project rules still apply."),"Approve",d=>call({action:act,project:p.id,id,paths:d.paths.split("\n").map(v=>v.trim()).filter(Boolean)}));
       if(act==="extend")return call({action:act,project:p.id,id});
@@ -189,12 +207,11 @@ window.workforceOps=(()=>{
         return show("Component ownership",text(component)+select("primary","Primary owner",agents,v.primary)+select("secondary","Secondary owner",[{id:"none",name:"No secondary"},...agents],v.secondary||"none"),"Save",d=>call({action:act,project:p.id,component,primary:d.primary,secondary:d.secondary==="none"?"":d.secondary}));
       }
       if(act==="pause")return call({action:act,paused:!o.paused});
-      if(act==="move")return call({action:act,id,project:p.id,when:el.textContent==="Start now"?"Now":el.textContent});
       await call({action:act,project:p?.id||""});
       if(act==="verify")toast("Context sources checked.");
       if(act==="backup")toast(o.services?.health?"Backup verified.":"Backup queued.");
     }catch(err){toast(err.message);}
   });
-  return {context,board};
+  return {context,evidence,team,planForm};
 })();
 

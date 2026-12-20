@@ -276,17 +276,62 @@ def register(s, x, j, depth, paths, route):
     x["progress"] = time.time()
 
 
+def planned(s, pid, stage="Next sprint"):
+    rows = [x for x in book(s)["plans"].values()
+            if x["project"] == pid and x["state"] == stage]
+    return sorted(rows, key=lambda x: x.get("queue_rank", float("inf")))
+
+
+def plan_version(s, pid):
+    """Compare the scope the Captain saw with the work about to move or start."""
+    import hashlib, json
+
+    ss = book(s)["sprints"].get(pid, {})
+    scope = [s["projects"][pid]["lead"], ss.get("current"), ss.get("number")]
+    for stage in ("Next sprint", "Backlog"):
+        scope.append([[x.get(k) for k in ("id", "task", "paths", "route", "room", "origin_room")]
+                      for x in planned(s, pid, stage)])
+    return hashlib.sha256(json.dumps(scope, sort_keys=True).encode()).hexdigest()
+
+
+def issue_objective(task, repo, number):
+    ref = f"https://github.com/{repo}/issues/{number}"
+    return task if task.casefold().endswith(ref.casefold()) else task + "\n" + ref
+
+
+def organize(s, p, d):
+    stage, ids = d.get("stage"), d.get("ids")
+    check(stage in ("Next sprint", "Backlog") and isinstance(ids, list) and ids
+          and all(isinstance(i, str) for i in ids), "Choose planned work.")
+    rows = planned(s, p["id"], stage)
+    indexed = {x["id"]: x for x in rows}
+    check(len(set(ids)) == len(ids) and set(ids) <= indexed.keys(), "Refresh the plan.")
+    target = d.get("target")
+    if target == stage:
+        check(len(ids) == len(rows), "Reorder the whole list.")
+        for n, key in enumerate(ids):
+            indexed[key]["queue_rank"] = n
+    else:
+        check(target in ("Backlog", "Next sprint"), "Choose a destination.")
+        # Preserve relative order on both sides of the move.
+        selected = set(ids)
+        ordered = planned(s, p["id"], target)
+        offset = len(ordered)
+        if d.get("before") is not None:
+            offset = next((i for i, x in enumerate(ordered) if x["id"] == d["before"]), -1)
+            check(offset >= 0, "The destination changed. Refresh the plan.")
+        ordered[offset:offset] = [x for x in rows if x["id"] in selected]
+        for n, x in enumerate(ordered):
+            x.update(state=target, queue_rank=n)
+    log(s, "Plan updated", str(len(ids)) + " · " + target, p["id"])
+    return {}
+
+
 def start(s, pid, count=1, publish=False, only=None):
     b = book(s)
     ss = sprint(s, pid)
     check(not ss["current"] and not b["paused"], "Resume or finish the active sprint.")
-    rows = [
-        x
-        for x in b["plans"].values()
-        if x["project"] == pid
-        and x["state"] == "Next sprint"
-        and (only is None or x["id"] == only)
-    ]
+    rows = [x for x in planned(s, pid) if only is None or x["id"] == only]
     check(
         rows and type(count) == int and (count == -1 or count > 0),
         "Select next-sprint assignments and a valid run count.",
@@ -628,6 +673,20 @@ def _owner_action(s, lib, d):
     pid = d["project"]
     p = s["projects"][pid]
     check(p["status"] != "archived", "Archived project.")
+    if act in ("organize", "revise") or "plan_version" in d:
+        check(d.get("plan_version") == plan_version(s, pid),
+              "The plan changed. Close and reopen it to review the latest work.")
+    if act == "organize":
+        return organize(s, p, d)
+    if act == "revise":
+        x = b["plans"].get(d.get("id"))
+        check(x and x["project"] == pid and x["state"] in ("Next sprint", "Backlog"),
+              "Choose work that has not started.")
+        task = field(d, "task", 5000 if x.get("source_issue") else 6000)
+        x["task"] = (issue_objective(task, x["source_repo"], x["source_issue"])
+                     if x.get("source_issue") else task)
+        log(s, "Objective updated", x["task"][:180], pid)
+        return {}
     if act == "evaluation":
         x = b["plans"].get(d.get("id"))
         check(
@@ -649,16 +708,37 @@ def _owner_action(s, lib, d):
         log(s, "Judgment feedback", x["id"] + " · " + status, pid)
         return {}
     if act == "plan":
+        room = d.get("room", "")
+        if room and room != topics.room(pid, "general"):
+            item = topics.index(s).get(room)
+            check(item and item["state"] != "Completed", "Choose an open conversation.")
+        issue = d.get("issue")
+        task = field(d, "task", 5000)
+        if issue is not None:
+            check(type(issue) is int and 0 < issue < 10**10 and p.get("repo")
+                  and project_repo(p) == github_link.repository(d.get("repository", "")).casefold(),
+                  "Check the issue and linked repository.")
+            check(not any(x["project"] == pid and x.get("source_issue") == issue
+                          and x.get("source_repo") == project_repo(p) and x["state"] != "Completed"
+                          for x in b["plans"].values()), "This issue is already in Work.")
+            task = issue_objective(task, github_link.repository(p["repo"]), issue)
+        # Starting one item from the board follows the conversation path. It
+        # must not pull the other planned items into a newly opened sprint.
+        single = room and d["when"] == "Now" and not sprint(s, pid)["current"]
         x = plan(
             s,
             p,
-            field(d, "task", 5000),
-            d["when"],
-            d.get("room", ""),
+            task,
+            "Next sprint" if single else d["when"],
+            room,
             d.get("paths", []),
             d.get("agent", ""),
             d.get("route", {}),
         )
+        if issue is not None:
+            x.update(source_issue=issue, source_repo=project_repo(p))
+        if single:
+            start(s, pid, only=x["id"])
         return dict(id=x["id"])
     if act == "start":
         start(s, pid, d.get("count", 1), d.get("publish") is True)
@@ -728,15 +808,16 @@ def _owner_action(s, lib, d):
                 "Work already started.",
             )
             if d["when"] == "Now":
-                if (x.get("room") or x.get("origin_room")) and not sprint(s, pid)[
-                    "current"
-                ]:
+                if not sprint(s, pid)["current"] and (
+                    x.get("room") or x.get("origin_room") or "plan_version" in d
+                ):
                     x["state"] = "Next sprint"
                     start(s, pid, only=x["id"])
                 else:
                     launch(s, x)
             else:
                 x["state"] = d["when"]
+                x.pop("queue_rank", None)
         elif act == "delegate":
             j = s["jobs"].get(d["job"])
             check(

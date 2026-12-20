@@ -6,7 +6,7 @@ from pathlib import Path
 from model import check, uid, approved_catalog
 from . import specialists as sp, agent_files, settings_files
 
-VERSION = "2.6.0"
+VERSION = "2.7.0"
 DEFAULTS = dict(
     minutes=0,
     projects=2,
@@ -282,6 +282,7 @@ def overview(s, lib):
         audit=b["audit"],
         owners=b["owners"],
         sprints=reliability.board(s, lib, b),
+        plan_versions={pid: g.plan_version(s, pid) for pid in s["projects"]},
         plans=g.visible(s),
         reviews=[
             dict(
