@@ -78,6 +78,9 @@ def install():
         )
         created = True
         sc("sidtype", NAME, "unrestricted")
+        if options["allow_cli"]:
+            from windows.installer import desktop_folder
+            desktop_folder(NAME)
         tool("icacls", HOME, "/grant:r", ACCOUNT + ":(OI)(CI)RX")
         work = HOME / "agents"
         work.mkdir()

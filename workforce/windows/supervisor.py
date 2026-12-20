@@ -112,6 +112,13 @@ def supervise(client, stop, root=ROOT):
     pointer = data / "active.json"
     default = read(root / "release.json", None)
     state = read(pointer, dict(current=default))
+    if (root / "host-release.json").exists():
+        releases.verify_host(root)
+        # An older dashboard update can otherwise shadow a freshly installed
+        # worker. Leave the old pointer intact for installer rollback.
+        current = state["current"]
+        if releases.valid(current) and tuple(map(int, current["version"].split("."))) < tuple(map(int, default["version"].split("."))):
+            state = dict(current=default)
     while not stop.is_set():
         req = data / "requested.json"
         req.unlink(missing_ok=True)

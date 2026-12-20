@@ -44,7 +44,8 @@ class Messages:
             return web.Response(status=404)
         body = await request.json()
         messages = body["messages"]
-        current = blocks(messages[-1])
+        # Claude may append system guidance after the latest user turn.
+        current = blocks(next(m for m in reversed(messages) if m["role"]=="user"))
         text = "\n".join(p.get("text", "") for p in current)
         task = next((x for x in (self.first, "Check resume", "Interrupt stream",
                                  "After stop", "Write allow", "Write deny") if x in text), "")

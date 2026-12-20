@@ -1,5 +1,33 @@
 # Maestro Runtime for Windows x64
 
+## V2 host packages 0.7.0
+
+From the workforce folder, run these commands after finalizing the worker and session host sources.
+
+```console
+python releases.py
+python windows/build.py --output Maestro-Runtime-x64.zip
+python windows/build.py --upgrade --output Maestro-Upgrade.zip
+python windows/build.py --companion --output Maestro-Companion.zip
+```
+
+Commit both checksum records, `release.json` and `windows/host-release.json`. These are integrity checks. The packages are unsigned. The dashboard worker update still transfers only the three worker modules. Use the matching Upgrade archive for changes to the embedded service host, and update the companion separately. The MaestroPeer service follows the protected checkout procedure in the network README.
+
+Run Setup or Upgrade from the desktop that will run the companion. The installer creates the private exchange folder under ProgramData for the signed-in desktop user, the service, SYSTEM and local administrators. For an existing folder, the installer verifies access and leaves permissions unchanged. A failed check stops an upgrade before the service stops. The MaestroPeer installer performs the same setup when CLI support is enabled.
+
+An older service without the V2 host modules will reject a dashboard-only update during its trial. Run the matching full Upgrade first. Verify the service version and the separate companion version before assigning work.
+
+Extract the companion in a private writable user folder. Preserve the existing sessions and worktrees when updating. With Python 3.13 installed, run the following commands there using the signed-in Windows account. Replace SERVICE_NAME with the existing service name such as MaestroPeer or MaestroRuntime- followed by its agent ID. The service and companion must use the same protected exchange folder described below.
+
+```console
+py -3.13 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe -B -c "import releases; releases.verify_host(); releases.published()"
+.venv\Scripts\python.exe -B companion.py SERVICE_NAME
+```
+
+The service carries the transport. The signed-in companion runs provider sessions and uses the pinned Claude SDK from its virtual environment. The archive includes the SDK requirement and relies on a separate dependency installation. V2 sessions use persistent Git worktrees and verified bundle transfers. The earlier per-task copy workflow described below applies to previous releases.
+
 A Windows Service Control Manager worker for one permanent agent identity. Multiple identities can run on the same machine. The unsigned preview includes the official embedded CPython runtime and its license. No Python installation is required on the worker PC.
 
 ## Start the server

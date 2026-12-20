@@ -1,0 +1,20 @@
+{
+  "version": "0.7.0",
+  "sha256": {
+    "v2/__init__.py": "2a0b596e0487bc7f203b8c6843a2956ad027cb235aa51a5c99d4e01639d14ede",
+    "v2/base.py": "76e5d06512b0d671bbb9b8184f8bc5ecfe9adef537ab9cdcfd60df026c7977eb",
+    "v2/manager.py": "23b0e5d50fcbfd9073cedfed8ea5443c63bb4bc405a0724152a10e5100b01746",
+    "v2/host.py": "e990e6b2cd6ac775801a40bc093ed84f89990965b70d4f557d608a8072f2ac73",
+    "v2/team_tools.py": "bc94abb6b9e7c67914dd37710bdb7c2b16da489d4820157e0475cdf1ff31edee",
+    "v2/link.py": "1a327001e3de0348acea803cd845acb802df60e3018754b204eafedc92f5c3dc",
+    "v2/desktop.py": "ab0f67e6c77888ce8981c5ea39c77756e53cdc3c886d7817c41a24c960df5505",
+    "v2/codex.py": "e9d064a630fcf7a9b9ce3fbb902f92700541c413c0a1177850f2b5bd3cf9dd3f",
+    "v2/claude.py": "692223786a202c6bdffc4f8a9a1025a05f1b3ea20a0afc38bb4857b089e5b7f2",
+    "v2/decisions.py": "015f32596923264cc21f4fb9ec72dcfa88f21c9c5d852531f02277011e03854b",
+    "v2/host_files.py": "92098d0bc1b3e6abee9b34d3c871982ebf622bb6f26bb8fe6595ada126a6d4da",
+    "v2/worktrees.py": "c5aa5a30f40a4b05a615e2925cb5bb966720387a654a9c8fbf552a9bff69ff88",
+    "v2/versions.py": "6a8250e48469babf8c8af563bb7a432136cb8fddfcce1fe2fb2c2be5922f8801",
+    "companion.py": "da7e9de96f868f153284c454c3ea77f82fa65df86cbeb487e3fdddf2e5761b20",
+    "requirements.txt": "9f4aec1bb7b71ad6dc8aa91a18d79e860a4fd9faa59486ebf54c0d25d5f57a6e"
+  }
+}

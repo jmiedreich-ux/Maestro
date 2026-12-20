@@ -1,4 +1,8 @@
-"""Entry point invoked by Windows Service Control Manager, one service per agent."""
+"""Windows Service Control Manager entry point for one paired machine.
+
+The versioned worker owns desktop transport and updates. CLI sessions stay
+in the signed-in user's companion, outside the service account.
+"""
 
 import ctypes as C
 from ctypes import wintypes as W

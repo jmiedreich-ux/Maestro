@@ -29,6 +29,8 @@ CREATE TABLE IF NOT EXISTS sessions(
     opened REAL, used REAL, closed REAL);
 CREATE UNIQUE INDEX IF NOT EXISTS one_open_session ON sessions(agent,room) WHERE closed IS NULL;
 CREATE INDEX IF NOT EXISTS by_room ON sessions(room,opened);
+CREATE TABLE IF NOT EXISTS dispatched(session TEXT REFERENCES sessions(id) ON DELETE CASCADE,
+    message TEXT,turn TEXT,PRIMARY KEY(session,message));
 CREATE TABLE IF NOT EXISTS delivered(session TEXT PRIMARY KEY, revision TEXT);
 CREATE TABLE IF NOT EXISTS turns(
     id TEXT PRIMARY KEY, session TEXT NOT NULL REFERENCES sessions(id),
@@ -125,6 +127,20 @@ class Store:
                     self._writer, lambda: self._db.close() if self._db else None)
             finally:
                 self._writer.shutdown(wait=False)
+
+    async def remote_turns(self):
+        return await self._run(lambda db:[(r[0],r[1],r[2],r[3],json.loads(r[4])) for r in db.execute(
+            """SELECT s.id,s.agent,s.room,t.provider_turn,t.messages FROM turns t JOIN sessions s ON s.id=t.session
+            WHERE s.closed IS NULL AND s.host!='local' AND t.state='running' ORDER BY t.started""")])
+
+    async def was_sent(self,sid,mid):
+        return await self._run(lambda db: bool(db.execute(
+            "SELECT 1 FROM dispatched WHERE session=? AND message=?",(sid,mid)).fetchone()))
+
+    async def authorize(self,sid,mid):
+        def record(db):
+            db.execute("INSERT OR REPLACE INTO dispatched VALUES(?,?,NULL)",(sid,mid))
+        await self._run(record)
 
     async def ensure(self, spec: SessionSpec, reset=False):
         return await self._run(self._ensure, spec, reset)
@@ -278,12 +294,16 @@ class Store:
         return await self._run(read)
 
     async def owns_output(self, room, turn, item):
+        return bool(await self.output_session(room,turn,item))
+
+    async def output_session(self, room, turn, item):
         def check(db):
-            rows = db.execute("""SELECT DISTINCT s.room FROM items i
+            rows = db.execute("""SELECT DISTINCT s.room,s.id,s.host FROM items i
                                 JOIN sessions s ON s.id=i.session
                                 WHERE i.turn=? AND i.item=? AND i.type='item.completed'
                                 AND i.kind='command'""", (turn, item))
-            return [r[0] for r in rows] == [room]
+            matches=list(rows)
+            return dict(matches[0]) if len(matches)==1 and matches[0]["room"]==room else None
         return await self._run(check)
 
     async def ingest(self, events):
@@ -322,6 +342,11 @@ class Store:
                 db.execute("UPDATE sessions SET state=? WHERE id=?", (data["state"], sid))
             elif kind == "turn.started":
                 messages = data.get("message_ids", [])
+                if row["host"]!="local" and db.execute("SELECT 1 FROM dispatched WHERE session=?",(sid,)).fetchone():
+                    for mid in messages:
+                        if not db.execute("""UPDATE dispatched SET turn=? WHERE session=? AND message=?
+                                          AND (turn IS NULL OR turn=?)""",(turn,sid,mid,turn)).rowcount:
+                            raise PermissionError("Message was not dispatched to this session.")
                 if data.get("steered"):
                     db.execute("UPDATE turns SET messages=? WHERE session=? AND provider_turn=? AND state='running'",
                                (encode(messages), sid, turn))

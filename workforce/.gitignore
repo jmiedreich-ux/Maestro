@@ -9,3 +9,4 @@ __pycache__/
 *.crt
 runtime-*/
 !release.json
+!windows/host-release.json

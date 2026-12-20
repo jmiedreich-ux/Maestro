@@ -19,6 +19,8 @@ def fingerprint(value):
 
 
 class Manager:
+    requeue_unconfirmed = True
+
     def __init__(self, home, factory, idle_minutes=30):
         self.home = Path(home)
         self.home.mkdir(mode=0o700, exist_ok=True, parents=True)
@@ -89,6 +91,10 @@ class Manager:
                                    (session, after)):
             yield Event(**json.loads(row[0]))
 
+    def save_event(self, event):
+        self.db.execute("INSERT INTO journal VALUES(?,?,?)",
+                        (event.session, event.seq, json.dumps(asdict(event), ensure_ascii=False)))
+
     def acknowledge(self, session, seq):
         self.db.execute("DELETE FROM journal WHERE session=? AND seq<=?", (session, seq))
         self.files.journal(self.db, session)
@@ -124,8 +130,7 @@ class Session:
                 if event.type in LATEST:
                     self.db.execute("DELETE FROM journal WHERE session=? AND json_extract(event,'$.type')=? AND json_extract(event,'$.turn')=?",
                                     (self.id, event.type, event.turn))
-                self.db.execute("INSERT INTO journal VALUES(?,?,?)",
-                                (self.id, self.seq, json.dumps(asdict(event), ensure_ascii=False)))
+                self.manager.save_event(event)
                 self.db.commit()
             except BaseException:
                 self.db.rollback()
@@ -216,7 +221,9 @@ class Session:
                 if provider_id in known:
                     self.sent(row["id"])
                 else:
-                    self.db.execute("UPDATE deliveries SET status='queued' WHERE session=? AND id=?", (self.id, row["id"]))
+                    status = "queued" if self.manager.requeue_unconfirmed else "failed"
+                    self.db.execute("UPDATE deliveries SET status=? WHERE session=? AND id=?",
+                                    (status, self.id, row["id"]))
             running = last.get("status") == "inProgress"
             self.active = [v["clientId"] for v in last.get("items", []) if v.get("clientId")] if running else []
         if resume and self.previous in ("Working", "Waiting on owner", "Broken"):
@@ -280,11 +287,13 @@ class Session:
             if (self.state == "Working" and trigger == "owner" and not images and not getattr(self, "next_options", None)
                     and not getattr(self, "pending_config", None)
                     and self.rules == fingerprint(self.spec.instructions)):
+                self.db.execute("UPDATE deliveries SET status='sending' WHERE session=? AND id=?", (self.id, message_id))
                 if await self.adapter.steer(text, message_id):
                     self.sent(message_id)
                     self.emit(Event("turn.started", dict(message_ids=list(self.active), steered=True,
                                     model=self.adapter.model, effort=self.adapter.effort), turn=self.adapter.turn_id))
                     return True
+                self.db.execute("UPDATE deliveries SET status='queued' WHERE session=? AND id=?", (self.id, message_id))
             await self.drain()
             return True
 

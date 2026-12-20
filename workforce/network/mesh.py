@@ -13,6 +13,15 @@ from v2 import link as streaming
 LOG = logging.getLogger("maestro.network")
 
 
+async def worker_packet(sender, packet):
+    raw=streaming.packed(packet)
+    if len(raw)<=streaming.FRAME:
+        return await sender.send(packet)
+    async with sender.stream_lock:
+        for part in streaming.fragments(raw):
+            await sender.send({"worker_fragment":part})
+
+
 class Endpoint:
     def __init__(self, lib, broker, ice=(), relay=False):
         self.lib, self.broker, self.ice, self.relay = lib, broker, ice, relay
@@ -104,7 +113,7 @@ class Network:
         rid = "c_" + secrets.token_hex(12)
         future = self.commands[pid, rid] = asyncio.get_running_loop().create_future()
         try:
-            await sender.send({"command": command, "id": rid})
+            await worker_packet(sender,{"command":command,"id":rid})
             packet = await future
             if "error" in packet:
                 raise ValueError(packet["error"])
@@ -115,6 +124,7 @@ class Network:
     async def exchange(self, pid, link):
         sender = self.senders[pid] = streaming.Sender(link)
         receiver = streaming.Receiver()
+        receiver.worker_payload=streaming.Fragments()
         try:
             async with asyncio.TaskGroup() as tasks:
                 pump = tasks.create_task(sender.run())
@@ -123,6 +133,7 @@ class Network:
                 finally:
                     pump.cancel()
         finally:
+            receiver.worker_payload.close()
             receiver.close()
             self.senders.pop(pid, None)
             for (peer, _), future in list(self.commands.items()):
@@ -143,6 +154,12 @@ class Network:
                 peer = self.hub.registry.get(pid)
                 if not peer:
                     return
+                if "worker_fragment" in request:
+                    if peer["role"]!="worker":
+                        raise PermissionError
+                    request=receiver.worker_payload.join(request["worker_fragment"])
+                    if request is None:
+                        continue
                 if "events" in request:
                     if peer["role"] != "worker" or not self.events:
                         raise PermissionError
@@ -287,6 +304,12 @@ class Node:
                     raise ConnectionError
             else:
                 last = time.monotonic()
+                if "worker_fragment" in packet:
+                    if self.device["role"]!="worker":
+                        raise PermissionError
+                    packet=self.fragments.join(packet["worker_fragment"])
+                    if packet is None:
+                        continue
                 if "ack" in packet:
                     if self.manager:
                         streaming.acknowledge(self.manager, packet["ack"])
@@ -321,7 +344,7 @@ class Node:
             if self.device["role"] != "worker" or not self.command:
                 raise PermissionError("No command handler")
             reply["result"] = await self.command(packet["command"])
-            await self.sender.send(reply)
+            await worker_packet(self.sender,reply)
         except (ValueError, KeyError, TypeError, PermissionError, RuntimeError, OSError) as exc:
             await self.sender.send({"id": packet["id"], "result": None, "error": str(exc)[:180]})
 
@@ -338,7 +361,11 @@ class Node:
         self.pending[rid] = f, response
         try:
             async with response.timeout:
-                await link.send(dict(id=rid, request=message))
+                if message.get("op")=="session":
+                    response.timeout.reschedule(asyncio.get_running_loop().time()+180)
+                    await worker_packet(link,dict(id=rid,request=message))
+                else:
+                    await link.send(dict(id=rid, request=message))
                 result = await f
             if "error" in result:
                 raise ValueError(result["error"])

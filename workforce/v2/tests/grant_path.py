@@ -43,10 +43,17 @@ async def exercise(root, source):
                     repo=sprints.REPO, lead=leader["id"], team=[worker["id"]]))["id"]
     room = conversations.project_room(pid)
     sid = model.uid()
-    tree = prepare(root, pid, worker["id"], sid, sprints.REPO)
+    paired = "--paired" in sys.argv
+    if paired:
+        from ..host import _artifact, _checkout
+        source = delivery.export_bundle(sprints.REPO,None)
+        tree=_checkout(root,sid,dict(agent=worker["id"],project=pid,repo=sprints.REPO,readonly=False),
+                       dict(source,branch=sprints.BRANCH))
+    else:
+        tree = prepare(root, pid, worker["id"], sid, sprints.REPO)
     runtime = Runtime(SimpleNamespace(home=root, store=store, changed=lambda: None))
     try:
-        spec = SessionSpec(sid, worker["id"], room, cwd=tree, host="local", project=pid,
+        spec = SessionSpec(sid, worker["id"], room, cwd=tree, host="paired" if paired else "local", project=pid,
                            provider="claude" if worker["runtime"] == "Claude Code CLI" else "codex")
         assert await runtime.store.ensure(spec) == sid
 
@@ -98,7 +105,7 @@ async def exercise(root, source):
             prepared = tool(worker, "report", args, prepare_report=True)
             assert prepared["id"] == job and prepared["paths"] == [PACKAGE]
             refused(worker, "report", args)
-            receipt = await runtime.capture(sid, job, args["summary"])
+            receipt = await runtime.capture(sid, job, args["summary"],receipt=_artifact(tree) if paired else None)
             assert receipt["session_tip"] == tip and receipt["base"] == baseline
             receipts.append(receipt)
             assert tool(worker, "report", args)["status"] == "done"
@@ -119,7 +126,7 @@ async def exercise(root, source):
         assert current["state"] == "Completed"
         assert current["publication"]["revision"] == result["revision"]
         assert git(tree, "rev-parse", "HEAD") == tip
-        assert git(tree, "rev-parse", result["revision"] + "^{tree}") == git(tree, "rev-parse", "HEAD^{tree}")
+        assert git(delivery.cache(sprints.REPO), "rev-parse", result["revision"] + "^{tree}") == git(tree, "rev-parse", "HEAD^{tree}")
         assert git(upstream, "rev-parse", sprints.REF) == baseline
         print("PASS two committed reports, exact Leader sign-off, latest squash only and local integration")
     finally:

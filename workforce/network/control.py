@@ -220,6 +220,10 @@ class Hub:
         import asyncio
 
         op = request.get("op")
+        if op == "session":
+            if not self.registry.members(pid):
+                raise PermissionError
+            return await self.sessions.remote.handle(pid,request["data"])
         if op == "offers":
             return dict(
                 offers=self.registry.offers(pid), members=self.registry.members(pid)
@@ -361,8 +365,11 @@ def create_api(hub):
 
     @api.get("/rooms/{room}/output/{turn}/{item}")
     async def output(room: str, turn: str, item: str):
-        if not await hub.sessions.store.owns_output(room, turn, item):
+        row=await hub.sessions.store.output_session(room,turn,item)
+        if not row:
             raise HTTPException(404, "Unknown output")
+        if row["host"]!="local":
+            return await hub.sessions.remote.command(row["host"],dict(action="output",session=row["id"],turn=turn,item=item))
         return {"text": hub.sessions.manager.files.read(turn, item)}
 
     @api.get("/iphone")

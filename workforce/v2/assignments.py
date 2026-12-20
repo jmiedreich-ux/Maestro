@@ -62,9 +62,9 @@ def _ready(s, aid):
     check(available(agent), "Choose an agent with a running session host.")
     # A paired machine alone does not imply a live session host.
     if not agent.get("local"):
-        control = agent.get("control", {})
-        check(agent.get("host_id") and 0 <= time.time() - control.get("seen", 0) < 30,
-              "The worker host is offline.")
+        from network import machines
+        control=machines.auth(s,agent["host_id"])
+        check(control.get("desktop"),"Sign in to the desktop companion.")
         model.validate_host(control, model.engine(agent))
     model.require_model(s, model.engine(agent))
     return agent

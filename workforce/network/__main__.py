@@ -44,13 +44,12 @@ async def run(args):
         return
     if args.command == "node":
         info = json.loads(device.read_text())
-        node = mesh.Node(endpoint(args, info["broker"]), info)
+        peer = endpoint(args, info["broker"])
         if info["role"] == "worker":
             print("Worker starting", flush=True)
-            async with asyncio.TaskGroup() as group:
-                group.create_task(node.serve())
-                group.create_task(machine.supervise(node, home, args.allow_cli))
+            await machine.run_peer(peer, info, home, args.allow_cli)
         else:
+            node = mesh.Node(peer, info)
             runner = web.AppRunner(
                 console.application(node, args.port),
                 access_log=None,

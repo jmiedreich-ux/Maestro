@@ -1,14 +1,14 @@
 """Windows user-session companion for one service. No pairing secrets or listener."""
 
-import contextlib, hashlib, os, sys, json, base64, time, tempfile, threading, subprocess, shutil, uuid, re, ctypes, logging
-from pathlib import Path, PurePosixPath
+import asyncio, os, sys, json, time, tempfile, threading, subprocess, shutil, uuid, re, ctypes, logging
+from pathlib import Path
 from logging.handlers import RotatingFileHandler
 
 HOME = Path(__file__).resolve().parent
 sys.path.insert(0, str(HOME))
-import worker, relay, engines
+import worker, relay, engines, releases
 
-VERSION = "0.6.7"
+VERSION = releases.VERSION
 
 
 def exchange(folder, payload):
@@ -154,89 +154,6 @@ def discover():
     return info
 
 
-def checked(root, name):
-    rel = PurePosixPath(name)
-    if (
-        not name
-        or str(rel) != name
-        or rel.is_absolute()
-        or any(
-            v in ("..", ".")
-            or v.endswith((" ", "."))
-            or any(ch in v for ch in '\\:*?"<>|')
-            or os.path.isreserved(v)
-            for v in rel.parts
-        )
-    ):
-        raise ValueError("Invalid source name")
-    path = root / name
-    if path.resolve() != path or root not in path.parents:
-        raise ValueError("Outside working folder")
-    return path
-
-
-def project_folder(aid,pid):
-    if not relay.valid_id(aid) or not relay.valid_id(pid):
-        raise ValueError("Invalid project identity")
-    return HOME/"agents"/aid/"work"/pid/"workspace"
-
-
-def prepare(folder,source):
-    files={}
-    for name,encoded in source["files"].items():
-        checked(folder,name)
-        files[name]=base64.b64decode(encoded,validate=True)
-    return worker.project_tree(folder,source["base"],files)
-
-
-@contextlib.contextmanager
-def workspace(client,spec,job=None,lease=None,room=""):
-    if not spec:
-        with tempfile.TemporaryDirectory() as folder:
-            yield Path(folder),None
-        return
-    pid=spec["project"]
-    if client.aid!=spec["agent"]:
-        raise ValueError("Workspace identity changed")
-    folder=project_folder(client.aid,pid)
-    with worker.project_lock(folder):
-        if job and (job.get("paths") or job.get("pull")):
-            source=client.call("source",id=job["id"],lease=lease)
-        else:
-            source=client.call("workspace",project=pid,room=room,assignment=job.get("assignment","") if job else "")
-        yield prepare(folder,source),source
-
-
-def changes(tree, source, paths):
-    result = {}
-    for name in source["files"]:
-        if not checked(tree, name).is_file():
-            raise ValueError("Source deletion is not supported.")
-    for f in tree.rglob("*"):
-        if f.is_symlink() or f.is_junction():
-            raise ValueError("Unexpected link in source")
-        if not f.is_file():
-            continue
-        name = f.relative_to(tree).as_posix()
-        if name not in source["files"] and any(
-            part in ("obj", "bin", ".vs", "__pycache__")
-            for part in f.relative_to(tree).parts
-        ):
-            continue
-        if f.stat().st_size > 16000000 or f.stat().st_nlink != 1:
-            raise ValueError("Invalid source return")
-        content = base64.b64encode(f.read_bytes()).decode()
-        if content != source["files"].get(name):
-            if not any(name == k or name.startswith(k + "/") for k in paths):
-                raise ValueError("Outside approved scope: " + name)
-            result[name] = content
-    if not result:
-        return {}
-    if len(json.dumps(result)) > 135000:
-        raise ValueError("Return a smaller change. Working files retained.")
-    return result
-
-
 class Child:
     def __init__(self, folder, aid):
         self.folder, self.aid = folder, aid
@@ -247,47 +164,90 @@ class Child:
             raise PermissionError
         return exchange(self.folder, dict(agent=self.aid, op=op, data=data))
 
-    def perform_desktop(self, cfg, root, bundle, beat, lease):
-        job = bundle["job"]
-        spec = bundle["execution"]["route"]
-        paths = bundle["execution"]["approved_paths"]
-        cmd = engines.command(spec, engines.discover(), bundle.get("cli_options"))
-        spec=bundle.get("workspace_spec") or dict(agent=self.aid,project=job["project"])
-        with workspace(self,spec,job,lease) as (folder,source):
-            bundle["checkout"]=dict(folder=str(folder),revision=source["base"])
-            bundle["development"]=dict(host="Windows",approved_paths=paths,revision=source["base"])
-            return self.execute_project(cfg,folder,bundle,beat,cmd,source,paths)
 
-    def execute_project(self,cfg,root,bundle,beat,cmd,source,paths):
-        beat()
-        answer = worker.run_cli(
-            dict(
-                cfg,
-                command=cmd,
-                timeout=max(1, bundle["execution"]["deadline"] - time.time()) if bundle["execution"]["deadline"] else None,
-            ),
-            root,
-            bundle,
-            beat,
-        )
-        if paths:
+def workspace_status(rows):
+    from v2.worktrees import git
+    reported = {}
+    for aid, project, folder in rows:
+        tree = Path(folder)
+        if not project or not tree.resolve().is_relative_to(HOME / "sessions" / "work"):
+            continue
+        status = dict(path=str(tree), ready=False)
+        try:
+            if (tree / ".git").is_file():
+                status.update(revision=git(tree, "rev-parse", "HEAD"), ready=True)
+        except (OSError, ValueError) as exc:
+            status["error"] = type(exc).__name__
+        reported.setdefault(aid, {})[project] = status
+    return reported
+
+
+async def presence(folder, manager):
+    """Keep machine discovery and agent health independent of chat traffic."""
+    pool = {}
+    due = 0
+    try:
+        while True:
             try:
-                patch=changes(root,source,paths)
-                answer.update(changes=patch,base=source["base"])
-                if not patch and answer.get("ok",True):
-                    original={k:hashlib.sha256(base64.b64decode(v)).hexdigest() for k,v in source["files"].items()}
-                    answer["unchanged"]=hashlib.sha256(json.dumps(original,sort_keys=True).encode()).hexdigest()
-            except ValueError:
-                if answer.get("ok", True):
-                    raise
-                # Keep a blocked response intact even if no patch can be returned.
-        return answer
+                if time.monotonic() >= due:
+                    info = await asyncio.to_thread(discover)
+                    due = time.monotonic() + 300
+                reported = await asyncio.to_thread(workspace_status, [
+                    (s.spec.agent_id, s.spec.project, s.spec.cwd) for s in manager.rooms.values()])
+                data = dict(info, desktop=desktop(), workspaces=reported)
+                reply = await asyncio.to_thread(exchange, folder, dict(op="presence", data=data))
+                members = {aid for aid in reply["members"] if relay.valid_id(aid)}
+                for aid, (client, thread) in list(pool.items()):
+                    if aid not in members:
+                        client.stop.set()
+                    if not thread.is_alive():
+                        pool.pop(aid)
+                for aid in members - pool.keys():
+                    client = Child(folder, aid)
+                    cfg = dict(service="Maestro Desktop Companion", _sessions=True)
+                    thread = threading.Thread(target=worker.serve,
+                                              args=(client, cfg, client.stop), daemon=True)
+                    pool[aid] = (client, thread)
+                    thread.start()
+            except Exception as exc:
+                logging.warning("Presence unavailable (%s)", type(exc).__name__)
+            await asyncio.sleep(6)
+    finally:
+        for client, _ in pool.values():
+            client.stop.set()
+
+
+async def sessions(folder):
+    from v2.desktop import Companion
+    from v2.host import Host
+
+    async def upstream(payload):
+        return await companion.request(payload)
+
+    async def command(data):
+        await ready.wait()
+        return await host.command(data)
+
+    ready = asyncio.Event()
+    host = Host(HOME / "sessions", upstream, catalog=discover)
+    companion = Companion(folder, host.manager, command)
+    try:
+        async with asyncio.TaskGroup() as tasks:
+            if folder.name != "MaestroMachines-MaestroPeer":
+                tasks.create_task(presence(folder, host.manager))
+            tasks.create_task(companion.run())
+            await companion.online.wait()
+            await host.start()
+            ready.set()
+    finally:
+        await companion.close()
+        await host.close()
 
 
 def serve(service):
     import msvcrt
 
-    if not re.fullmatch("MaestroRuntime-[a-f0-9]{12}", service):
+    if service != "MaestroPeer" and not re.fullmatch("MaestroRuntime-[a-f0-9]{12}", service):
         raise ValueError("Select a paired service")
     folder = Path(os.environ["ProgramData"]) / ("MaestroMachines-" + service)
     if folder.resolve() != folder or not folder.is_dir():
@@ -310,66 +270,7 @@ def serve(service):
     )
     if candidates:
         os.environ["PATH"] = str(candidates[0].parent) + os.pathsep + os.environ["PATH"]
-    pool = {}
-    targets={}
-    sync_errors={}
-    refreshing={}
-    def preload(client,spec):
-        key=(client.aid,spec["project"])
-        try:
-            with workspace(client,spec):
-                sync_errors.pop(key,None)
-        except Exception as exc:
-            sync_errors[key]=type(exc).__name__
-    due = 0
-    while True:
-        try:
-            if time.time() > due:
-                info = discover()
-                due = time.time() + 300
-            reported={aid:{pid:dict(worker.project_status(project_folder(aid,pid)),error=sync_errors.get((aid,pid),""))
-                       for pid in projects} for aid,projects in targets.items()}
-            reply=exchange(folder, dict(op="presence",data=dict(info, desktop=desktop(),workspaces=reported)))
-            members=reply["members"]
-            targets=reply.get("workspaces",{})
-            for aid, (client, thread) in list(pool.items()):
-                if aid not in members:
-                    client.stop.set()
-                if not thread.is_alive():
-                    pool.pop(aid)
-            for aid in set(members) - pool.keys():
-                if not relay.valid_id(aid):
-                    continue
-                root = HOME / "agents" / aid
-                (root / "work").mkdir(parents=True, exist_ok=True)
-                client = Child(folder, aid)
-                cfg = dict(
-                    workspace_root=str(root / "work"),
-                    projects={},
-                    provision=True,
-                    service="Maestro Desktop Companion",
-                    managed=True,
-                )
-                thread = threading.Thread(
-                    target=worker.serve, args=(client, cfg, client.stop), daemon=True
-                )
-                pool[aid] = (client, thread)
-                thread.start()
-            for aid,projects in targets.items():
-                if aid not in pool:
-                    continue
-                for pid,spec in projects.items():
-                    status=reported.get(aid,{}).get(pid,{})
-                    if status.get("ready") and (not spec.get("revision") or spec["revision"]==status.get("revision")):
-                        continue
-                    thread=refreshing.get((aid,pid))
-                    if not thread or not thread.is_alive():
-                        thread=threading.Thread(target=preload,args=(pool[aid][0],spec),daemon=True)
-                        refreshing[(aid,pid)]=thread
-                        thread.start()
-        except Exception as exc:
-            logging.warning("Connection: %s", type(exc).__name__)
-        time.sleep(6)
+    asyncio.run(sessions(folder))
 
 
 if __name__ == "__main__":

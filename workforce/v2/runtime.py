@@ -33,7 +33,7 @@ async def maintain(hub):
 
 
 def available(a):
-    return bool(a.get("local") and a.get("enabled") and a.get("runtime") in ("Codex CLI", "Claude Code CLI")
+    return bool((a.get("local") or a.get("host_id")) and a.get("enabled") and a.get("runtime") in ("Codex CLI", "Claude Code CLI")
                 and a.get("control", {}).get("mode") == "running")
 
 
@@ -138,7 +138,14 @@ def transition(s, op, d):
     route = model.engine(a)
     model.require_model(s, route)
     # The local session host runs in this process, independent of the V1 worker heartbeat.
-    model.validate_host(dict(a["control"], seen=time.time(), **d.get("capabilities", {})), route)
+    host_id="" if a.get("local") else a["host_id"]
+    if host_id:
+        host=machines.auth(s,host_id)
+        if not d.get("remote_restore"):
+            model.check(host.get("desktop"),"Sign in to the desktop companion.")
+            model.validate_host(host,route)
+    else:
+        model.validate_host(dict(a["control"], seen=time.time(), **d.get("capabilities", {})), route)
     options = machines.settings_for(s, aid, route["runtime"])
     provider = "claude" if route["runtime"] == "Claude Code CLI" else "codex"
     if provider == "claude":
@@ -163,7 +170,7 @@ def transition(s, op, d):
                          docs["Memory.md"], docs.get("Leader Rules.md", ""))
     if repo:
         intro += "\nApproved delivery paths: " + (", ".join(grants) if grants and not readonly else "none")
-    info = dict(agent=aid, name=a["name"], repo=repo, readonly=readonly, provider=provider, model=route["model"], effort=route["level"], instructions=intro,
+    info = dict(host_id=host_id,agent=aid, name=a["name"], repo=repo, readonly=readonly, provider=provider, model=route["model"], effort=route["level"], instructions=intro,
                 options=options, project=(p or {}).get("id", ""))
     if restoring:
         return info
@@ -192,6 +199,8 @@ def labelled(author, at, text):
 
 class Runtime:
     def __init__(self, hub, factory=None):
+        from .remote import Remote
+        self.remote=Remote(self)
         self.hub = hub
         self.native = factory is None
         self.store = Store(hub.home, self.post)
@@ -219,10 +228,15 @@ class Runtime:
         self.network = None
 
     async def start(self, network):
+        self.loop=asyncio.get_running_loop()
         self.network = network
         await self.tools.start()
         network.events = self.events
         await self.store.recover()
+        for sid,aid,room,turn,ids in await self.store.remote_turns():
+            self.by_turn[sid,turn]=ids
+            self.active[sid]=dict(type="turn.started",room=room,session=sid,agent=aid,turn=turn,
+                                  data=dict(message_ids=ids))
         await asyncio.to_thread(self.hub.store.run,"v2_due",dict(startup=True))
         self.spawn(self.reminders())
         for sid, in self.manager.db.execute("SELECT id FROM bindings").fetchall():
@@ -239,13 +253,18 @@ class Runtime:
             try:
                 info = await asyncio.to_thread(self.hub.store.run, "v2_input",
                                                dict(room=row["room"], restore=row["agent"]))
-                if info:
+                if info and not info.get("host_id"):
                     folder = await asyncio.to_thread(worktrees.verify, self.manager.home, row, info)
                     specs[row["id"]] = self.tools.attach(self.spec(row["room"], info, row["id"], folder))
-            except (KeyError, ValueError):
+            except (KeyError, ValueError, PermissionError):
                 LOG.warning("Session no longer available for this participant")
         await self.manager.restore(lambda row: specs.get(row["id"]))
         for room, mid, aid, retry in await asyncio.to_thread(self.hub.store.run, "v2_pending", {}):
+            existing=await self.store.current(aid,room)
+            if existing and existing["host"]!="local":
+                if await self.store.was_sent(existing["id"],mid):
+                    self.spawn(self.remote.reconcile(existing,mid,retry))
+                    continue
             session = self.manager.rooms.get((aid, room))
             previous = self.manager.db.execute(
                 """SELECT d.status FROM deliveries d JOIN bindings b ON d.session=b.id
@@ -301,6 +320,10 @@ class Runtime:
 
     async def prepare(self, room, info, reset=False):
         old = await self.store.current(info["agent"], room)
+        if old and old["host"]!="local":
+            if old["state"] in ("Working","Waiting on owner","Starting"):
+                raise ValueError("Finish the current turn before changing machines.")
+            reset=True
         if old and old["provider"] != info["provider"]:
             reset = True
         if old and not reset:
@@ -381,6 +404,9 @@ class Runtime:
                     self.hub.changed()
                     self.spawn(self.wake())
                     return
+                if info.get("host_id"):
+                    await self.remote.deliver(room,mid,info,retry)
+                    return
                 current = self.manager.rooms.get((info["agent"], room))
                 if current and current.spec.provider != info["provider"]:
                     await current.close()
@@ -425,6 +451,9 @@ class Runtime:
                 binding["room"]!=session.spec.room_id or not session.adapter or
                 session.adapter.turn_id!=turn or not turn):
             raise PermissionError
+        return await self.apply_call(sid,binding,turn,tool,arguments,call_id,list(session.active))
+
+    async def apply_call(self,sid,binding,turn,tool,arguments,call_id,ids,receipt=None):
         # MCP clients may start their numeric request counters over after resume.
         call = turn + ":" + call_id
         created, prior = await self.store.record_call(sid,call,tool,arguments)
@@ -434,13 +463,13 @@ class Runtime:
             return prior
         try:
             data = dict(room=binding["room"],agent=binding["agent"],tool=tool,args=arguments,
-                        session=sid, turn=turn, ids=list(session.active))
+                        session=sid, turn=turn, ids=list(ids))
             async def apply(**extra):
                 return await asyncio.to_thread(self.hub.store.run, "v2_tool", dict(data,**extra))
             if tool == "report" and arguments["status"]=="done":
                 job = await apply(prepare_report=True)
                 if job.get("paths"):
-                    await self.capture(sid,job["id"],arguments["summary"])
+                    await self.capture(sid,job["id"],arguments["summary"],receipt=receipt)
             answer = await apply()
             if tool=="deliver":
                 from network import delivery
@@ -463,7 +492,7 @@ class Runtime:
             await self.store.record_call(sid,call,tool,arguments,{"error":str(exc)})
             raise
 
-    async def capture(self, sid, job, summary, checks=()):
+    async def capture(self, sid, job, summary, checks=(), receipt=None):
         from network import delivery
         binding = await self.store.lookup(sid)
         if binding["closed"]:
@@ -471,12 +500,16 @@ class Runtime:
         data = dict(agent=binding["agent"], session=sid, job=job, project=binding["project"])
         grant = await asyncio.to_thread(self.hub.store.run, "v2_artifact", data)
         _, _, branch = await asyncio.to_thread(delivery.setup, grant["repo"])
-        root = Path(binding["folder"])
-        tip = await asyncio.to_thread(worktrees.git, root, "rev-parse", "HEAD")
-        artifact = await asyncio.to_thread(delivery.session_artifact, root, grant["repo"], branch,
-                                           grant["paths"], summary, list(checks), job)
-        if tip != await asyncio.to_thread(worktrees.git,root,"rev-parse","HEAD"):
-            raise ValueError("The branch moved during delivery.")
+        if binding["host"]!="local":
+            from .remote import capture
+            tip,artifact=await asyncio.to_thread(capture,receipt,grant,branch,summary,checks,job)
+        else:
+            root = Path(binding["folder"])
+            tip = await asyncio.to_thread(worktrees.git, root, "rev-parse", "HEAD")
+            artifact = await asyncio.to_thread(delivery.session_artifact, root, grant["repo"], branch,
+                                               grant["paths"], summary, list(checks), job)
+            if tip != await asyncio.to_thread(worktrees.git,root,"rev-parse","HEAD"):
+                raise ValueError("The branch moved during delivery.")
         artifact.update(session=sid, session_tip=tip)
         if (await self.store.lookup(sid))["closed"]:
             raise ValueError("Session was closed while creating the receipt.")
@@ -489,6 +522,10 @@ class Runtime:
                 continue
             await self.store.delivered(item["session"], item["session_tip"])
             binding = await self.store.lookup(item["session"])
+            if binding["host"]!="local":
+                await self.store.authorize(item["session"],"delivery-"+revision)
+                self.spawn(self.remote.command(binding["host"],dict(action="delivered",session=item["session"],revision=revision)))
+                continue
             session = self.manager.rooms.get((binding["agent"], binding["room"]))
             if session and session.id == item["session"]:
                 await session.deliver("Delivery completed. New head: " + revision,
@@ -502,6 +539,8 @@ class Runtime:
             row = await self.store.lookup(sid)
             if row["room"] != room or row["closed"]:
                 raise RuntimeError("This session is no longer active.")
+            if row["host"]!="local":
+                return await self.remote.control(row,data,device)
             session = self.manager.rooms.get((row["agent"], room))
             if not session and data.get("action")=="new" and row["host"]=="local":
                 if row["state"] in ("Working","Waiting on owner","Starting"):
@@ -562,13 +601,23 @@ class Runtime:
     async def events(self, peer, events):
         batch = [asdict(e) if not isinstance(e, dict) else e for e in events]
         async with self.lock:
+            stale={}
             for sid in {v["session"] for v in batch}:
                 binding = await self.store.lookup(sid)
+                if peer!="local":
+                    if binding["closed"]:
+                        if binding["host"]!=peer:
+                            raise PermissionError
+                        stale[sid]=max(e["seq"] for e in batch if e["session"]==sid)
+                        continue
+                    if any(e["session"]==sid and e["type"]=="turn.started" for e in batch):
+                        await self.remote.info(peer,sid)
                 if binding["host"] != peer or any(e["room"] != binding["room"] for e in batch if e["session"] == sid):
                     raise PermissionError
                 for e in batch:
                     if e["session"] == sid:
                         e["agent"]=binding["agent"]
+            batch=[e for e in batch if e["session"] not in stale]
             for e in batch:
                 k = e["session"], e["item"]
                 if e["type"] == "item.started":
@@ -583,6 +632,7 @@ class Runtime:
                 elif e["type"] == "item.completed":
                     self.steps.pop(k, None)
             ack = await self.store.ingest(batch)
+            ack.update(stale)
             if any(e["type"] in ("request.opened","request.closed") for e in batch):
                 self.hub.changed()
             for e in batch:

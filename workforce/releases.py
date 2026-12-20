@@ -1,11 +1,40 @@
-"""Runtime releases are built from three fixed modules on the paired server."""
+"""Worker dashboard updates and the separately packaged Windows session host."""
 
 import hashlib, json, re
 from pathlib import Path
 
 FILES = ("worker.py", "engines.py", "relay.py")
-VERSION = "0.6.8"
+VERSION = "0.7.0"
 ROOT = Path(__file__).resolve().parent
+HOST_MODULES = ("__init__", "base", "manager", "host", "team_tools", "link", "desktop",
+                "codex", "claude", "decisions", "host_files", "worktrees", "versions")
+
+
+def host_sources(root=ROOT):
+    """Only explicitly named program files can enter an installer or upgrade."""
+    windows = root / "windows" if (root / "windows" / "build.py").is_file() else root
+    modules = HOST_MODULES + (("qwen",) if (root / "v2/qwen.py").is_file() else ())
+    paths = {f"v2/{m}.py": root / "v2" / (m + ".py") for m in modules}
+    paths.update({name: windows / name for name in ("companion.py", "requirements.txt")})
+    return paths
+
+
+def host_record(root=ROOT):
+    files = {}
+    for name, path in host_sources(root).items():
+        source = path.read_text(encoding="utf8")
+        if name.endswith(".py"):
+            compile(source, name, "exec")
+        files[name] = hashlib.sha256(source.encode("utf8")).hexdigest()
+    return {"version": VERSION, "sha256": files}
+
+
+def verify_host(root=ROOT):
+    files = host_sources(root)
+    manifest = files["companion.py"].with_name("host-release.json")
+    if json.loads(manifest.read_text(encoding="utf8")) != host_record(root):
+        raise ValueError("Windows session host integrity check failed")
+    return dict(files, **{"host-release.json": manifest})
 
 
 def fingerprint(files):
@@ -51,8 +80,12 @@ def published():
 
 
 if __name__ == "__main__":
+    host = host_record()
     package = bundle()
     package.pop("files")
     (ROOT / "release.json").write_text(
         json.dumps(package, indent=2) + "\n", encoding="utf-8"
+    )
+    (ROOT / "windows/host-release.json").write_text(
+        json.dumps(host, indent=2) + "\n", encoding="utf-8"
     )

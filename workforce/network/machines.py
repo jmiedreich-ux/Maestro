@@ -220,6 +220,8 @@ def route(store, s, owner, request, artifact=None):
     aid = request.get("agent")
     op = request["op"]
     d = request.get("data", {})
+    if op == "session":
+        return {"owner":owner}
     if op == "presence":
         tools = {
             k: k for k in ("Codex CLI", "Claude Code CLI") if k in d.get("tools", [])
@@ -366,6 +368,15 @@ def exchange(store, run, key, payload):
         return run("machine_call", dict(request=payload), key)
 
     job = call()
+    if op == "session":
+        import asyncio
+        runtime=store.sessions
+        future=asyncio.run_coroutine_threadsafe(runtime.remote.handle("win:"+job["owner"], data),runtime.loop)
+        try:
+            return future.result(120)
+        except TimeoutError:
+            future.cancel()
+            raise ValueError("Machine request timed out.")
     if op not in ("workspace", "source"):
         return job
     if not job["repository"]:

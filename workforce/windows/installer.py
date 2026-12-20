@@ -6,6 +6,7 @@ import json, os, shutil, subprocess, sys, time
 from pathlib import Path
 from relay import pair, valid_id, decode
 from worker import Client
+import releases
 
 HERE = Path(__file__).resolve().parent
 SYSTEM = Path(os.environ["SystemRoot"]) / "System32"
@@ -90,6 +91,80 @@ def wait_for(name, target):
     )
 
 
+def desktop_folder(service):
+    """Create a private service/desktop exchange, never broaden an existing ACL."""
+    if service != "MaestroPeer" and not (
+        service.startswith("MaestroRuntime-") and valid_id(service.removeprefix("MaestroRuntime-"))
+    ):
+        raise ValueError("Unexpected desktop service name.")
+    base = Path(os.environ["ProgramData"])
+    folder = base / ("MaestroMachines-" + service)
+    if not base.is_absolute() or folder.resolve() != folder or folder.is_junction() or folder.is_symlink():
+        raise ValueError("Use a local desktop exchange folder without links.")
+    # Elevation can use another account. Grant access only to the Windows
+    # shell in this session, never to the account that typed the UAC password.
+    USER.GetShellWindow.restype = W.HWND
+    USER.GetWindowThreadProcessId.argtypes = [W.HWND, C.POINTER(W.DWORD)]
+    pid = W.DWORD()
+    shell = USER.GetShellWindow()
+    if not shell or not USER.GetWindowThreadProcessId(shell, C.byref(pid)):
+        raise OSError("Sign in to the Windows desktop and run setup from that session.")
+    setup = r"""
+$ErrorActionPreference = 'Stop'
+$path = $env:MAESTRO_INSTALL_EXCHANGE
+$shell = Get-Process -Id ([int]$env:MAESTRO_SHELL_PID) -IncludeUserName
+if ($shell.SessionId -ne [Diagnostics.Process]::GetCurrentProcess().SessionId) { throw 'Wrong desktop' }
+$sid = [Security.Principal.SecurityIdentifier]
+$desktop = [Security.Principal.NTAccount]::new($shell.UserName).Translate($sid)
+$service = [Security.Principal.NTAccount]::new('NT SERVICE', $env:MAESTRO_INSTALL_SERVICE).Translate($sid)
+$system = [Security.Principal.SecurityIdentifier]::new('S-1-5-18')
+$admins = [Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')
+$allowed = @($desktop.Value, $service.Value, $system.Value, $admins.Value)
+if (-not [IO.Directory]::Exists($path)) {
+    $acl = [Security.AccessControl.DirectorySecurity]::new()
+    $acl.SetAccessRuleProtection($true, $false)
+    $acl.SetOwner($admins)
+    foreach ($account in @($system, $admins, $desktop, $service)) {
+        $rights = if ($account -eq $desktop -or $account -eq $service) { 'Modify' } else { 'FullControl' }
+        $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+            $account, $rights, 'ContainerInherit, ObjectInherit', 'None', 'Allow'))
+    }
+    # Windows PowerShell uses the .NET Framework overload that sets the
+    # security descriptor when the directory is created.
+    [void][IO.Directory]::CreateDirectory($path, $acl)
+}
+$target = [IO.DirectoryInfo]::new($path)
+if ($target.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected link' }
+$actual = $target.GetAccessControl()
+if (-not $actual.AreAccessRulesProtected -or $actual.GetOwner($sid).Value -notin $allowed) {
+    throw 'Unprotected desktop folder'
+}
+$granted = @{}
+foreach ($rule in $actual.GetAccessRules($true, $true, $sid)) {
+    $id = $rule.IdentityReference.Value
+    if ($rule.AccessControlType -ne 'Allow' -or $id -notin $allowed) { throw 'Unexpected access rule' }
+    if ($rule.PropagationFlags -eq 'None' -and
+        ($rule.InheritanceFlags -band 3) -eq 3 -and
+        ($rule.FileSystemRights -band [Security.AccessControl.FileSystemRights]::Modify) -eq
+           [Security.AccessControl.FileSystemRights]::Modify) {
+        $granted[$id] = $true
+    }
+}
+if (-not $granted[$desktop.Value] -or -not $granted[$service.Value]) { throw 'Desktop access unavailable' }
+"""
+    result = subprocess.run(
+        [str(SYSTEM / "WindowsPowerShell/v1.0/powershell.exe"), "-NoProfile",
+         "-NonInteractive", "-WindowStyle", "Hidden", "-Command", setup],
+        env=dict(os.environ, MAESTRO_INSTALL_EXCHANGE=str(folder),
+                 MAESTRO_SHELL_PID=str(pid.value), MAESTRO_INSTALL_SERVICE=service),
+        stdin=subprocess.DEVNULL, capture_output=True, timeout=45,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    )
+    if result.returncode or not folder.is_dir() or folder.resolve() != folder:
+        raise OSError(f"Cannot verify private access to {folder}. Check the desktop user and service account. Existing permissions were left unchanged.")
+    return folder
+
+
 def remove():
     name = HERE.name
     if (
@@ -111,6 +186,8 @@ def remove():
 
 
 def install():
+    releases.published()
+    programs = releases.verify_host()
     if (
         message(
             "Copy a Windows pairing code from your Maestro dashboard first.\n\nUse the code on the clipboard to install an automatic Windows service on this PC? Only use a code from your own server. No shared drive or account password is required.",
@@ -130,7 +207,9 @@ def install():
         )
     if (
         message(
-            "Connect this PC to " + details["server"] + " for agent " + expected + "?",
+            "Connect this PC to " + details["server"] + " for agent " + expected + "?\n\n"
+            "The service and signed-in desktop user will share a new private folder in ProgramData. "
+            "Only those accounts, SYSTEM and local administrators can access it.",
             36,
         )
         != 6
@@ -153,13 +232,18 @@ def install():
     )
     created = False
     try:
+        (root / "v2").mkdir()
+        for name_in_package, source in programs.items():
+            shutil.copy2(source, root / name_in_package)
         for f in HERE.iterdir():
-            if f.is_file() and f.name not in (
+            if f.is_file() and f.name not in programs and f.name not in (
                 "Setup.cmd",
                 "binding.key",
                 "runtime.json",
             ):
                 shutil.copy2(f, root / f.name)
+        releases.verify_host(root)
+        releases.verify(releases.bundle(root), releases.published())
         sc(
             "create",
             name,
@@ -196,6 +280,7 @@ def install():
             "*S-1-5-32-544:(OI)(CI)F",
             account + ":(OI)(CI)RX",
         )
+        desktop_folder(name)
         data.mkdir()
         run("icacls.exe", data, "/grant:r", account + ":(OI)(CI)M")
         for sub in ("work", "messages", "jobs"):
@@ -224,7 +309,8 @@ def install():
             shutil.rmtree(root, ignore_errors=True)
         raise
     message(
-        f"{name} is running and will start at boot. Check the agent in Workforce.\n\nFolder: {root}\n\nThis worker uses local mailboxes until a CLI adapter is configured. Host inventory agents run directly."
+        f"{name} is running and will start at boot. Check the agent in Workforce.\n\nFolder: {root}\n\n"
+        "Inventory runs through the service. Start the matching Desktop Companion as the signed-in user for CLI sessions."
     )
 
 

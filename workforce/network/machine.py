@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import os
 import platform
 import threading
 from pathlib import Path
@@ -33,6 +34,45 @@ class PeerClient:
         except TimeoutError:
             future.cancel()
             raise ConnectionError("Peer timeout")
+
+
+async def run_peer(endpoint, info, home, allow_cli):
+    from .mesh import Node
+
+    async def upstream(payload):
+        return await node.request(dict(op="session", data=payload))
+
+    host = manager = None
+    if allow_cli:
+        if os.name == "nt" and home == Path(os.environ["ProgramFiles"]) / "MaestroPeer":
+            from v2.desktop import Bridge
+            folder = Path(os.environ["ProgramData"]) / "MaestroMachines-MaestroPeer"
+            if folder.is_dir() and folder.resolve() == folder:
+                host = manager = Bridge(folder, upstream)
+            else:
+                logging.warning("Desktop exchange unavailable. Worker health only.")
+        else:
+            from v2.host import Host
+            host = Host(home / "sessions", upstream)
+            manager = host.manager
+
+    async def command(data):
+        await ready.wait()
+        return await host.command(data)
+
+    ready = asyncio.Event()
+    node = Node(endpoint, info, manager=manager, command=command if host else None)
+    try:
+        async with asyncio.TaskGroup() as group:
+            group.create_task(node.serve())
+            group.create_task(supervise(node, home, allow_cli))
+            if host:
+                await node.online.wait()
+                await host.start()
+                ready.set()
+    finally:
+        if host:
+            await host.close()
 
 
 async def supervise(node, home, allow_cli=False):
@@ -90,6 +130,8 @@ async def supervise(node, home, allow_cli=False):
                         transport="files",
                         service="Maestro Network",
                         managed=allow_cli,
+                        _sessions=True,
+                        _allow_cli=allow_cli,
                     )
                     stop = threading.Event()
                     client = PeerClient(node, cfg.pop("key"))

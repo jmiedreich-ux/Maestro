@@ -111,7 +111,13 @@ class Client:
             },
         )
         try:
-            with self.http.open(request, timeout=8) as r:
+            # A hub session call can spend 120 seconds producing a Git bundle
+            # or applying a tool. Keep fast failure for enrollment and polling.
+            session = (op == "fabric" and kwargs.get("action") == "machine"
+                       and isinstance(kwargs.get("payload"), dict)
+                       and kwargs["payload"].get("op") == "session")
+            timeout = 130 if session and kwargs["payload"]["data"].get("action") != "poll" else 8
+            with self.http.open(request, timeout=timeout) as r:
                 return json.load(r)
         except HTTPError as e:
             if e.code >= 500:
@@ -342,8 +348,7 @@ def profiles(cfg):
     return options
 
 
-def execute(client, cfg, pool=None):
-    routes = profiles(cfg)
+def sync_mailbox(client, cfg):
     if cfg.get("provision"):
         assigned = client.call("identity")["projects"]
         for project in assigned:
@@ -367,6 +372,12 @@ def execute(client, cfg, pool=None):
         and (not item.get("shared") or Path(item["shared"]).is_dir())
     }
     relay.exchange(client, cfg, ready)
+    return projects, ready
+
+
+def execute(client, cfg, pool=None):
+    routes = profiles(cfg)
+    projects, ready = sync_mailbox(client, cfg)
     if pool is False:
         return False
     bundle = client.call(
@@ -383,7 +394,8 @@ def execute(client, cfg, pool=None):
         return False
     selected = next((item for route, item in routes if route == bundle["job"]["engine"]),None)
     if selected is None:
-        if not bundle.get("execution") or not (isinstance(client,HostClient) or hasattr(client,"perform_desktop")):raise ValueError("Unsupported runtime override")
+        if not bundle.get("execution") or not isinstance(client, HostClient):
+            raise ValueError("Unsupported runtime override")
         selected=cfg
     config = {**cfg, **selected, "transport": selected.get("transport", "cli")}
     args = (client, config, projects, bundle)
@@ -413,8 +425,8 @@ def perform(client, cfg, projects, bundle):
             )
         if item.get("shared"):
             bundle["shared"] = str(Path(item["shared"]).resolve())
-        if bundle.get("execution") and hasattr(client,"perform_desktop"):
-            answer=client.perform_desktop(cfg,root,bundle,beat,auth["lease"])
+        if cfg.get("_sessions") and cfg["runtime"] == "Host inventory":
+            answer = {"result": inventory(root)}
         elif bundle.get("execution") and isinstance(client,HostClient) and hasattr(client.store,"perform_scope"):
             answer=client.store.perform_scope(cfg,root,bundle,beat)
         elif cfg["runtime"] == "Host inventory":
@@ -537,7 +549,7 @@ def controlled(client, cfg, stop):
                     and cfg["_updater"].check(client)
                 ):
                     return
-                tools = engines.discover()
+                tools = engines.discover() if cfg.get("_allow_cli", True) else {}
                 reply = client.call(
                     "sync",
                     tools=tools,
@@ -550,11 +562,27 @@ def controlled(client, cfg, stop):
                     cfg["_updater"].ready()
                 if "check" in reply:
                     req = reply["check"]
+                    if not cfg.get("_allow_cli", True):
+                        client.call("checked", request=req["id"], result="CLI execution is disabled on this worker.")
+                        continue
                     try:
                         result = engines.probe(req["route"], tools, req["live"])
                     except ValueError:
                         result = "CLI no longer available."
                     client.call("checked", request=req["id"], result=result)
+                    continue
+                if cfg.get("_sessions"):
+                    # Network execution belongs to the persistent session host.
+                    # This loop retains enrollment, health, updates and mailbox sync.
+                    actual = "Stopped" if reply["mode"] == "stopped" else "Running"
+                    route = reply.get("route") if reply["mode"] == "running" else cfg
+                    if reply["mode"] != "stopped" and route and route.get("runtime") == "Host inventory":
+                        inventory_cfg = dict(cfg, runtime="Host inventory", profiles=[], revision=reply["revision"],
+                                             model=route.get("model", ""), level=route.get("level", ""))
+                        execute(client, inventory_cfg)
+                    elif cfg.get("relay_root"):
+                        sync_mailbox(client, cfg)
+                    stop.wait(2)
                     continue
                 if generation != reply["revision"]:
                     if running:
@@ -636,6 +664,7 @@ class LocalAgents:
                     workspace_root=str(root / "work"),
                     relay_root=str(root / "messages"),
                     service="Maestro server",
+                    _sessions=getattr(self.store, "sessions", None) is not None,
                     provision=True,
                     projects={},
                     managed=True,
@@ -651,6 +680,135 @@ class LocalAgents:
         self.stop.set()
         for thread in self.threads.values():
             thread.join(timeout=1)
+
+
+def session_request(client, payload):
+    """Send one logical session packet over the existing certificate-pinned worker route."""
+    import base64
+
+    def send(data):
+        return client.call("fabric", action="machine", payload=dict(op="session", data=data))
+
+    size = 96000
+    raw = json.dumps(payload, separators=(",", ":")).encode("ascii")
+    # Client.call serializes with spaces. Measure that representation too.
+    if len(json.dumps(payload)) < 125000:
+        result = send(payload)
+    else:
+        body = base64.b64encode(raw).decode("ascii")
+        total = (len(body) + size - 1) // size
+        rid = uuid.uuid4().hex
+        for index in range(total):
+            result = send(dict(action="part", id=rid, index=index, total=total,
+                               body=body[index * size:(index + 1) * size]))
+            if index + 1 < total and result != {}:
+                raise ValueError("Unexpected session upload response.")
+    if isinstance(result, dict) and "chunked" in result:
+        count = result["total"]
+        if type(count) is not int or not 1 <= count <= 2048:
+            raise ValueError("Invalid session reply size.")
+        body = bytearray()
+        for index in range(count):
+            piece = send(dict(action="read", id=result["chunked"], index=index))["body"]
+            if not isinstance(piece, str) or not 0 < len(piece) <= size:
+                raise ValueError("Invalid session reply fragment.")
+            body.extend(piece.encode("ascii"))
+        return json.loads(base64.b64decode(body, validate=True))
+    return result
+
+
+async def desktop_sessions(client, folder, stop):
+    import asyncio
+    from dataclasses import asdict
+    from v2 import link
+    from v2.desktop import Bridge
+
+    async def upstream(payload):
+        return await asyncio.to_thread(session_request, client, payload)
+
+    bridge = Bridge(folder, upstream)
+
+    async def submit(peer, batch):
+        result = await upstream(dict(action="events", events=[asdict(e) for e in batch]))
+        return result["ack"]
+
+    async def publish():
+        while not stop.is_set():
+            try:
+                await link.local(bridge, submit)
+            except (OSError, ValueError, KeyError, TypeError):
+                await asyncio.sleep(2)
+
+    async def execute_command(packet):
+        response = dict(action="result", id=packet["id"], result=None)
+        try:
+            response["result"] = await bridge.command(packet["command"])
+        except (OSError, ValueError, RuntimeError, KeyError, TypeError) as exc:
+            response["error"] = str(exc)[:180] or "Desktop companion unavailable."
+        while not stop.is_set():
+            try:
+                await upstream(response)
+                return
+            except OSError:
+                await asyncio.sleep(1)
+            except ValueError:
+                return
+
+    async def poll():
+        pending = {}
+        try:
+            while not stop.is_set():
+                try:
+                    for key in list(pending):
+                        if pending[key].done():
+                            pending.pop(key).result()
+                    if len(pending) < 16:
+                        packet = await upstream(dict(action="poll", online=bridge.online.is_set()))
+                        if packet and "command" in packet and packet["id"] not in pending:
+                            pending[packet["id"]] = asyncio.create_task(execute_command(packet))
+                            continue
+                    await asyncio.sleep(.4 if bridge.online.is_set() else 2)
+                except (OSError, ValueError, KeyError, TypeError):
+                    await asyncio.sleep(2)
+        finally:
+            for task in pending.values():
+                task.cancel()
+            await asyncio.gather(*pending.values(), return_exceptions=True)
+
+    await bridge.start()
+    tasks = [asyncio.create_task(fn()) for fn in (poll, publish)]
+    try:
+        while not stop.is_set():
+            for task in tasks:
+                if task.done():
+                    task.result()
+                    return
+            await asyncio.sleep(.25)
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await bridge.close()
+
+
+def desktop_service(client, cfg, stop):
+    import asyncio
+    import logging
+    import re
+    name = cfg.get("service", "")
+    if not re.fullmatch("MaestroRuntime-[a-f0-9]{12}", name):
+        return
+    folder = Path(os.environ["ProgramData"]) / ("MaestroMachines-" + name)
+    while not stop.is_set():
+        try:
+            if folder.is_dir() and folder.resolve() == folder:
+                asyncio.run(desktop_sessions(client, folder, stop))
+        except ImportError:
+            logging.warning("Desktop session support requires the updated runtime package.")
+            return
+        except Exception as exc:
+            logging.warning("Desktop link unavailable (%s)", type(exc).__name__)
+        stop.wait(5)
 
 
 def desktop_bridge(client,cfg,stop):
@@ -669,9 +827,12 @@ def desktop_bridge(client,cfg,stop):
                     try:
                         msg=json.loads(path.read_text(encoding="utf8"))
                         if abs(time.time()-msg["at"])>60:raise ValueError("Expired")
+                        if msg["payload"].get("op") not in ("presence", "sync", "checked", "identity",
+                                                            "workspace", "receive", "send", "ack"):
+                            raise ValueError("Use the authenticated desktop connection.")
                         response=client.call("fabric",action="machine",payload=msg["payload"])
                         result=dict(ok=True,response=response)
-                    except (KeyError,ValueError,TypeError) as exc:result=dict(ok=False,error=str(exc)[:180])
+                    except (KeyError,ValueError,TypeError,AttributeError) as exc:result=dict(ok=False,error=str(exc)[:180])
                     relay.put(dest,result)
                 path.unlink(missing_ok=True)
             for path in folder.glob("*.response"):
@@ -684,9 +845,21 @@ def serve(client, cfg, stop=None):
     stop = stop or threading.Event()
     client.stop = stop
     updater = cfg.get("_updater")
+    if os.name == "nt" and cfg.get("certificate") and updater:
+        # This runs during the supervisor's trial, before Updater.ready().
+        # Reject a worker-only update on an old host so rollback keeps its
+        # current worker active instead of advertising an unusable desktop.
+        import releases
+        if not hasattr(releases, "verify_host"):
+            raise RuntimeError("Use the full Windows Upgrade package before updating the worker.")
+        releases.verify_host()
+        from v2.desktop import Bridge
     client.fabric_guide = bool(cfg.get("certificate") and updater and not updater.probe)
     if os.name=="nt" and client.fabric_guide:
+        cfg["_sessions"] = True
         threading.Thread(target=desktop_bridge,args=(client,cfg,stop),daemon=True).start()
+        threading.Thread(target=desktop_service, args=(client, cfg, stop), daemon=True,
+                         name="Maestro desktop sessions").start()
     if cfg.get("workspace_root") and (
         client.fabric_guide or getattr(client, "fabric", False)
         or getattr(getattr(client, "store", None), "library", None)
@@ -717,7 +890,7 @@ def serve(client, cfg, stop=None):
 
 
 def serve_runtime(client,cfg,stop):
-    if cfg.get("managed") or cfg.get("certificate"):
+    if cfg.get("_sessions") or cfg.get("managed") or cfg.get("certificate"):
         return controlled(client, cfg, stop)
     running = set()
     with ThreadPoolExecutor(max_workers=8) as pool:

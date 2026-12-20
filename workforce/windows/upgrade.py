@@ -1,4 +1,4 @@
-"""One-time upgrade for the original per-agent Windows services."""
+"""Install a matched host and worker without replacing the service identity."""
 
 import ctypes as C
 import json, shutil, subprocess, sys, time
@@ -6,7 +6,7 @@ from pathlib import Path
 
 BASE = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE))
-from installer import PROGRAMS, SHELL, message, sc, state, wait_for
+from installer import PROGRAMS, SHELL, desktop_folder, message, sc, state, wait_for
 import releases, supervisor
 
 PROGRAM_FILES = (
@@ -27,23 +27,31 @@ def update(root):
         or root.resolve().parent != PROGRAMS.resolve()
     ):
         raise ValueError("Unexpected installation location")
-    if (root / "supervisor.py").exists():
-        message(name + " already supports updates. Open Workforce in Maestro.")
-        return
+    programs = (*PROGRAM_FILES, *releases.verify_host(BASE))
+    package = releases.published()
+    for target in (root / "v2", *(root / filename for filename in programs)):
+        if target.is_symlink() or target.is_junction():
+            raise ValueError("Unexpected program path")
+    installed = supervisor.read(root / "release.json", None)
+    if releases.valid(installed) and tuple(map(int, installed["version"].split("."))) > tuple(map(int, releases.VERSION.split("."))):
+        raise ValueError("The installed host is newer than this upgrade.")
     if state(name) != 4:
         raise ValueError("Start the existing service first.")
     if (
         message(
-            f"Upgrade {name} to {releases.VERSION}?\n\nPause its projects and let all assignments finish first. The service will restart. The existing key, settings and work will be kept.",
+            f"Upgrade {name} to {releases.VERSION}?\n\nPause its projects and let all assignments finish first. "
+            "The service will restart. The existing key, settings and work will be kept. "
+            "If missing, setup creates a private ProgramData folder for the service, signed-in user, SYSTEM and local administrators.",
             36,
         )
         != 6
     ):
         return
-    package = releases.published()
+    desktop_folder(name)  # Fail before stopping the service if desktop access cannot be verified.
     backup = root / ("before-update-" + str(time.time_ns()))
     backup.mkdir()
-    for filename in PROGRAM_FILES:
+    (backup / "v2").mkdir()
+    for filename in programs:
         target = root / filename
         if target.is_symlink() or target.is_junction():
             raise ValueError("Unexpected program path")
@@ -52,8 +60,10 @@ def update(root):
     sc("stop", name)
     wait_for(name, 1)
     try:
-        for filename in PROGRAM_FILES:
+        (root / "v2").mkdir(exist_ok=True)
+        for filename in programs:
             shutil.copyfile(BASE / filename, root / filename)
+        releases.verify_host(root)
         supervisor.validate(root, package)
         check = subprocess.run(
             [
@@ -78,7 +88,7 @@ def update(root):
         if state(name) != 1:
             sc("stop", name, allow=True)
             wait_for(name, 1)
-        for filename in PROGRAM_FILES:
+        for filename in programs:
             saved = backup / filename
             if saved.exists():
                 shutil.copyfile(saved, root / filename)
@@ -92,7 +102,8 @@ def update(root):
         )
         return
     message(
-        f"{name} updated to {releases.VERSION}. Check the runtime version under Workforce."
+        f"{name} updated to {releases.VERSION}. Start the matching Desktop Companion as the signed-in "
+        "user and check both versions in Maestro."
     )
 
 
