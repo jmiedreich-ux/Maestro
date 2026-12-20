@@ -287,7 +287,6 @@ def route(store, s, owner, request, artifact=None):
         "identity",
         "beat",
         "finish",
-        "answer",
         "checked",
         "receive",
         "send",

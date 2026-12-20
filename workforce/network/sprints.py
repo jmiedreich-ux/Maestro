@@ -10,7 +10,7 @@ from . import github_link as gh
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = Path.home() / ".local/share/maestro-network-live/network-sprints.git"
 REPO = gh.OWNER + "/Maestro"
-BRANCH = "feature/maestro-network"
+BRANCH = "feature/maestro-workforce-v2"
 REF = "refs/heads/" + BRANCH
 URL = "https://github.com/" + REPO + ".git"
 BASE = "fa1c678a7813360f86ddcb805a6f2b0bad30ad9d"
@@ -26,10 +26,27 @@ FILES = (
     "release.json",
     "windows/README.md",
     "windows/companion.py",
+    "network/__main__.py",
+    "network/preview.py",
+    "network/mesh.py",
+    "v2/__init__.py",
+    "v2/__main__.py",
+    "v2/base.py",
+    "v2/manager.py",
+    "v2/host_files.py",
+    "v2/link.py",
+    "v2/codex.py",
+    "v2/decisions.py",
+    "v2/runtime.py",
+    "v2/store.py",
+    "v2/versions.py",
+    "v2/terminal.py",
+    "v2/ui/session.css",
+    "v2/ui/session.js",
 ) + tuple(
     "network/" + f
     for f in """
-AUTHORITY.md authority.py settings_files.py COMMUNICATIONS.md conversation_view.py recap.py closeout.py iphone.py maestro-sw.js requirements.txt workspaces.py agent_files.py leader_session.py OPERATIONS.md machines.py crew.py development.py coordination.py project_chat.py knowledge.py capacity.py reliability.py compare_leader.py acceptance.py FIDELITY.md verify_evidence.py evidence.py investigation.py judgment.py operations.py handbooks.py governance.py delivery.py operations.js topics.py providers.py source_review.py specialists.py deferred.py agent_skills.py components.py enrichment.py LIBRARY.md library.py library.js stewards.py fabric_files.py machine.py console.py context.py control.py conversations.py dialogue.py github.js github_link.py
+AUTHORITY.md authority.py settings_files.py COMMUNICATIONS.md conversation_view.py recap.py closeout.py iphone.py maestro-sw.js requirements.txt workspaces.py agent_files.py leader_session.py OPERATIONS.md machines.py crew.py development.py coordination.py project_chat.py knowledge.py capacity.py reliability.py compare_leader.py acceptance.py FIDELITY.md verify_evidence.py evidence.py investigation.py judgment.py operations.py handbooks.py governance.py delivery.py operations.js topics.py providers.py source_review.py specialists.py deferred.py agent_skills.py components.py enrichment.py LIBRARY.md library.py library.js stewards.py fabric_files.py machine.py console.py context.py control.py conversations.py github.js github_link.py
 network.js leadership.py login.css login.html login.js native/peer.cpp review.css review.js
 sign-out.html sign-out.js talk_api.py talk.css reading.js talk.js sprints.py SPRINTS.md
 """.split()

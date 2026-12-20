@@ -1285,7 +1285,9 @@ window.talk = (() => {
     const log = $("#tc-log");
     if (!log) return;
     const root = thread&&findMessage(thread);
-    $("#tc-thread").innerHTML = thread ? action("back", "← Back to conversation") : "";
+    const header=$("#tc-thread");
+    for(const el of Array.from(header.children))if(!el.matches(".v2-status,.v2-pending"))el.remove();
+    if(thread)header.insertAdjacentHTML("afterbegin",action("back","← Back to conversation"));
     $("#tc-thread").insertAdjacentHTML("beforeend",reading.back());
     const selected=members();
     const messages=history.slice();
@@ -1503,6 +1505,7 @@ window.talk = (() => {
   }
   // A heartbeat must not replace the textarea while the phone keyboard is open.
   function refreshFocused() {
+    if(document.activeElement===$("#tc-form textarea"))window.maestroSession?.refresh();
     const log = $("#tc-log");
     if (path!==location.hash || !log || !room || !loaded ||
         document.activeElement !== $("#tc-form textarea")) return false;
@@ -1538,7 +1541,9 @@ window.talk = (() => {
       projectId = room.split(".")[1];
     $('nav a[href="#deferred"]')?.insertAdjacentHTML("beforeend",count(dueCount()));
     const nav = $('nav a[href="#messages"]');
-    if(data().alerts?.length)nav?.insertAdjacentHTML("afterend",action("alerts","Needs you · "+data().alerts.length));
+    const n=alerts.length+(window.maestroSession?.count()||0);
+    nav?.insertAdjacentHTML("afterend",'<button type="button" class="link" data-talk="alerts" data-v2-count="'+alerts.length+'"'+(n?'':' hidden')+'>Needs you · '+n+'</button>');
+    window.maestroSession?.refresh();
     if (nav) nav.insertAdjacentHTML("beforeend", count(total("dm.")+total("group.")));
     for (const p of vals(P))
       document
@@ -1753,7 +1758,11 @@ window.talk = (() => {
     if(op==="reply"||op==="cancelReply"){
       reply=op==="reply"?id:"";replyBar();$("#tc-form textarea")?.focus();snapshot();return;
     }
-    if(op==="alerts")return show("Needs you",alerts()||"<p>All caught up.</p>","");
+    if(op==="alerts"){
+      window.maestroSession?.refresh();
+      const existing=alerts();
+      return show("Needs you",existing+'<div data-v2-alerts>'+(window.maestroSession?.requests()||(existing?"":"<p>All caught up.</p>"))+'</div>',"");
+    }
     if(op==="jump"){
       modal.close();jump=data().alerts.find(x=>x.id===id);
       if(!jump)return;
@@ -1932,7 +1941,7 @@ window.talk = (() => {
       else toast(err.message);
     });
   });
-  return { reading, updates,projectCue,statusBadge,chatPath,workLabel,currentRoom:()=>room,mobilePicker,mobileLinks,mobilePin,formatted,canChat, openReport, boot, restore, alerts, snapshot,clear(){window.maestroSession?.close();lastAlert=undefined;reading.clear();outgoing.clear();try{sessionStorage.removeItem(cache+".outgoing");localStorage.removeItem(cache)}catch{}cache=null;},
+  return { reading, updates,projectCue,statusBadge,chatPath,workLabel,currentRoom:()=>room,mobilePicker,mobileLinks,mobilePin,formatted,canChat, openReport, boot, restore, alerts, snapshot,clear(){window.maestroSession?.clear();lastAlert=undefined;reading.clear();outgoing.clear();try{sessionStorage.removeItem(cache+".outgoing");localStorage.removeItem(cache)}catch{}cache=null;},
     savedFilter:()=>shelf.pages[location.hash]?.filter||"all",
     projectPage, activity, messages, feed, inbox, remember, after, refreshFocused, sprintNotice, deferredPage,dueCount };
 })();
@@ -1980,7 +1989,7 @@ window.chatView = (() => {
     const projectUnread=Object.entries(state.talk.rooms).reduce((n,[r,v])=>n+(r.startsWith("channel.")?v.unread:0),0);
     const html=item("messages","Chat","message-square",unread)+item("projects","Projects","folder-kanban",projectUnread?'<span class="tc-count">'+projectUnread+'</span>':"")+
       item("team","Workforce","users")+item("approvals","Approvals","list-checks",n?'<span class="tc-count">'+n+'</span>':"")+
-      '<button type="button" data-mc="menu" aria-haspopup="dialog"'+(!["messages","projects","team","approvals"].includes(active)?' aria-current="page"':'')+'>'+icon("more")+'More</button>';
+      '<button type="button" data-mc="menu" aria-haspopup="dialog"'+(!["messages","projects","team","approvals"].includes(active)?' aria-current="page"':'')+'>'+icon("more")+'More<span class="tc-count" data-v2-count="0" hidden></span></button>';
     if(bar.innerHTML!==html)window.livePatch(bar,html);
     const nav=find("#mc-panel[open] .ph-nav");
     if(nav)window.livePatch(nav,html);
@@ -2021,11 +2030,12 @@ window.chatView = (() => {
     };
   }
   navigator.serviceWorker?.addEventListener("message",e=>{
-    if(typeof e.data?.route==="string"&&/^[a-f0-9]+\/conversation\/(general|[a-f0-9]+)\/focus\/[a-f0-9]+$/.test(e.data.route))location.hash=e.data.route;
+    if(typeof e.data?.route==="string"&&(/^[a-f0-9]+\/conversation\/(general|[a-f0-9]+)\/focus\/[a-f0-9]+$/.test(e.data.route)||/^messages\/[a-f0-9]+\/(all|[a-f0-9]+)$/.test(e.data.route)))location.hash=e.data.route;
   });
   function more(){
     const links=["library","home","machines","settings"].map(key=>find('#nav a[href="#'+key+'"]')?.outerHTML||"").join("");
-    sheet("More",iphoneButton()+(state.talk.alerts?.length?'<button data-talk="alerts">Needs you · '+state.talk.alerts.length+'</button>':"")+'<div class="mc-links">'+links+'</div>'+primaryButton()+
+    const n=(state.talk.alerts?.length||0)+(window.maestroSession?.count()||0);
+    sheet("More",iphoneButton()+(n?'<button data-talk="alerts">Needs you · '+n+'</button>':"")+'<div class="mc-links">'+links+'</div>'+primaryButton()+
       '<button data-mc="theme-mode">'+(doc.dataset.theme==="dark"?"Use light mode":"Use dark mode")+'</button><button data-mc="logout">Sign out</button>');
   }
   const panel = document.createElement("dialog");

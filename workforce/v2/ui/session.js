@@ -21,6 +21,188 @@ window.maestroSession = (() => {
     v.socket?.close();
   };
 
+  let pending=[], revision=0;
+  const rpc=(room,action,session,more={})=>window.maestroNetwork.request("POST",
+    "rooms/"+encode(room)+"/control",{action,session,...more});
+  const reqKey=r=>r.key||JSON.stringify([r.session,r.turn,r.data.id]);
+  const reqType={
+    "item/commandExecution/requestApproval":"Run this command?",
+    "item/fileChange/requestApproval":"Make these edits?",
+    "item/permissions/requestApproval":"Allow this extra access?",
+    "mcpServer/elicitation/request":"Let this tool run?",
+    "item/tool/requestUserInput":"Answer a question"
+  };
+  function decisions({method,params:p}) {
+    if(method==="item/tool/requestUserInput") return [["Send answers",null]];
+    if(method==="mcpServer/elicitation/request") return ["accept","decline","cancel"].map((action,i)=>
+      [["Allow once","Decline","Decline and stop"][i],{action,content:null}]);
+    if(method==="item/permissions/requestApproval") return [
+      ["Allow once",{permissions:p.permissions,scope:"turn"}],
+      ["Allow for this session",{permissions:p.permissions,scope:"session"}],
+      ["Decline",{permissions:{},scope:"turn"}]];
+    const labels={accept:"Allow once",acceptForSession:"Allow for this session",
+      decline:"Decline",cancel:"Decline and stop"};
+    // Only provider proposals authorize a persistent rule. A host or command
+    // mentioned in the explanation is never enough to construct one.
+    const command=method==="item/commandExecution/requestApproval";
+    const prefix=p.proposedExecpolicyAmendment;
+    const proposed=[];
+    if(command&&Array.isArray(prefix)&&prefix.length)
+      proposed.push({acceptWithExecpolicyAmendment:{execpolicy_amendment:prefix}});
+    if(command&&Array.isArray(p.proposedNetworkPolicyAmendments))
+      for(const entry of p.proposedNetworkPolicyAmendments)
+        proposed.push({applyNetworkPolicyAmendment:{network_policy_amendment:entry}});
+    const offered=p.availableDecisions??["accept","acceptForSession",...proposed,"decline","cancel"];
+    return offered.flatMap(decision=>{
+      if(typeof decision==="string")return [decision];
+      return command&&decision&&Object.keys(decision).length===1?[decision]:[];
+    }).flatMap(decision=>{
+      const net=decision.applyNetworkPolicyAmendment?.network_policy_amendment;
+      if(net&&typeof net.host==="string"&&net.host.trim()&&["allow","deny"].includes(net.action))
+        return [[(net.action==="allow"?"Always allow ":"Always deny ")+net.host,{decision}]];
+      const rule=decision.acceptWithExecpolicyAmendment?.execpolicy_amendment;
+      if(Array.isArray(rule)&&rule.length&&rule.every(x=>typeof x==="string")&&rule[0].trim())
+        return [["Always allow",{decision}]];
+      return typeof decision==="string"&&Object.hasOwn(labels,decision)?[[labels[decision],{decision}]]:[];
+    });
+  }
+  function fields(p) {
+    if(p.requestedSchema) return '<label>Tool input (JSON)<textarea data-answer required></textarea></label>';
+    return (p.questions||[]).map(q=>'<label>'+escape(q.header)+' '+escape(q.question)+
+      (q.options?.length?'<select data-answer required><option value="">Choose…</option>'+
+        q.options.map(o=>'<option value="'+escape(o.label)+'">'+escape(o.label)+(o.description?' · '+escape(o.description):'')+'</option>').join("")+
+        (q.isOther?'<option value="">Other</option>':'')+'</select>':"")+
+      (!q.options?.length||q.isOther?'<input data-answer type="'+(q.isSecret?"password":"text")+'" placeholder="'+(q.options?.length?"Or enter another answer":"Your answer")+'">':"")+'</label>').join("");
+  }
+  function card(r,link) {
+    const p=r.data.params, name=state.agents?.[r.agent]?.name||r.agent;
+    const host=state.machines?.find(h=>h.id===(r.host==="local"?"server":r.host))?.name||r.host;
+    const [,project,agent]=r.room.split(".");
+    const changes=p.changes && Object.entries(p.changes).map(([key,c])=>
+      (c.path||key)+"\n"+(c.diff??c.unified_diff??c.content??JSON.stringify(c,null,2))).join("\n");
+    const detail=p.command||p.diff||changes||JSON.stringify(p.permissions||p.requestedSchema,null,2);
+    const choices=decisions(r.data);
+    const rule=choices.find(([label])=>label==="Always allow")?.[1].decision;
+    const amendment=rule?.acceptWithExecpolicyAmendment?.execpolicy_amendment??p.proposedExecpolicyAmendment;
+    const details=[["Folder access",p.grantRoot],["Network access",p.networkApprovalContext],
+      ["URL",p.url],["Command rule",amendment],["Network rules",p.proposedNetworkPolicyAmendments]]
+      .filter(([,value])=>value!=null).map(([label,value])=>'<small>'+label+'</small><pre>'+
+        escape(typeof value==="string"?value:JSON.stringify(value,null,2))+'</pre>').join("");
+    const key=escape(reqKey(r));
+    return '<section class="v2-request" data-stable="'+key+'" data-request="'+key+'">'+
+      '<b>'+escape(reqType[r.data.method]||"Needs you")+'</b>'+
+      '<small>'+escape([name,host,p.cwd||r.folder,p.serverName].filter(Boolean).join(" · "))+'</small>'+
+      (detail?'<pre>'+escape(detail)+'</pre>':"")+
+      (p.reason||p.message?'<p>'+escape(p.reason||p.message)+'</p>':"")+
+      details+
+      fields(p)+'<div class="v2-actions">'+choices.map(([label],i)=>
+        '<button type="button" data-v2-choice="'+i+'">'+escape(label)+'</button>').join("")+'</div>'+
+      (link?'<a href="#messages/'+encode(agent)+'/'+encode(project)+'" data-v2-chat>Open chat</a>':"")+
+      '<small role="alert"></small></section>';
+  }
+  const requests=()=>pending.map(r=>card(r,true)).join("");
+  function paintRequests(){
+    const pane=document.querySelector("#tc-thread .v2-pending");
+    if(pane&&current&&!pane.querySelector("[inert]")) window.livePatch(pane,pending.filter(r=>r.room===current.room).map(r=>card(r,false)).join(""));
+    const list=document.querySelector("[data-v2-alerts]");
+    if(list&&modal.open&&!list.querySelector("[inert]")) window.livePatch(list,requests()||"<p>All requests answered.</p>");
+    document.querySelectorAll("[data-v2-count]").forEach(el=>{
+      const n=pending.length+Number(el.dataset.v2Count);
+      el.hidden=!n;
+      el.textContent=el.matches(".tc-count")?String(n):"Needs you · "+n;
+    });
+  }
+  async function refresh(){
+    const token=++revision;
+    try {
+      const response=await window.maestroNetwork.request("GET","requests");
+      if(token!==revision)return;
+      pending=response.requests;
+      paintRequests();
+    } catch {
+      if(token===revision&&current?.state==="Waiting on owner") toast("Couldn’t load requests. Open Needs you to retry.");
+    }
+  }
+  // An approval in another room can leave the workspace snapshot unchanged.
+  setInterval(()=>{
+    if(!document.hidden&&window.maestroNetwork&&typeof state!=="undefined"&&state?.talk)refresh();
+  },4000);
+  function decisionFor(r,section,index) {
+    const result=decisions(r.data)[index][1], p=r.data.params;
+    if(result?.action==="accept"&&p.requestedSchema){
+      try { return {...result,content:JSON.parse(section.querySelector("[data-answer]").value)}; }
+      catch {throw Error("Enter valid JSON for this tool.");}
+    }
+    if(result)return result;
+    const answers=Object.create(null);
+    const labels=section.querySelectorAll("label");
+    p.questions.forEach((q,i)=>{
+      const value=labels[i].querySelector("input")?.value||labels[i].querySelector("select")?.value;
+      if(!value?.trim()) throw Error("Please answer each question.");
+      answers[q.id]={answers:[value]};
+    });
+    return {answers};
+  }
+  document.addEventListener("click",async event=>{
+    if(event.target.closest("[data-v2-chat]")) modal.close();
+    const button=event.target.closest("[data-v2-choice]");
+    if(!button)return;
+    const section=button.closest(".v2-request"), r=pending.find(x=>reqKey(x)===section.dataset.request);
+    if(!r)return toast("Already answered.");
+    if(section.inert)return;
+    try {
+      const decision=decisionFor(r,section,Number(button.dataset.v2Choice));
+      section.inert=true;
+      await rpc(r.room,"decide",r.session,{turn:r.turn,request:r.data.id,decision});
+      section.inert=false;
+      pending=pending.filter(item=>reqKey(item)!==reqKey(r));
+      paintRequests();
+      refresh();
+    } catch(err) {
+      section.inert=false;
+      section.querySelector('[role="alert"]').textContent=err.message;
+      if(/answered|no longer open/i.test(err.message)){toast("Already answered.");refresh();}
+    }
+  });
+
+  function control(v,action,label,disabled=false) {
+    return '<button type="button" data-v2-control="'+action+'" data-stable="control-'+action+'"'+
+      (disabled||v.sending?" disabled":"")+'>'+label+'</button>';
+  }
+  async function run(v,action,session) {
+    if(current!==v||v.session!==session||v.sending)return;
+    v.sending=true;
+    status(v);
+    try {
+      const result=await rpc(v.room,action,session,action==="stop"?{turn:v.activeTurn}:{});
+      if(current!==v)return;
+      if(action==="terminal") show("Open in terminal",'<p>Run this on the agent’s machine to resume the session.</p><pre class="v2-terminal">'+escape(result.command)+'</pre><button type="button" data-v2-copy>Copy command</button>',"");
+      if(action==="new"&&v.session!==result.session){
+        Object.assign(v,{session:result.session,state:"Asleep",reason:"",started:0,activeTurn:null,usage:null,model:null,effort:null,permission:null});
+      }
+    } catch(err){toast(err.message);}
+    finally {v.sending=false;status(v);}
+  }
+  document.addEventListener("click",async event=>{
+    if(event.target.closest("[data-v2-copy]")){
+      try {await navigator.clipboard.writeText(modal.querySelector(".v2-terminal").textContent);toast("Command copied.");}
+      catch {toast("Select the command and copy it manually.");}
+      return;
+    }
+    const action=event.target.closest("[data-v2-control]")?.dataset.v2Control;
+    const v=current;
+    if(!action||!v?.session)return;
+    const session=v.session;
+    event.target.closest("details")?.removeAttribute("open");
+    if(action==="new"||action==="terminal"){
+      const reset=action==="new";
+      show(reset?"Start a new session?":"Open in terminal?",
+        reset?"<p>Chat history stays here. The agent will start with fresh context.</p>":
+          "<p>This pauses the session in Maestro and shows the command to resume it on the host.</p>",
+        reset?"New session":"Show command",async()=>{modal.close();await run(v,action,session);});
+    }else await run(v,action,session);
+  });
+
   function row(v, turn, it) {
     const data = it.data, obj = data.item || {};
     const kind = data.kind;
@@ -81,10 +263,21 @@ window.maestroSession = (() => {
     const policy = ({"review":"Auto review", "auto_review":"Auto review", "never":"Never prompt", "on-request":"Ask"})[approval] || approval;
     const used = v.usage?.context_used, size = v.usage?.context_size;
     const line = [v.model||opts.model, v.effort||opts.level, policy, size && used!=null ? Math.round(used/size*100)+"% context" : ""].filter(Boolean);
-    const busy = v.started && ["Working","Waiting on owner"].includes(v.state);
-    const progress = v.disconnected ? "Reconnecting…" : busy ? v.state+" "+seconds(Date.now()-v.started) : v.state;
+    const busy = ["Working","Waiting on owner"].includes(v.state);
+    const area=document.querySelector("#tc-form textarea");
+    if(area){
+      if(busy&&!area.dataset.v2Original){area.dataset.v2Original=area.placeholder;area.placeholder="Steer "+opts.name+"…";}
+      if(!busy&&area.dataset.v2Original){area.placeholder=area.dataset.v2Original;delete area.dataset.v2Original;}
+    }
+    const broken=v.state==="Broken";
+    const canCompact=/context/i.test(v.reason||"");
+    const menu=v.session?'<details data-stable="v2-tools" class="v2-tools"><summary>Session</summary><div>'+
+      control(v,"compact","Compact now",busy)+control(v,"new","New session",busy)+
+      control(v,"terminal","Open in terminal",busy)+'</div></details>':"";
+    const progress = v.disconnected ? "Reconnecting…" : busy && v.started ? v.state+" "+seconds(Date.now()-v.started) : v.state;
     window.livePatch(target,'<span>'+escape(line.join(" · "))+'</span><span>'+escape(progress)+'</span>'+
-      (busy?'<button type="button" disabled title="Stop is unavailable in this build" aria-label="Stop unavailable">Stop</button>':"")+
+      (busy?control(v,"stop","Stop",!v.activeTurn):"")+menu+
+      (broken?'<div class="v2-actions">'+(canCompact?control(v,"compact","Compact now"):control(v,"retry","Reconnect"))+control(v,"new","New session")+'</div>':"")+
       (v.reason?'<small>'+escape(v.reason)+'</small>':""));
   }
 
@@ -139,19 +332,24 @@ window.maestroSession = (() => {
       if (!earlier && seq<=high && !d.replace) continue;
       v.after.set(s,Math.max(high,seq));
       if (!earlier) {
+        if(v.session!==s){
+          Object.assign(v,{session:s,started:0,activeTurn:null,usage:null,reason:"",model:null,effort:null,permission:null});
+        }
+        if(type==="request.opened"||type==="request.closed")refresh();
         if (type==="session.state") {
           v.state=d.state;
           v.reason=d.reason;
         }
         if (type==="usage.updated") v.usage=d;
         if (type==="turn.started") {
+          v.activeTurn=t;
           v.model=d.model;
           v.effort=d.effort;
           v.permission=d.permission;
           v.state="Working";
           if (!d.steered) v.started=e.at*1000;
         }
-        if (end.has(type)) { v.started=0; v.state="Idle"; }
+        if (end.has(type)&&v.activeTurn===t) { v.activeTurn=null; v.started=0; v.state="Idle"; }
       }
       if (!t) {
         if (type==="notice" && d.text) v.reason=d.text;
@@ -253,7 +451,10 @@ window.maestroSession = (() => {
   }
 
   function attach(log,room,agent,thread) {
-    if (!agent?.session_available || !room.startsWith("dm.")) return close();
+    if (!agent?.session_available || !room.startsWith("dm.")) {
+      document.querySelectorAll("#tc-thread .v2-status,#tc-thread .v2-pending").forEach(n=>n.remove());
+      return close();
+    }
     if(current?.room!==room) {
       close();
       const v=current={log,room,agent,turns:new Map(),dirty:new Set(),after:new Map(),nodes:new Map(),state:""};
@@ -266,9 +467,11 @@ window.maestroSession = (() => {
     v.log=log;
     v.agent=agent;
     v.thread=thread;
-    const bar=document.createElement("div");
-    bar.className="v2-status";
-    document.querySelector("#tc-thread").append(bar);
+    const target=document.querySelector("#tc-thread");
+    if(!target.querySelector(".v2-status"))target.insertAdjacentHTML("beforeend",'<div class="v2-status"></div><div class="v2-pending"></div>');
+    paintRequests();
+
+
     v.nodes=new Map(Array.from(log.querySelectorAll("[data-v2-key]"),el=>[el.dataset.v2Key,el]));
     olderButton(v);
     for(const k of v.turns.keys()) v.dirty.add(k);
@@ -298,5 +501,5 @@ window.maestroSession = (() => {
   window.addEventListener("pageshow",()=>{
     if (current?.socket?.readyState===WebSocket.CLOSED) {clearTimeout(current.retry); subscribe(current);}
   });
-  return {attach,close,preserve};
+  return {attach,close,preserve,refresh,requests,count:()=>pending.length,clear(){close();revision++;pending=[];}};
 })();

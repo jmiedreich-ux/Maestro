@@ -46,8 +46,9 @@ async def run(root, source, fixture, browser_check=None):
         # no signed-in model catalog for the live agent's configured version.
         class OfflineCodex(Codex):
             async def configure(self, model=None, effort=None, permission=None, **kwargs):
-                await super().configure("gpt-5.4", effort, permission, **kwargs)
+                await super().configure("gpt-5.4", effort, "on-request", **kwargs)
         spec.model = "gpt-5.4"
+        spec.options = dict(spec.options, approval="on-request")
         return OfflineCodex(shutil.which("codex"), root / "logs", fixture.env)
     hub = control.Hub(root/"hub", url, background=False, factory=factory)
     secret = secrets.token_urlsafe(25)
@@ -178,4 +179,7 @@ async def run(root, source, fixture, browser_check=None):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp, Fixture() as fixture:
-        asyncio.run(run(Path(tmp), Path(sys.argv[1]), fixture))
+        from .controls import check
+        from .scenarios import scenario
+        fixture.server.script = scenario
+        asyncio.run(run(Path(tmp), Path(sys.argv[1]), fixture, check))

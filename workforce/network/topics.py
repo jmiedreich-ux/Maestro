@@ -1,6 +1,5 @@
 """Shared, project-scoped work conversations. Private rooms never enter this index."""
 
-import json
 import time
 from model import check, field, uid
 from . import context as memory, specialists as sp, conversation_view as inbox
@@ -300,13 +299,8 @@ def post(s, p, r, d, quoted, initial=None):
                 item["members"].append(a)
         item["version"] += 1
     if targets:
-        msg.update(
-            target=targets[0],
-            remaining=targets[1:],
-            asked=targets,
-            status="waiting",
-            queued=time.time(),
-        )
+        msg.update(target=targets[0], asked=targets, status="failed",
+                   failure="Live replies are available in direct messages with a local Codex agent.")
     return c.visible(msg)
 
 
@@ -321,9 +315,10 @@ def dispatch_reply(s, r, p, msg, target):
     item=index(s).get(r)
     if item and target not in item["members"]:
         item["members"].append(target)
-    msg.update(status="waiting",queued=time.time())
     if p and r.startswith("channel.") and target==p["lead"] and not msg.get("oversight"):
-        leader_session.signal(s,p,r,msg)
+        if leader_session.signal(s,p,r,msg):
+            return
+    msg.update(status="failed", failure="Live replies are available in direct messages with a local Codex agent.")
 
 
 def after_reply(s, r, m, msg, p, work_update=False):
@@ -334,15 +329,6 @@ def after_reply(s, r, m, msg, p, work_update=False):
         item["version"] += 1
         if msg.get("attention"):
             msg["mention"]=True
-    if m.get("remaining"):
-        m.update(target=m["remaining"].pop(0), queued=time.time(), status="waiting")
-        m.pop("lease", None)
-    recipient=msg.get("reply_agent")
-    if recipient in roster(s,p):
-        dispatch_reply(s,r,p,msg,recipient)
-    if m.get("fabric_to")==msg["author"] and m.get("assignment"):
-        from . import coordination
-        coordination.return_reply(s,r,p,m,msg)
 
 
 def scoped_project(s, p, r, m):
@@ -358,78 +344,4 @@ def scoped_project(s, p, r, m):
         ):
             result.pop(k, None)
         result["conversation"] = brief(s, r, m["id"])
-    result["can_reply"] = [label(s, a) for a in roster(s, p) if capable(s, a)]
     return result
-
-
-def claim_specialist(s, lib):
-    from . import conversations as c
-
-    for r, m in c.pending(s):
-        a = m["target"]
-        if a not in sp.ROLES or m["status"] != "waiting":
-            continue
-        kind, p, key = c.scope(s, r)
-        private = kind == "dm" and key == a and p is not None
-        if (kind != "channel" and not private) or p["status"] == "archived":
-            m["status"] = "failed"
-            continue
-        cfg = sp.context(s, lib, a)
-        from . import workspaces, settings_files
-        cfg["_workspace_spec"]=workspaces.describe(s,a,p["id"],room=r)
-        m.update(
-            status="answering",
-            deadline=time.time() + settings_files.options()["review_seconds"],
-            lease=uid(),
-            revision=cfg["version"],
-        )
-        rows = c.book(s)["rooms"][r]
-        ref = next((x for x in rows if x["id"] == m.get("reply_to")), None)
-        ctx = dict(
-            message=m["text"],
-            speaker=label(s, m["author"]),
-            audience="Private with Captain" if private else "Shared project",
-            participants_by_id={} if private else {i:label(s,i) for i in roster(s,p) if capable(s,i)},
-            may_consult=not private,
-            reply_requested=m.get("reply_requested",False),
-            quoted=memory.effective(ref)[:900] if ref else "",
-            history=memory.recall(s, rows, m),
-            project=scoped_project(s, p, r, m),
-        )
-        return dict(
-            id=m["id"],
-            attempt=m["lease"],
-            source=json.dumps(ctx, ensure_ascii=False),
-            kind="Project conversation",
-            role=sp.ROLES[a],
-            cfg=cfg,
-        )
-    return {}
-
-
-def special_reply(s, d):
-    from . import conversations as c
-
-    for r, m in c.pending(s):
-        a = m["target"]
-        if (
-            a in sp.ROLES
-            and m["id"] == d["id"]
-            and m.get("lease") == d["attempt"]
-            and m["status"] == "answering"
-        ):
-            _, p, _ = c.scope(s, r)
-            text = d.get("answer", "").strip()
-            if not text or p["status"] == "archived":
-                m["status"] = "failed"
-                return True
-            m["status"] = "answered"
-            reply = c.append(s, r, a, text[:3000], m["parent"])
-            reply.update(reply_to=m["id"], mention=m["author"]=="captain" or not r.startswith("channel."))
-            if r.startswith("channel."):
-                target=d.get("agent_data",{}).get("reply_agent")
-                if isinstance(target,str) and target in roster(s,p):
-                    reply["reply_agent"]=target
-                after_reply(s, r, m, reply, p)
-            return True
-    return False

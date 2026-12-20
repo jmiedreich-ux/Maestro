@@ -31,7 +31,7 @@ def validate(sub):
 
 
 class Alerts:
-    def __init__(self,home,stop,*,background=True):
+    def __init__(self,home,stop,*,background=True,session_alerts=False):
         self.home=Path(home)
         self.path=self.home/"iphone.db"
         self.stop=stop
@@ -41,7 +41,9 @@ class Alerts:
             db.execute("create table if not exists sent(url text,mid text,at real,primary key(url,mid))")
         os.chmod(self.path,0o600)
         self.worker=threading.Thread(target=self.loop,daemon=True,name="iPhone alerts")
-        if background:
+        self.session_alerts = session_alerts
+        self.legacy = background
+        if background or session_alerts:
             self.worker.start()
 
     @contextlib.contextmanager
@@ -85,31 +87,44 @@ class Alerts:
             except Exception as err:
                 logging.warning("iPhone delivery unavailable (%s)",type(err).__name__)
 
+    def notices(self):
+        if self.session_alerts:
+            with contextlib.closing(sqlite3.connect((self.home/"v2.db").as_uri()+"?mode=ro",uri=True)) as db:
+                rows = db.execute("""SELECT r.id,r.opened,r.kind,s.room FROM requests r
+                           JOIN sessions s ON r.session=s.id WHERE r.state='open' AND s.closed IS NULL""").fetchall()
+            for key, at, kind, room in rows:
+                parts = room.split(".")
+                if len(parts) != 3 or parts[0] != "dm":
+                    continue
+                route = "messages/" + parts[2] + "/" + parts[1]
+                yield key, at, dict(title="Question" if kind=="question" else "Approval needed",
+                                    body="Open Maestro to respond.", route=route, id=key)
+        if not self.legacy:
+            return
+        with contextlib.closing(sqlite3.connect((self.home/"office.db").as_uri()+"?mode=ro",uri=True)) as db:
+            state=json.loads(db.execute("select data from state").fetchone()[0])
+        for v in leader_requests(state):
+            if v["state"] == "open" and v["alert"] and time.time()-v["alerted"]<=86400:
+                pid = v["project"]
+                yield v["alert"], v["alerted"], dict(title="Decision needed", body=state["projects"][pid]["name"],
+                    route=pid+"/conversation/"+v["room"].split(".")[2]+"/focus/"+v["message"], id=v["id"])
+
     def flush(self):
         with self.db() as db:
             devices=db.execute("select url,sub,since from devices").fetchall()
         if not devices:
             return
-        with contextlib.closing(sqlite3.connect((self.home/"office.db").as_uri()+"?mode=ro",uri=True)) as db:
-            state=json.loads(db.execute("select data from state").fetchone()[0])
         from pywebpush import webpush,WebPushException
         from requests import Session
         class Direct(Session):
             def post(self,*args,**kwargs):
                 return super().post(*args,**kwargs,allow_redirects=False)
-        for v in leader_requests(state):
-            room = v["room"]
-            if v["state"] != "open" or not v["alert"] or time.time()-v["alerted"]>86400:
-                continue
-            pid=v["project"]
-            project=state["projects"][pid]
-            payload=dict(title="Decision needed",
-                         body=project["name"],route=pid+"/conversation/"+room.split(".")[2]+"/focus/"+v["message"],id=v["id"])
+        for alert, alerted, payload in self.notices():
             for url,sub,since in devices:
-                if since>v["alerted"] or self.stop.is_set():
+                if since>alerted or self.stop.is_set():
                     continue
                 with self.db() as db:
-                    if db.execute("select 1 from sent where url=? and mid=?",(url,v["alert"])).fetchone():
+                    if db.execute("select 1 from sent where url=? and mid=?",(url,alert)).fetchone():
                         continue
                     if not db.execute("select 1 from devices where url=?",(url,)).fetchone():
                         continue
@@ -125,5 +140,5 @@ class Alerts:
                         db.execute("delete from devices where url=?",(url,))
                         db.execute("delete from sent where url=?",(url,))
                     elif 200<=status<300:
-                        db.execute("insert or ignore into sent values(?,?,?)",(url,v["alert"],time.time()))
-                        db.execute("delete from sent where at<?",(time.time()-172800,))
+                        db.execute("insert or ignore into sent values(?,?,?)",(url,alert,time.time()))
+                        db.execute("delete from sent where at<? and mid not like 's_%:%'",(time.time()-172800,))

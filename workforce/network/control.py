@@ -136,7 +136,7 @@ class Hub:
             self.library.start(self.store.notify)
         self.monitor_stop = threading.Event()
         from .iphone import Alerts
-        self.iphone=Alerts(self.home,self.monitor_stop,background=background)
+        self.iphone=Alerts(self.home,self.monitor_stop,background=background,session_alerts=factory is None)
         self.monitor = threading.Thread(
             target=library.enrichment.track_baselines,
             args=(self, self.monitor_stop),
@@ -243,7 +243,6 @@ class Hub:
             "fabric",
             "sync",
             "checked",
-            "answer",
             "poll",
             "beat",
             "finish",
@@ -314,6 +313,18 @@ def create_api(hub):
     @api.post("/subscribe")
     async def subscribe(req: Request, data: dict, cred=Depends(bearer)):
         return await hub.sessions.subscribe(req.headers["X-Peer"], cred.credentials, data)
+
+    @api.get("/requests")
+    async def requests():
+        return {"requests": await hub.sessions.store.requests()}
+
+    @api.post("/rooms/{room}/control")
+    async def session_control(room: str, req: Request, data: dict):
+        try:
+            return await hub.sessions.control(room, data, req.headers["X-Peer"])
+        except (KeyError, RuntimeError) as exc:
+            raise HTTPException(409, str(exc) if isinstance(exc, RuntimeError)
+                                else "This session is no longer active.") from exc
 
     @api.get("/rooms/{room}/items")
     async def items(room: str, before: str | None = None, session: str | None = None):

@@ -39,6 +39,7 @@ class Manager:
         CREATE TABLE IF NOT EXISTS deliveries(
           session TEXT,id TEXT,text TEXT,trigger TEXT,images TEXT,status TEXT,
           PRIMARY KEY(session,id));
+        CREATE TABLE IF NOT EXISTS paused(session TEXT PRIMARY KEY);
         CREATE TABLE IF NOT EXISTS journal(
           session TEXT,seq INTEGER,event TEXT,PRIMARY KEY(session,seq));
         """)
@@ -256,6 +257,10 @@ class Session:
                     "UPDATE deliveries SET status='queued' WHERE session=? AND id=? AND status='failed'",
                     (self.id, message_id)).rowcount:
                     return False
+            if trigger == "owner":
+                self.db.execute("DELETE FROM paused WHERE session=?", (self.id,))
+            elif self.db.execute("SELECT 1 FROM paused WHERE session=?", (self.id,)).fetchone():
+                return True
             await self.connect()
             if (self.state == "Working" and trigger == "owner" and not images and not getattr(self, "next_options", None)
                     and self.rules == fingerprint(self.spec.instructions)):
@@ -275,7 +280,7 @@ class Session:
         self.active.append(message_id)
 
     async def drain(self):
-        if self.state != "Idle":
+        if self.state != "Idle" or self.db.execute("SELECT 1 FROM paused WHERE session=?", (self.id,)).fetchone():
             return
         if getattr(self, "next_options", None):
             self.spec.options, self.next_options = self.next_options, None
@@ -324,18 +329,24 @@ class Session:
                 self.transition("Idle")
                 raise
 
-    async def stop(self):
+    async def stop(self, expected=None):
         async with self.lock:
+            if expected is not None and (not expected or not self.adapter or expected != self.adapter.turn_id):
+                raise RuntimeError("That turn has already ended.")
             if self.state in ("Working", "Waiting on owner"):
                 await self.adapter.stop()
+                self.db.execute("INSERT OR IGNORE INTO paused VALUES(?)", (self.id,))
 
-    async def decide(self, request_id, decision):
+    async def decide(self, request_id, decision, device="owner"):
         async with self.lock:
             if request_id not in self.requests:
                 raise ValueError("Request no longer open.")
             await self.adapter.decide(request_id, decision)
             self.requests.remove(request_id)
-            self.emit(Event("request.closed", dict(id=request_id, decision=decision, by="owner")))
+            # Only the provider receives input values. The journal records the outcome.
+            audit = {k:decision[k] for k in ("decision","action","behavior","scope") if k in decision}
+            self.emit(Event("request.closed", dict(id=request_id, decision=audit, by="owner", device=device),
+                            turn=self.adapter.turn_id))
             if not self.requests:
                 self.transition("Working")
 

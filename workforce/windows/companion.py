@@ -245,43 +245,7 @@ class Child:
     def call(self, op, **data):
         if self.stop.is_set():
             raise PermissionError
-        result = exchange(self.folder, dict(agent=self.aid, op=op, data=data))
-        if op == "sync" and "conversation" in result:
-            threading.Thread(
-                target=self.answer, args=(result.pop("conversation"),), daemon=True
-            ).start()
-        return result
-
-    def answer(self, turn):
-        try:
-            spec = turn["route"]
-            argv = engines.command(spec, engines.discover(), turn.get("cli_options"))
-            prompt = turn["instructions"]+"\n"+json.dumps(turn["context"])
-            with workspace(self,turn.get("workspace_spec"),room=turn["context"].get("boundary","")) as (folder,source):
-                if source is not None:
-                    prompt+="\nPersistent project checkout "+str(folder)+" · "+(source["base"] or "no repository")
-                text = (
-                    subprocess.run(
-                        argv,
-                        cwd=folder,
-                        input=prompt.encode(),
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.DEVNULL,
-                        timeout=turn["chat_seconds"],
-                        creationflags=subprocess.CREATE_NO_WINDOW,
-                        check=True,
-                    )
-                    .stdout.decode()
-                    .strip()
-                )
-            if text.startswith("\x60\x60\x60json") and text.endswith("\x60\x60\x60"):
-                text=text[7:-3].strip()
-            data=json.loads(text) if text.startswith("{") else {"reply":text}
-            self.call("answer",id=turn["id"],lease=turn["lease"],text=data.get("reply",""),
-                      **{k:data[k] for k in ("action","needs_decision","decision_id","decision_changed",
-                                            "decision_state","reply_agent","proposal","milestone") if k in data})
-        except Exception as exc:
-            logging.warning("Chat: %s", type(exc).__name__)
+        return exchange(self.folder, dict(agent=self.aid, op=op, data=data))
 
     def perform_desktop(self, cfg, root, bundle, beat, lease):
         job = bundle["job"]

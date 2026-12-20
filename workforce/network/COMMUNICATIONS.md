@@ -1,5 +1,7 @@
 # Conversations in Maestro Network
 
+Live replies are available in direct messages with a running local Codex agent. Open the agent’s direct conversation to ask a question. Shared project discussions and specialist history remain readable. A saved project message can show that a live reply is unavailable. It does not leave a specialist waiting to respond.
+
 ## Desktop project chat
 
 Every project opens to its shared Project chat. Messages without a specific conversation stay there. Use the pencil for a new shared discussion. New discussions are pinned on this browser. Pin or unpin other conversations with the pin beside the name. Deferred and resolved discussions remain accessible. Team and Workspace entries open private project conversations. The project chat never receives those replies automatically. A private group is available in Project chat options.
@@ -25,7 +27,7 @@ Desktop and mobile keep the current controls in place when data changes on the s
 
 ## Project conversations
 
-Start with a message. The first message supplies an editable title and objective. The project Leader is selected initially. Choose other chat-enabled team members or Workspace specialists under Participants. Project conversations are shared. Explicit @mentions take priority. Otherwise the selected agents answer the opening in sequence. In named conversations the project Leader coordinates follow-ups, including quoted replies. Use an explicit @mention to address another participant. The composer says **Message conversation**. The Leader can refine an automatic title during planning. Editing a title protects it from automatic changes. Specialist replies use their configured providers and may incur cloud charges. Inventory workers cannot answer chat.
+The first message supplies an editable title and objective. Choose participants to identify the people and agents involved. Project conversations are shared. Renaming a discussion protects the new title from automatic changes. Specialist reports and independent reviews still run through their own workers.
 
 Open **Conversation settings** and **Conversation details** for the objective, participants, decisions and work. Close a named conversation when work, pending replies and open requests have finished. Deferring a conversation leaves its work alone.
 
@@ -33,7 +35,7 @@ Agents publish shared updates through project_message. Assignment histories hold
 
 ## Work and decisions
 
-Type @ to choose a participant. Reply quotes the original and addresses its author. A decision goes to the current Leader. Explicit mentions take priority. A new project message defaults to the Leader. In a group, explicitly address a participant or reply to one. The Leader can return a scoped work operation in a project conversation. Look for its saved receipt in the reply and assignment history.
+Type @ to identify a participant. Reply quotes the original message. Use the assignment controls to start work or schedule a sprint.
 
 Only the project Leader can flag **Needs you**. A single request links to the question. Open **Review requests** to select several, close them without approving work, or reopen them. Reading, quoting, reminding and recording a decision leave a request open. Historical flags remain available without generating alerts. Sprint results stay in their conversations.
 
@@ -41,17 +43,17 @@ Use **Mark all as read** for this room or choose a broader scope under Project a
 
 The browser saves drafts, filters, threads and reading positions on this device. Explicit sign-out clears them. Saved state expires after seven days.
 
-A participant answering a Captain in a project or group conversation can ask one other running teammate a specific question. Replies to that question cannot start another exchange. Assignment updates can also request one answer. A blocked assignment can request a brief response from its running Leader. Model replies can incur usage. Inventory workers cannot answer chat.
+Model calls can incur usage. Inventory workers do not support live chat.
 
 A Leader who needs a choice uses needs_decision or recovery.question. For the same question, reuse decision_id. Set decision_changed only when a materially different choice needs an answer. Use decision_state with answered or withdrawn to retire a request. Keep the problem, impact, owner and next step brief. Keep technical evidence with the work.
 
 ## Context boundaries
 
-The hub selects recent messages, relevant older excerpts and a short extractive digest inside the current conversation or thread. The full history stays on the hub. Chat data is limited to 48,000 serialized bytes before model instructions. Omitted context can require a follow-up. Project facts include current approved decisions, rules, milestones and assignment status. The active task and project identify the scope of a worker turn. Superseded decisions stay in history. Use Decisions to replace them and Approvals to manage guidance.
+Each supported direct conversation has its own Codex session. Codex retains the thread and its history on the host. Maestro restores the session when the agent returns. The hub stores completed items and sends the current partial reply when a browser reconnects.
 
 **Generate fresh summary** runs local Qwen4 privately for the selected room or the project's shared conversations. Choose unread messages, one day, a week, or the time since the last successful summary in this session. The result links to original messages and identifies any omitted older material. Regenerate takes a new snapshot. Summaries expire after fifteen minutes and never send an agent message.
 
-Privacy is enforced by the hub at the application level. All paired consoles sharing a Captain login have the same access. The configured worker and provider process selected context. Keep credentials out of messages. Use Workforce to check runtime availability. An unanswered request waits up to an hour. A claimed reply times out after two minutes. Cancelling a reply cannot reverse provider usage.
+Privacy is enforced by the hub. Paired consoles sharing a Captain login have the same access. The configured host and provider process the conversation. Keep credentials out of messages. Use Workforce to check runtime availability.
 
 ## Finishing conversations and finding work history
 
@@ -91,9 +93,9 @@ The sprint history retains the full review and related evidence. Acknowledging a
 
 ## Agent replies
 
-In Fabric messages and CLI return messages, set reply_requested to true for a response or false for a note. A direct message without the field requests a reply. Message punctuation is irrelevant. Busy recipients receive the request when their project work is free. Replies stay with the project, conversation and assignment. An answer to a Leader's request goes back to the matching Leader session.
+Assignment messages retain their recipient and link to the work. A request for the Leader can reach an active assignment in the matching conversation. An unavailable reply is marked as failed.
 
-In shared chat the agent uses reply_agent to request a response. A recipient name in report text has no routing effect. Individual and bulk close preserve work history. A conversation can be reopened.
+Individual and bulk close preserve work history. A conversation can be reopened.
 
 ### Engineering Oversight
 

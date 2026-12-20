@@ -500,6 +500,7 @@ class Codex:
             data = {"kind": _KINDS.get(typ, "other"),
                     "title": item.get("command") or item.get("tool") or typ}
             if method == "item/started":
+                data.update({k:item[k] for k in ("changes", "command", "cwd", "diff") if k in item})
                 if self.partial and self.partial != iid:
                     data["discard_item"] = self.partial
                 self.partial = iid if typ == "agentMessage" else ""

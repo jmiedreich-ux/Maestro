@@ -84,9 +84,7 @@ def _review(role, source, cfg=None, kind="Library", knowledge_attempt=None):
     from . import settings_files
     profile=cfg.get("operations",{}).get("duties",cfg.get("duty",DUTIES.get(role,"")))
     guide=settings_files.read("Review")+"\n"+settings_files.read("Engineering judgment")
-    if kind=="Project conversation":
-        guide=settings_files.read("Conversation")
-    elif role==LIBRARIAN and kind in knowledge.KINDS and cfg.get("escalation_model"):
+    if role==LIBRARIAN and kind in knowledge.KINDS and cfg.get("escalation_model"):
         guide+="\n"+knowledge.REQUEST
     elif code:
         guide+=('\nReturn one complete JSON object without surrounding text. Use verdict (string), findings (array of objects with file, side (head or base), '
@@ -188,7 +186,7 @@ class Team:
             threading.Thread(
                 target=self.loop, args=(lane,), daemon=True, name="Maestro " + lane
             )
-            for lane in ("interactive", "review", "review", "knowledge")
+            for lane in ("review", "review", "knowledge")
         ]
         self.counts = {}
         self.guard = threading.Lock()
@@ -278,8 +276,6 @@ class Team:
                         dict(
                             changes=changes,
                             head=head,
-                            interactive=lane == "interactive",
-                            background=lane == "review",
                             knowledge=lane == "knowledge",
                         ),
                     )
@@ -288,7 +284,7 @@ class Team:
                             request[k] for k in ("role", "source", "cfg", "kind")
                         ]
                 if not task and not request:
-                    self.wake.wait(2 if lane == "interactive" else 12)
+                    self.wake.wait(12)
                     self.wake.clear()
                     continue
                 self.notify()
@@ -468,16 +464,7 @@ class Team:
                             answer += (
                                 "\nLocal findings retained. Second opinion unavailable."
                             )
-                    if kind=="Project conversation":
-                        import json
-                        try:
-                            envelope=source_review.envelope(answer)
-                        except ValueError:
-                            envelope={}
-                        if isinstance(envelope,dict) and isinstance(envelope.get("reply"),str):
-                            answer=envelope["reply"]
-                            agent_data=dict(reply_agent=envelope.get("reply_agent"))
-                    elif role==LIBRARIAN and kind in knowledge.KINDS:
+                    if role==LIBRARIAN and kind in knowledge.KINDS:
                         answer=knowledge.split(answer)[0]
                     elif role != LIBRARIAN and "\nUntrusted code evidence." in source:
                         answer, agent_data = source_review.report(

@@ -685,8 +685,6 @@ def test_summary(s):
 
 
 def test_action(s, lib, op, d):
-    from .conversations import RESPONSIBILITIES
-
     tests = s.setdefault("_specialists", {}).setdefault("tests", [])
     if op == "special_prefer":
         test = next((x for x in tests if x["id"] == d.get("test")), None)
@@ -732,6 +730,7 @@ def test_action(s, lib, op, d):
     else:
         role = ROLES[k] if k in ROLES else a["role"]
         cfg = context(s, lib, k)
+        cfg.setdefault("duty", cfg["agent_files"]["Role.md"])
         if a:
             cfg.update(
                 memory=a.get("memory", "")[:1600] + " " + a.get("skills", "")[:600]
@@ -782,7 +781,6 @@ def test_action(s, lib, op, d):
             label = objective[:100]
             mode = "Private objective"
             packet = dict(cfg=cfg, role=role, kind="Skill test", source=objective)
-        packet["cfg"].setdefault("duty", RESPONSIBILITIES.get(role, ""))
         test = dict(
             id=uid(),
             agent=k,
@@ -998,18 +996,7 @@ def run(s, lib, op, d):
         head=(job.get("artifact") or job.get("checkpoint_artifact") or {}).get("commit")
         return dict(repo=p["repo"], head=head) if p.get("repo") and head else {}
     if op == "special_claim":
-        from . import topics
-
         knowledge_lane = d.get("knowledge", False)
-        reply = (
-            topics.claim_specialist(s, lib)
-            if not d.get("background") and not knowledge_lane
-            else {}
-        )
-        if d.get("interactive"):
-            return reply
-        if reply:
-            return reply
         if not knowledge_lane:
             knowledge_sweep(s, lib)
             monitor(s, d["changes"])
@@ -1123,8 +1110,6 @@ def run(s, lib, op, d):
     if op == "special_result":
         from . import topics
 
-        if topics.special_reply(s, d):
-            return {}
         for test in s.get("_specialists", {}).get("tests", []):
             for run in test["runs"]:
                 if run["id"] == d["id"]:
@@ -1303,8 +1288,6 @@ def oversight(s,p,x,*,forward=False):
     if plan and plan.get("leader_session") and plan.get("report_pending")==x["id"]:
         # The existing review callback already delivers the evidence to this Leader.
         msg["assignment"]=plan["id"]
-    elif not (x.get("leader")==lead and job):
-        topics.dispatch_reply(s,dest,p,msg,lead)
     return dest
 
 

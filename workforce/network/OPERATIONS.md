@@ -28,7 +28,7 @@ Project and workspace execution limits can narrow temporary choices further. Ove
 
 The private Network user service starts the Hub, local Runtime Clients, Library and architecture monitor. It does not need cron or an open SSH connection. Office SQLite serializes state transitions. Runtime tasks, review dependencies, timers, work limits and due events persist. A scheduler checks due events approximately every three seconds, checks progress every 15 seconds, refreshes ownership every five minutes and queues daily context checks and SQLite backups. External Git and backup work runs outside the database transaction on the scheduler thread. Long operations can delay its next tick. Inspect failed receipts before retrying. The two database snapshots are individually verified. Take a stopped-service copy for a coordinated restore. Monitor available disk for backups and Git caches.
 
-Settings → Server operations shows scheduler, specialist and map health, timers, limits, queue and recent events. Pause holds new assignment dispatch and pending integrations. It does not kill in-flight work, chat or independent reviews. The specialist team has separate Library, conversation and review workers with one local inference slot and three cloud slots. Development capacity is governed separately. Scheduled DEE monitoring is off by default and uses the existing evidence collection when enabled.
+Settings → Server operations shows scheduler, specialist and map health, timers, limits, queue and recent events. Pause holds new assignment dispatch and pending integrations. It does not kill in-flight work, chat or independent reviews. The specialist team has separate Library, knowledge and review workers with one local inference slot and three cloud slots. The specialist review timeout applies to reviews and skill tests. Live Codex conversations use the provider’s context window and can continue while the agent works. Development capacity is governed separately. Scheduled DEE monitoring is off by default and uses the existing evidence collection when enabled.
 
 ## 1–2. Starting context
 
@@ -60,7 +60,7 @@ Verification checks Git whitespace and applicable syntax. A repository may suppl
 
 ## Team communication and recovery
 
-Fabric keeps assignment messages with their project and participants. Active local Codex workers can exchange short JSON notes in the mailbox and all managed local development sessions can return messages with fields to and text. The service deduplicates notes, shares them in the linked conversation and supplies relevant recent notes on the recipient's next turn. A direct question can wake an idle chat-capable teammate for an answer. A teammate already running reads the mailbox or receives the note with the next turn. Messages carry no execution authority. Independent reviewers receive separate evidence.
+Fabric keeps assignment messages with their project and participants. Active local Codex workers can exchange short JSON notes in the mailbox and all managed local development sessions can return messages with fields to and text. The service deduplicates notes, shares them in the linked conversation and supplies relevant recent notes on the recipient's next turn. A teammate already running reads the mailbox or receives the note with the next turn. Messages carry no execution authority. Independent reviewers receive separate evidence.
 
 A failed source attempt goes to the current Leader before a general investigation. The Leader may order a specific retry, move work to an eligible project developer or stop for a decision. The original paths, host restrictions, time, cost, repetition and reassignment limits still apply. Earlier attempts stay in history. Never use a planning-only project to run source work.
 
@@ -158,7 +158,7 @@ The server stores per-machine and per-agent values in workspace operations. Both
 
 ### Project workspaces
 
-Project chat and development use the same private working folder per agent and project. On the server it is under the agent's work/<project>/workspace/code directory. Windows uses DesktopCompanion/agents/<agent>/work/<project>/workspace/code. The runtime obtains a filtered source tree from the project repository or the saved assignment revision. It keeps prior trees in workspace/history when switching revisions. Local edits and generated files can persist. The checkout marker identifies the baseline, not a clean working tree. Private chat outside a project stays separate.
+Development uses a private working folder per agent and project. On the server it is under the agent's work/<project>/workspace/code directory. Windows uses DesktopCompanion/agents/<agent>/work/<project>/workspace/code. The runtime obtains a filtered source tree from the project repository or the saved assignment revision. It keeps prior trees in workspace/history when switching revisions. Local edits and generated files can persist. The checkout marker identifies the baseline, not a clean working tree. Private chat outside a project stays separate.
 
 The Leader sees reported tools, desktop availability, permissions and checkout status. A verified unchanged baseline lets Windows return build or check results without a source edit. It does not certify a manual test. Claude Auto is selected per developer under Machines / Runtime. The native CLI still evaluates requests.
 
@@ -167,7 +167,7 @@ Cloud task counts are for usage reporting only. Maestro does not stop an assignm
 
 ### Conversations and sprints
 
-General is the shared project room. A named conversation keeps a separate subject and its own history. Use Plan sprint here on a message or in the conversation menu to choose an objective, timing and optional write paths. An unambiguous “Let’s implement that” starts the selected work in the same room. Queued work stays queued until the Captain starts it. Work links back to the discussion and retains execution history. The Leader receives follow-ups in the linked conversation.
+General is the shared project room. A named conversation keeps a separate subject and its own history. Use Plan sprint here on a message or in the conversation menu to choose an objective, timing and optional write paths. Queued work stays queued until the Captain starts it. Work links back to the discussion and retains execution history. Assignment updates stay linked to the conversation.
 
 Delete chat moves an inactive conversation to Recently deleted across devices. Restore it from the conversation menu in the same project or private context. General can be cleared but stays available. Finish active work and pending replies before deleting. This action does not erase execution records or backups.
 
@@ -176,7 +176,7 @@ Delete chat moves an inactive conversation to Recently deleted across devices. R
 
 Project delegation credits and refill actions have been retired. Task counts remain usage records. Provider billing and account quotas, configured models, authorized source paths and concurrency settings still apply.
 
-A receipt confirms the action actually saved. All project requests reach the addressed agent. Configured parallel chat uses a separate directory while an agent is working in the project checkout. No wording selects a special runtime or changes effort. The Leader can relay a message back to the matching work session.
+A receipt confirms the action actually saved. For a live reply, open a direct conversation with a running local Codex agent. Project discussion and independent reviews retain their own records.
 
 
 ### Sprint closeout

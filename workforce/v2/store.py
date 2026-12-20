@@ -159,6 +159,28 @@ class Store:
             raise KeyError("Unknown session")
         return row
 
+    async def requests(self):
+        def read(db):
+            return [dict(session=r["session"], room=r["room"], turn=r["turn"], agent=r["agent"],
+                         folder=r["folder"], host=r["host"], data=json.loads(r["shown"]), key=r["id"])
+                    for r in db.execute("""SELECT r.*,s.room,s.agent,s.folder,s.host FROM requests r
+                         JOIN sessions s ON r.session=s.id WHERE r.state='open' AND s.closed IS NULL
+                         ORDER BY r.opened""")]
+        return await self._run(read)
+
+    async def expire_requests(self, host):
+        def expire(db):
+            db.execute("""UPDATE requests SET state='expired',answered=? WHERE state='open'
+                       AND session IN (SELECT id FROM sessions WHERE host=?)""", (time.time(), host))
+        await self._run(expire)
+
+    async def fresh_room(self, session):
+        def check(db):
+            r = self._session(db, session)
+            return not db.execute("SELECT 1 FROM sessions WHERE room=? AND agent=? AND id<>? LIMIT 1",
+                                  (r["room"], r["agent"], session)).fetchone()
+        return await self._run(check)
+
     async def room_for(self, session):
         return (await self._run(self._session, session))["room"]
 
@@ -319,7 +341,7 @@ class Store:
                 status = "answered" if "decision" in data and data.get("by") != "system" else "expired"
                 db.execute("""UPDATE requests SET state=?,answer=?,device=?,answered=?
                            WHERE session=? AND state='open' AND json_extract(shown,'$.id')=?""",
-                           (status, encode(data.get("decision")), data.get("by"), at, sid, data["id"]))
+                           (status, encode(data.get("decision")), data.get("device", data.get("by")), at, sid, data["id"]))
             elif kind in ENDS:
                 error = data.get("error")
                 db.execute("""UPDATE requests SET state='expired',answered=? WHERE session=? AND turn=?

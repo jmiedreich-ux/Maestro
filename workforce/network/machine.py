@@ -29,16 +29,7 @@ class PeerClient:
             self.node.request(dict(op=op, key=self.key, data=data)), self.loop
         )
         try:
-            result = future.result(28)
-            if op == "sync" and "conversation" in result:
-                from .dialogue import respond
-
-                respond(
-                    result.pop("conversation"),
-                    data["tools"],
-                    lambda **reply: self.call("answer", **reply),
-                )
-            return result
+            return future.result(28)
         except TimeoutError:
             future.cancel()
             raise ConnectionError("Peer timeout")

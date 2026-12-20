@@ -107,6 +107,7 @@ class Runtime:
         self.manager = Manager(home, factory or (lambda spec: Codex(log_dir=home / "logs")))
         self.subscribers = {}
         self.partials = {}
+        self.steps = {}
         self.by_turn = {}
         self.active = {}
         self.states = {}
@@ -125,6 +126,7 @@ class Runtime:
                 ack = await self.events("local", pending)
                 if sid in ack:
                     self.manager.acknowledge(sid, ack[sid])
+        await self.store.expire_requests("local")
         self.spawn(self.listen())
         specs = {}
         rows = self.manager.db.execute("SELECT * FROM bindings WHERE closed IS NULL").fetchall()
@@ -237,7 +239,7 @@ class Runtime:
                 await session.start()
                 await self.store.bind(session.id, session.spec.provider_session_id, session.adapter.instruction_sources)
                 text = info["text"]
-                if fresh and info["history"]:
+                if fresh and info["history"] and await self.store.fresh_room(session.id):
                     previous = [labelled(a, at, body) for _, a, at, body in info["history"]]
                     note = ""
                     if len(previous) > 20:
@@ -258,6 +260,57 @@ class Runtime:
                 LOG.exception("Delivery failed")
                 await self.status(room, [mid], "failed", str(exc)[:320])
 
+    async def control(self, room, data, device):
+        import shlex
+        from dataclasses import replace
+        async with self.rooms.setdefault(room, asyncio.Lock()):
+            sid = data["session"]
+            row = await self.store.lookup(sid)
+            if row["room"] != room or row["closed"]:
+                raise RuntimeError("This session is no longer active.")
+            session = self.manager.rooms.get((row["agent"], room))
+            if not session or session.id != sid:
+                raise RuntimeError("The session host is offline.")
+            action = data["action"]
+            if action == "decide":
+                key = str(data["request"])
+                pending = next((r for r in await self.store.requests()
+                                if r["session"] == sid and str(r["data"]["id"]) == key
+                                and r["turn"] == (data.get("turn") or r["turn"])), None)
+                if not pending or key not in session.requests:
+                    raise RuntimeError("This request has already been answered or closed.")
+                from .decisions import validate
+                validate(pending["data"], data["decision"])
+                await session.decide(key, data["decision"], device)
+            elif action == "stop":
+                await session.stop(data.get("turn") or "")
+            elif action == "compact":
+                await session.compact()
+            elif action == "retry":
+                await session.start()
+            elif action == "new":
+                await session.close()
+                spec = replace(session.spec, session_id="", provider_session_id="")
+                spec.session_id = await self.store.ensure(spec, reset=True)
+                new = self.manager.session(spec, reset=True)
+                new.transition("Asleep")
+                return {"session": new.id}
+            elif action == "terminal":
+                if not session.spec.provider_session_id:
+                    raise ValueError("Start a conversation first.")
+                await session.sleep()
+                if session.state != "Asleep":
+                    raise RuntimeError("Stop or finish the current turn first.")
+                import engines
+                tools = engines.discover()
+                cli = ([tools.get("Codex CLI", "codex"), "resume"] if row["provider"]=="codex"
+                       else [tools.get("Claude Code CLI", "claude"), "--resume"])
+                return {"command": "cd " + shlex.quote(row["folder"]) + " && " +
+                        shlex.join([*cli, session.spec.provider_session_id])}
+            else:
+                raise ValueError("Unknown session control")
+            return {"session": sid}
+
     async def events(self, peer, events):
         batch = [asdict(e) if not isinstance(e, dict) else e for e in events]
         async with self.lock:
@@ -265,7 +318,22 @@ class Runtime:
                 binding = await self.store.lookup(sid)
                 if binding["host"] != peer or any(e["room"] != binding["room"] for e in batch if e["session"] == sid):
                     raise PermissionError
+            for e in batch:
+                k = e["session"], e["item"]
+                if e["type"] == "item.started":
+                    self.steps[k] = e["data"]
+                elif e["type"] == "request.opened":
+                    params = e["data"].setdefault("params", {})
+                    step = self.steps.get(k, {})
+                    for name in ("changes", "diff", "command", "cwd"):
+                        value = step.get(name) or step.get("item", {}).get(name)
+                        if value:
+                            params.setdefault(name, value)
+                elif e["type"] == "item.completed":
+                    self.steps.pop(k, None)
             ack = await self.store.ingest(batch)
+            if any(e["type"] in ("request.opened","request.closed") for e in batch):
+                self.hub.changed()
             for e in batch:
                 key = e["session"], e["item"]
                 typ, data = e["type"], e["data"]
