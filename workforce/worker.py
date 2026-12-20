@@ -371,7 +371,8 @@ def sync_mailbox(client, cfg):
         if Path(item["workspace"]).is_dir()
         and (not item.get("shared") or Path(item["shared"]).is_dir())
     }
-    relay.exchange(client, cfg, ready)
+    if not cfg.get("_sessions"):
+        relay.exchange(client, cfg, ready)
     return projects, ready
 
 
@@ -419,7 +420,7 @@ def perform(client, cfg, projects, bundle):
     try:
         item = projects[job["project"]]
         root = Path(item["workspace"]).resolve()
-        if cfg.get("relay_root"):
+        if not cfg.get("_sessions") and cfg.get("relay_root"):
             bundle["mailbox"] = str(
                 (Path(cfg["relay_root"]) / job["project"]).resolve()
             )
@@ -573,15 +574,13 @@ def controlled(client, cfg, stop):
                     continue
                 if cfg.get("_sessions"):
                     # Network execution belongs to the persistent session host.
-                    # This loop retains enrollment, health, updates and mailbox sync.
+                    # Keep enrollment, health, updates and host inventory.
                     actual = "Stopped" if reply["mode"] == "stopped" else "Running"
                     route = reply.get("route") if reply["mode"] == "running" else cfg
                     if reply["mode"] != "stopped" and route and route.get("runtime") == "Host inventory":
                         inventory_cfg = dict(cfg, runtime="Host inventory", profiles=[], revision=reply["revision"],
                                              model=route.get("model", ""), level=route.get("level", ""))
                         execute(client, inventory_cfg)
-                    elif cfg.get("relay_root"):
-                        sync_mailbox(client, cfg)
                     stop.wait(2)
                     continue
                 if generation != reply["revision"]:

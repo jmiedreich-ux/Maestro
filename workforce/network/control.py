@@ -251,9 +251,6 @@ class Hub:
             "poll",
             "beat",
             "finish",
-            "send",
-            "receive",
-            "ack",
         }:
             raise PermissionError
         key = request.get("key", "")
@@ -264,7 +261,7 @@ class Hub:
         result = await asyncio.to_thread(
             self.store.run, op, request.get("data", {}), key
         )
-        if op in {"finish", "send", "checked"} or op == "poll" and result:
+        if op in {"finish", "checked"} or op == "poll" and result:
             self.changed()
         return result
 

@@ -1,9 +1,9 @@
 """Owner-managed machines and child dispatch over the paired runtime channel."""
 
-import time, platform, os, shutil, secrets
+import time, platform, os, shutil
 import model, engines
 from model import check
-from . import delivery, governance as g, operations
+from . import operations
 
 
 def index(s):
@@ -274,85 +274,11 @@ def route(store, s, owner, request, artifact=None):
         or a.get("local")
     ):
         raise PermissionError
-    if op=="workspace":
-        from v2 import worktrees as workspaces
-        pid=d.get("project")
-        p=s["projects"].get(pid)
-        check(p and p["status"]=="active" and aid in p["team"] and not operations.book(s)["paused"],
-              "Project access unavailable.")
-        spec=workspaces.describe(s,aid,pid,d.get("assignment",""),d.get("room",""))
-        return dict(repository=spec["repo"],resume_from=spec["revision"],project=pid)
-    if op not in {
-        "sync",
-        "poll",
-        "identity",
-        "beat",
-        "finish",
-        "checked",
-        "receive",
-        "send",
-        "ack",
-        "source",
-    }:
+    if op not in ("sync","identity","checked"):
         raise PermissionError
-    if op in ("poll", "sync"):
-        d.update(
-            machine=m["hostname"], os="Windows", service="Maestro Desktop Companion"
-        )
-        if op == "sync":
-            d.update(catalog=m["catalog"], tools={k: k for k in m["catalog"]})
-    if op in ("finish", "source"):
-        job = s["jobs"].get(d.get("id"))
-        check(
-            job
-            and job["agent"] == aid
-            and secrets.compare_digest(job.get("lease") or "-", d.get("lease", ""))
-            and job.get("lease"),
-            "Invalid task lease.",
-        )
-        if op == "source":
-            p = s["projects"][job["project"]]
-            x = operations.book(s)["plans"][job["assignment"]]
-            check(
-                job["state"] == "running"
-                and (g.scoped_writer(s,x,job) or (
-                    not job.get("paths") and job.get("pull") and x.get("leader_session")
-                    and job["id"] in x["jobs"] and job["project"]==x["project"]
-                    and (job["pull"]=="head" or job["pull"] in job.get("pull_revisions",[]))
-                ))
-                and x["state"] == "Active"
-                and p["status"] == "active"
-                and aid in p["team"]
-                and (not g.protected(p) or not job.get("paths"))
-                and g.project_repo(p) == job["repository"]
-                and not operations.book(s)["paused"]
-                and (not job["deadline"] or job["deadline"] > time.time()),
-                "Source access unavailable.",
-            )
-            return {
-                k: job.get(k)
-                for k in (
-                    "repository",
-                    "paths",
-                    "resume_from",
-                    "id",
-                    "attempt",
-                    "project",
-                )
-            }
-        d = {
-            k: v
-            for k, v in d.items()
-            if k
-            in ("id", "lease", "result", "ok", "lesson", "checkpoint", "fabric_return", "recovery", "project_message", "needs_decision", "decision_id", "decision_changed", "decision_state", "assignments", "reassign", "rules")
-        }
-        if job.get("paths") and (d.get("ok") or artifact) and job["state"] == "running":
-
-            check(
-                artifact and artifact["repo"] == job["repository"],
-                "No verified source return.",
-            )
-            d["artifact"]=artifact
+    if op=="sync":
+        d.update(machine=m["hostname"],os="Windows",service="Maestro Desktop Companion",
+                 catalog=m["catalog"],tools={k:k for k in m["catalog"]})
     return store.transition(s, aid, op, d)
 
 
@@ -361,9 +287,6 @@ def exchange(store, run, key, payload):
     op = payload.get("op")
     payload = dict(payload)
     data = payload.get("data", {})
-    if op == "finish":
-        check(not any(k in data for k in ("changes", "unchanged", "artifact")),
-              "Deliver committed work from an agent session.")
     def call():
         return run("machine_call", dict(request=payload), key)
 
@@ -377,10 +300,4 @@ def exchange(store, run, key, payload):
         except TimeoutError:
             future.cancel()
             raise ValueError("Machine request timed out.")
-    if op not in ("workspace", "source"):
-        return job
-    if not job["repository"]:
-        return dict(repository="", base="", ref="", bundle="", sha256="")
-    result = delivery.export_bundle(job["repository"], job.get("resume_from"))
-    check(call() == job, "Project access or source changed during export.")
-    return result
+    return job

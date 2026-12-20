@@ -619,6 +619,8 @@ from . import agent_files, leader_session
 
 class Workspace(model.Store):
     def transition(self, s, actor, op, d):
+        if actor and op in ("send","receive","ack"):
+            raise ValueError("Use the session’s team tools for project messages.")
         if op.startswith("v2_"):
             if actor:
                 raise PermissionError

@@ -18,7 +18,7 @@ The Leader receives the addressed note and its report ID. Long internal notes ex
 
 ## Live chat context
 
-A supported local Codex agent uses one thread per direct conversation. Each thread resumes its own provider history. The old Conversation and Workspace reply templates no longer control live chat. Existing files remain on disk.
+Each participant has a separate provider session in each conversation. The CLI resumes its history. The project and role files supply current instructions.
 
 ## How to inspect and change the rules
 
@@ -27,14 +27,14 @@ Open **Settings → Server operations → Rules & Markdown**. Choose a document,
 - **System** controls Leader operations, advisory roles, project source restrictions, assignment concurrency and the specialist review timeout. Opening System removes the old chat limits and retains other preferences and custom notes. A fenced JSON block supplies the values. Prose outside it is guidance for the reader.
 - **Source check** controls patch limits, verification and runtime output size.
 - **Workspace execution** and project execution files edit the same overrides as Execution limits. The database is authoritative for these overrides. Save through the editor. Zero removes an additional execution limit. Machine capacity and per-checkout locking still apply.
-- **Common**, **Worker**, **Messages**, **Review**, **Leader**, **Second opinion** and **Engineering judgment** supply guidance for their respective work. Agent Role files and project Leader Rules provide additional context.
+- **Common**, **Review**, **Second opinion** and **Engineering judgment** supply guidance for their respective work. Agent Role files and project Leader Rules provide additional context.
 - **Effective settings** shows the current read-only report on disk. Machine settings, model approvals, agent profiles and Librarian escalation are maintained in their respective controls. Authentication, project isolation, secret and path protections, release integrity, transport bounds and provider limits remain enforced.
 
 ## Transport contract
 
 Live direct replies arrive through the agent’s Codex thread. The hub records completed items and publishes the last completed answer in the conversation. A chat reply has no special JSON format.
 
-Workers report result and ok. Optional project_message publishes the exact message. Addressed messages include to, text and reply_requested. The Leader can include recovery.action for explicit review, continued work or sign-off. Optional recovery.disposition records the Leader's assessment. Provider output that violates the JSON contract is a transport error. Only a confirmed delivery receipt creates a Git link on a completion card.
+Agents use the team tools to delegate work, report evidence and request review. The Leader signs off and asks the owner for decisions. A delivery receipt supplies the Git link.
 
 ## Checking a deployment
 

@@ -60,7 +60,7 @@ Verification checks Git whitespace and applicable syntax. A repository may suppl
 
 ## Team communication and recovery
 
-Fabric keeps assignment messages with their project and participants. Active local Codex workers can exchange short JSON notes in the mailbox and all managed local development sessions can return messages with fields to and text. The service deduplicates notes, shares them in the linked conversation and supplies relevant recent notes on the recipient's next turn. A teammate already running reads the mailbox or receives the note with the next turn. Messages carry no execution authority. Independent reviewers receive separate evidence.
+Agents use the team tools to send messages in their conversation. A request for a reply starts a turn. A note is available with the recipient’s next message. A message alone grants no access to code.
 
 A failed source attempt goes to the current Leader before a general investigation. The Leader may order a specific retry, move work to an eligible project developer or stop for a decision. The original paths, host restrictions, time, cost, repetition and reassignment limits still apply. Earlier attempts stay in history. Never use a planning-only project to run source work.
 

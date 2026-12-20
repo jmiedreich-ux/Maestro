@@ -46,7 +46,12 @@ class Network:
         hub.changed = change
 
     async def serve(self):
+        # Existing two-console launchers construct Network without a session hook.
+        sessions=getattr(self.hub,"sessions",None)
+        own_sessions=sessions is not None and sessions.network is None
         try:
+            if own_sessions:
+                await sessions.start(self)
             while True:
                 active = {
                     r["id"]
@@ -65,6 +70,8 @@ class Network:
             for task in self.tasks.values():
                 task.cancel()
             await asyncio.gather(*self.tasks.values(), return_exceptions=True)
+            if own_sessions:
+                await sessions.close()
 
     async def accept(self, pid):
         delay = 1
