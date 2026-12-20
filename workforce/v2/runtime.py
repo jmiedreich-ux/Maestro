@@ -151,6 +151,9 @@ def transition(s, op, d):
             model.check(host.get("desktop"),"Sign in to the desktop companion.")
             model.validate_host(host,route)
     else:
+        if d.get("discover"):
+            # Resolve temporary overrides before probing, outside the store lock.
+            return {"discover": route["runtime"]}
         model.validate_host(dict(a["control"], seen=time.time(), **d.get("capabilities", {})), route)
     options = machines.settings_for(s, aid, route["runtime"])
     provider = {"Claude Code CLI":"claude","Codex CLI":"codex","Qwen CLI":"qwen"}[route["runtime"]]
@@ -404,13 +407,16 @@ class Runtime:
     async def deliver(self, room, mid, retry=False,agent=None):
         async with self.rooms.setdefault(room, asyncio.Lock()):
             try:
-                capabilities = {}
-                if self.native:
-                    from network.providers import host_catalog
-                    tools = ["Codex CLI", "Claude Code CLI", "Qwen CLI"]
-                    capabilities = dict(tools=tools, catalog=await asyncio.to_thread(host_catalog, tools))
+                request = dict(room=room, id=mid, agent=agent)
                 info = await asyncio.to_thread(self.hub.store.run, "v2_input",
-                                               dict(room=room, id=mid, agent=agent, capabilities=capabilities))
+                                               dict(request, discover=self.native))
+                if info and "discover" in info:
+                    from network.providers import delivery_catalog
+                    runtime = info["discover"]
+                    catalog = await asyncio.to_thread(delivery_catalog, runtime)
+                    # Recheck the current route and permissions after discovery.
+                    request["capabilities"] = dict(tools=[runtime], catalog=catalog)
+                    info = await asyncio.to_thread(self.hub.store.run, "v2_input", request)
                 if not info:
                     self.hub.changed()
                     self.spawn(self.wake())

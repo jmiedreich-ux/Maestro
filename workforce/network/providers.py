@@ -286,6 +286,34 @@ def metadata(refresh=False):
         return CACHE.copy()
 
 
+def delivery_catalog(runtime):
+    """Use the CLI's local picker for Codex. Leave account polling to Settings."""
+    if runtime == "Codex CLI":
+        path = engines.discover().get(runtime)
+        if not path:
+            return {}
+        try:
+            with tempfile.TemporaryDirectory() as cwd:
+                def read(*args):
+                    return subprocess.check_output([path, *args], cwd=cwd, timeout=4,
+                                                   stderr=subprocess.DEVNULL)
+
+                version = re.search(rb"\b\d+\.\d+\.\d+[\w.-]*", read("--version"))
+                rows = json.loads(read("debug", "models"))["models"]
+                models = {
+                    row["slug"]: [v["effort"] for v in row["supported_reasoning_levels"]
+                                  if v["effort"] in engines.LEVELS[runtime]]
+                    for row in rows if row["visibility"] == "list"
+                    and re.fullmatch(r"[A-Za-z0-9_.-]+", row["slug"])
+                }
+                if version and models:
+                    return {runtime: dict(version=version[0].decode("ascii"), models=models)}
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+            # Older installations may only support app-server model/list.
+            pass
+    return host_catalog([runtime])
+
+
 def host_catalog(tools):
     """Return only executable model IDs and efforts for this worker account."""
     if not tools:
