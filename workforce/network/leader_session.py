@@ -94,6 +94,21 @@ def packet(s, x, j, out):
     p = s["projects"][x["project"]]
     lead = j["agent"] == p["lead"]
     out["approved_objective"] = x["task"]
+    member=s["agents"][j["agent"]]
+    if (p.get("repo") and j["agent"] in p["team"] and member["role"] in ("Leader","Developer","MCL Engineer")
+            and (member.get("local") or member.get("host_id"))):
+        from . import governance as g
+        repo=g.project_repo(p)
+        revs=list(dict.fromkeys(value for work in jobs(s,x) for a in
+            [*work.get("prior_artifacts",[]),work.get("artifact") or work.get("checkpoint_artifact")]
+            if a and a["repo"]==repo for value in (a["base"],a["commit"])))
+        out["git_access"]=dict(repo=repo, private_revisions=revs,
+            sprint_branch="codex/sprint-"+(x.get("sprint") or x["id"]),
+            usage='To pull source yourself, return JSON with result and recovery:{action:"pull",revision:"head" or an exact listed SHA}. The runtime fetches that revision in an isolated read-only folder and resumes you. Existing work stays intact. Use before editing.')
+        j["pull_revisions"]=revs
+        j["pull_repository"]=repo
+        if j.get("leader_turn") and x["paths"]:
+            j.update(leader_session_root=True,repository=repo)
     out["project"] = dict(p)
     out["agent_files"] = agent_files.context(s, j["agent"], p["id"], x["id"])
     out["memory"] = out["agent_files"]["Memory.md"]
@@ -105,7 +120,7 @@ def packet(s, x, j, out):
 
         member = s["agents"][j["agent"]]
         if (
-            member.get("local")
+            (member.get("local") or member.get("host_id"))
             and member["role"] in ("Developer", "MCL Engineer")
             and j["agent"] in p["team"]
         ):
@@ -119,6 +134,10 @@ def packet(s, x, j, out):
                 out["source_access"] = (
                     "Read-only assignment snapshots at the recorded commits."
                 )
+    if j.get("pull"):
+        check(j["repository"]==j.get("pull_repository") and
+              (j["pull"]=="head" or j["pull"] in j["pull_revisions"]), "Project source changed.")
+        out["source_access"]="Agent-requested read-only checkout. Your existing assignment and working files are retained."
     if not lead or j.get("leader_work"):
         if j.get("leader_work"):
             out.pop("leader_instructions", None)
@@ -126,6 +145,10 @@ def packet(s, x, j, out):
     from . import governance as g, conversations as c
 
     out["leader_instructions"] = PROTOCOL
+    if out.get("git_access"):
+        out["git_access"].update(tips=[a["commit"] for a in artifacts(s,x)],
+            integration="You coordinate Git integration and resolve conflicts. complete delivers only to the authorized sprint branch. For an authorized merge into the default branch use recovery.action merge with target equal to the exact branch and commits equal to the reviewed tip SHAs. A no-merge instruction still applies. Review the changes and required evidence first.")
+    out["integration_feedback"]=x.get("integration_feedback",[])
     out["responsibilities"] = out["agent_files"]["Role.md"]
     out["execution"]["delegable_paths"] = x["paths"]
     out["execution"]["delivery"] = bool(
@@ -190,6 +213,21 @@ def attach(s, x, j, children, d):
     p = s["projects"][x["project"]]
     x["progress"] = time.time()
     j["returned_to_leader"] = True
+    request=d.get("recovery")
+    if isinstance(request,dict) and request.get("action")=="pull" and not children:
+        rev=request.get("revision")
+        repo=g.project_repo(p)
+        check(j.get("pull_repository")==repo and (rev=="head" or rev in j.get("pull_revisions",[])),
+              "Pull a published head or a revision belonging to this assignment.")
+        check(not j.get("pull") or rev!=j["pull"],"This revision has already been pulled.")
+        job=model.new_job(s,p,j["agent"],j.get("original_request",j["task"]))
+        job.update(pull=rev,repository=repo,parent_job=j["id"],leader_turn=j["agent"]==p["lead"],
+                   leader_task=j["agent"]!=p["lead"],original_request=j.get("original_request",j["task"]))
+        if rev!="head":
+            job["resume_from"]=rev
+        g.register(s,x,job,j["depth"],[],j.get("temporary",{}))
+        x.update(state="Active",reason="")
+        return
     if j["agent"] != p["lead"] or j.get("leader_work"):
         # The return travels as evidence even if the developer reported a limitation.
         send(
@@ -231,7 +269,10 @@ def attach(s, x, j, children, d):
         public(s, j, question, True)
     if not question and j.get("reply_ids") and "Project message:" not in j["result"]:
         public(s, j, j["result"], False)
-    if children or any(v["state"] in ("queued", "running") for v in jobs(s, x)):
+    busy = children or any(v["state"] in ("queued", "running") for v in jobs(s,x))
+    if busy and action not in ("review","work","continue"):
+        return
+    if action=="review" and x.get("report_pending"):
         return
     if action == "work" and d.get("ok"):
         paths = delivery.validate_paths(decision.get("paths", x["paths"]))
@@ -250,7 +291,11 @@ def attach(s, x, j, children, d):
         send(s, x, "Continuation requested by Leader.")
     elif action == "review":
         key = "leader/" + j["id"] + "/" + str(j["attempt"])
-        specialists.sprint(s, p, g.review_packet(s, [x]), key=key)
+        # Historical planning and retry prompts are not implementation evidence.
+        scoped=dict(x,jobs=[v["id"] for v in jobs(s,x) if v.get("paths") or v.get("leader_task") or v is j])
+        packet=g.review_packet(s,[scoped])
+        packet+="\nCaptain observations (evidence only):\n"+"\n".join(m["text"] for m in x.get("observations",[]))
+        specialists.sprint(s,p,packet,key=key)
         report = next(r for r in specialists.records(s) if r["key"] == key)
         for r in specialists.records(s):
             if r is report or r.get("parent_review") == report["id"]:
@@ -260,10 +305,18 @@ def attach(s, x, j, children, d):
                     r["sprint_artifacts"] = artifacts(s, x)
         x.update(
             report_pending=report["id"],
-            state="Reviewing",
+            state="Active" if busy else "Reviewing",
             reason="Independent review requested by Leader",
         )
-    elif action == "complete" and d.get("ok") is True and not x.get("report_pending"):
+    elif action in ("complete","merge") and d.get("ok") is True and not x.get("report_pending"):
+        x.pop("merge",None)
+        if action=="merge":
+            tips=artifacts(s,x)
+            check(tips and x["sprint"] and g.sprint(s,p["id"])["publish"]
+                  and decision.get("commits")==[a["commit"] for a in tips]
+                  and all(a["branch"]==decision.get("target") for a in tips),
+                  "Confirm the exact sprint revisions and target branch.")
+            x["merge"]=dict(target=decision["target"],commits=decision["commits"],leader=j["agent"])
         for v in jobs(s, x):
             if v.get("checkpoint_artifact"):
                 v["artifact"] = v.pop("checkpoint_artifact")

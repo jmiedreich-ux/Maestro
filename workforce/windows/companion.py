@@ -8,7 +8,7 @@ HOME = Path(__file__).resolve().parent
 sys.path.insert(0, str(HOME))
 import worker, relay, engines
 
-VERSION = "0.6.2"
+VERSION = "0.6.3"
 
 
 def exchange(folder, payload):
@@ -219,7 +219,7 @@ def changes(tree, source, paths):
                 raise ValueError("Outside approved scope: " + name)
             result[name] = content
     if not result:
-        raise ValueError("No changed source. Work retained for the Leader.")
+        return {}
     if len(json.dumps(result)) > 135000:
         raise ValueError("Return a smaller change. Working files retained.")
     return result
@@ -263,7 +263,7 @@ class Child:
                     .stdout.decode()
                     .strip()
                 )
-            self.call("answer", id=turn["id"], lease=turn["lease"], text=text)
+            self.call("answer", id=turn["id"], lease=turn["lease"], text=text[:3000])
         except Exception as exc:
             logging.warning("Chat: %s", type(exc).__name__)
 
@@ -272,6 +272,13 @@ class Child:
         spec = bundle["execution"]["route"]
         paths = bundle["execution"]["approved_paths"]
         cmd = engines.command(spec, engines.discover())
+        if job.get("pull") and not paths:
+            source=self.call("source",id=job["id"],lease=lease)
+            root=prepare(root/"pulls"/job["id"]/source["base"],source)
+            bundle["source_review"]=dict(revision=source["base"],access="Read-only agent pull")
+            if spec["runtime"]=="Claude Code CLI":
+                cmd[cmd.index("--tools")+1]="Read,Glob,Grep"
+                cmd+=["--permission-mode","dontAsk","--setting-sources","","--strict-mcp-config","--mcp-config",'{"mcpServers":{}}']
         if paths:
             source = self.call("source", id=job["id"], lease=lease)
             folder = root / "tasks" / job["id"] / source["base"]

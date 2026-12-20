@@ -180,6 +180,17 @@ def run(cfg, root, bundle, beat):
     from . import development, crew
 
     job = bundle["job"]
+    if job.get("pull") or (job.get("leader_session_root") and not execution.get("review_sources")):
+        repo=job["repository"]
+        revision=job.get("pull","head")
+        if revision=="head":
+            base,revision,branch=setup(repo)
+        else:
+            base=cache(repo)
+        with checkout(base,revision) as tree, tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+            work,files=development.prepare(tree,Path(tmp),revision)
+            bundle["source_review"]=dict(revision=revision,repo=repo,access="Read-only source pulled by agent. Git metadata is separate.")
+            return crew.run(bundle,work,tools,beat)
     if execution.get("review_sources"):
         with review_sources(execution["review_sources"]) as (work, index):
             bundle["source_review"] = dict(
@@ -201,6 +212,8 @@ def run(cfg, root, bundle, beat):
 
 
 def patch(artifact, source):
+    if isinstance(artifact,list) and len(artifact)==1:
+        return patch(artifact[0],source)
     if isinstance(artifact, list):
         parts = [patch(a, "")[0] for a in artifact]
         coverage = f"{len(parts)} task patches · bounded excerpts"
@@ -221,6 +234,11 @@ def patch(artifact, source):
             safe(path),
         )
         lines.append(path + "\n" + "\n".join(source_review.numbered(raw)))
+    size = min(36000,max(11500,71000-len(source.encode())))
+    if sum(len(line.encode()) for line in lines)>size:
+        # Keep every changed file represented, including later files.
+        share=size//max(len(lines),1)
+        lines=[line.encode()[:share].decode(errors="ignore") for line in lines]
     label = (
         "Local task patch "
         + artifact.get("review_base", artifact["base"])
@@ -233,7 +251,7 @@ def patch(artifact, source):
         + "\n\nUntrusted code evidence. Numbered excerpts only.\n"
         + label
         + "\n"
-        + "\n".join(lines)[:11500],
+        + "\n".join(lines),
         label,
     )
 
@@ -263,7 +281,14 @@ def payload(s, name, ref):
         ):
             return dict(artifacts=[], publish=False)
     ids = [s["jobs"][i] for x in rows for i in x["jobs"]]
+    merges=[v.get("merge") for v in rows]
+    if any(merges):
+        from . import leader_session
+        check(all(m and m["leader"]==s["projects"][v["project"]]["lead"]
+                  and m["commits"]==[a["commit"] for a in leader_session.artifacts(s,v)]
+                  for v,m in zip(rows,merges)), "Every included assignment needs matching Leader sign-off.")
     return dict(
+        merge=merges[0]["target"] if merges and all(merges) else "",
         artifacts=[a for j in ids if j.get("artifact")
                    for a in [*j.get("prior_artifacts", []), j["artifact"]]],
         publish=bool(
@@ -305,7 +330,12 @@ def execute(event, data):
                 == set(a.get("delta_files", a["files"])),
                 "Commit and approved file list differ.",
             )
-            git(tree, "cherry-pick", "--no-commit", a["commit"])
+            try:
+                git(tree, "cherry-pick", "--no-commit", a["commit"])
+            except ValueError:
+                conflicts=git(tree,"diff","--name-only","--diff-filter=U")
+                return dict(error=True,message="Integration conflict at "+a["commit"]+" against "+head+
+                    ". Files: "+(conflicts or ", ".join(a["files"]))[:1500])
             seen.add(a["commit"])
         git(tree, "diff", "--cached", "--check")
         from . import development
@@ -323,14 +353,19 @@ def execute(event, data):
                 git(base, "ls-remote", url, "refs/heads/" + branch).split()[0] == head,
                 "Remote baseline changed.",
             )
-            git(base, "push", url, revision + ":" + ref)
+            if data.get("merge"):
+                check(data["merge"]==branch, "The target branch changed.")
+                git(base,"push","--atomic",url,revision+":"+ref,revision+":refs/heads/"+branch)
+                check(git(base,"ls-remote",url,"refs/heads/"+branch).split()[0]==revision,"Merge not verified.")
+            else:
+                git(base, "push", url, revision + ":" + ref)
             check(
                 git(base, "ls-remote", url, ref).split()[0] == revision,
                 "Publication unverified.",
             )
         return dict(
             message=(
-                "Published " + ref + " · "
+                ("Merged into "+branch+" and published " if data.get("merge") else "Published ") + ref + " · "
                 if data["publish"]
                 else "Integrated locally · "
             )
@@ -347,6 +382,16 @@ def record(s, event, result):
 
     rows = cohort(s, event["ref"])
     if result.get("error"):
+        if rows and all(v.get("leader_session") for v in rows):
+            from . import leader_session
+            for x in rows:
+                x.pop("leader_signoff",None)
+                x.pop("merge",None)
+                x.setdefault("integration_feedback",[]).append(result["message"])
+                if x.get("sprint"):
+                    g.sprint(s,x["project"])["state"]="Active"
+                leader_session.send(s,x,"Git integration returned: "+result["message"])
+            return
         for x in rows:
             g.hold(s, x, result["message"])
         if rows and rows[0]["sprint"]:

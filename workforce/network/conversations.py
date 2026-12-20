@@ -1784,7 +1784,8 @@ class Workspace(model.Store):
             j = s["jobs"][d["id"]]
             enrichment.capture(s, j, lesson)
             if leader_session.active(s,j):
-                agent_files.handoff(s,j,d.get("checkpoint") or j["result"])
+                checkpoint=d.get("checkpoint")
+                agent_files.handoff(s,j,checkpoint if isinstance(checkpoint,str) and checkpoint else j["result"])
             if (
                 specialists.active(getattr(self, "library", None))
                 and not j.get("recovery_for")

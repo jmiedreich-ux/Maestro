@@ -237,7 +237,7 @@ class Scheduler:
                     except Exception as exc:
                         receipt = dict(
                             error=True,
-                            message="Stopped for inspection · " + type(exc).__name__,
+                            message=str(exc)[:600] if isinstance(exc,ValueError) else "Stopped for inspection · " + type(exc).__name__,
                         )
                     self.hub.store.run("ops_final", dict(id=e["id"], result=receipt))
                     self.hub.store.notify()

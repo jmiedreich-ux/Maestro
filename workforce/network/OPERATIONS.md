@@ -137,3 +137,9 @@ Only a material source conflict or disputed authority identified by Qwen4 can tr
 A developer can return a saved revision with outstanding checks. The Leader decides whether to correct it, send it for independent review, ask the Captain for observations, or report a blocker. Review does not spend a coding retry. A saved revision stays ineligible for delivery until the Leader verifies the evidence and the usual review and delivery checks pass.
 
 Reply directly to the Leader's question in the project conversation. The reply is recorded against that revision and returned with the independent findings. Waiting for a person pauses the assignment clock once other work has finished. A reply by itself never approves a change.
+
+## Git access and integration
+
+An agent can request a pull with a structured recovery action named pull and a revision chosen from git_access.private_revisions or head. Its runtime fetches through the project's Git transport and opens an isolated read-only checkout. Private commits stay on the AI Box and travel to a paired Windows runtime through Fabric. Project identity and current membership are rechecked. No credentials are passed to agents. Editing uses a separate authorized worktree.
+
+The Leader coordinates integration and handles conflicts. An explicit merge requires a target branch and the exact list of current task tips. Every assignment included in the operation must have matching Leader sign-off. The Git transport verifies ancestry, refuses a changed target or a conflicting patch, and uses a non-forced atomic push of the integrated revision to the sprint and default branches. GitHub branch protections still apply. An ordinary complete action does not update the default branch. Repository errors and conflicts return to the Leader for resolution. Respect narrower project instructions, including branch-only delivery.

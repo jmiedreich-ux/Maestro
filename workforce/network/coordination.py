@@ -8,6 +8,8 @@ from . import evidence, operations, source_review
 
 def participants(s, x):
     p = s["projects"][x["project"]]
+    if x.get("leader_session"):
+        return set(p["team"])
     return ({p["lead"]} | {s["jobs"][i]["agent"] for i in x["jobs"]}) & set(p["team"])
 
 
@@ -59,7 +61,7 @@ def beat(s, actor, j, d, out, returning=False):
             or not s["agents"][target]["enabled"]
         ):
             continue
-        if not c.plain(text) or source_review.RISK.search(text):
+        if not text or len(text)>3000 or source_review.RISK.search(text):
             continue
         key = model.digest(
             "/".join(
@@ -389,7 +391,7 @@ def packet(s, x, j, out):
         out["verification_tools"] = {
             aid: "Windows project build and check runner via Bash. Narrator speech requires separate observation."
             for aid in s["projects"][x["project"]]["team"]
-            if s.get("_machines", {}).get(s["agents"][aid].get("host_id"), {}).get("companion") == "0.6.2"
+            if s.get("_machines", {}).get(s["agents"][aid].get("host_id"), {}).get("companion") in ("0.6.2","0.6.3")
             and any("checks/Checks.csproj" == path or "checks/Checks.csproj".startswith(path + "/") for path in prev.get("paths", []))
         }
         out["failure"] = {

@@ -245,12 +245,15 @@ def route(store, s, owner, request, artifact=None):
             x = operations.book(s)["plans"][job["assignment"]]
             check(
                 job["state"] == "running"
-                and job.get("paths")
-                and g.scoped_writer(s, x, job)
+                and (g.scoped_writer(s,x,job) or (
+                    not job.get("paths") and job.get("pull") and x.get("leader_session")
+                    and job["id"] in x["jobs"] and job["project"]==x["project"]
+                    and (job["pull"]=="head" or job["pull"] in job.get("pull_revisions",[]))
+                ))
                 and x["state"] == "Active"
                 and p["status"] == "active"
                 and aid in p["team"]
-                and not g.protected(p)
+                and (not g.protected(p) or not job.get("paths"))
                 and g.project_repo(p) == job["repository"]
                 and not operations.book(s)["paused"]
                 and job["deadline"] > time.time(),
@@ -271,7 +274,7 @@ def route(store, s, owner, request, artifact=None):
             k: v
             for k, v in d.items()
             if k
-            in ("id", "lease", "result", "ok", "lesson", "checkpoint", "fabric_return")
+            in ("id", "lease", "result", "ok", "lesson", "checkpoint", "fabric_return", "recovery")
         }
         if d.get("ok") is False and isinstance(d.get("result"), str):
             d["result"] = blocked_report(d["result"])
@@ -302,8 +305,12 @@ def exchange(store, run, key, payload):
         return call(payload)
     job = call(dict(payload, op="source"))
     repo = job["repository"]
-    base, head, branch = delivery.setup(repo)
-    revision = job["resume_from"] or head
+    if op=="source" and job.get("resume_from"):
+        base=delivery.cache(repo)
+        revision=job["resume_from"]
+    else:
+        base, head, branch = delivery.setup(repo)
+        revision = job["resume_from"] or head
     with (
         delivery.checkout(base, revision) as tree,
         tempfile.TemporaryDirectory(dir=delivery.ROOT) as tmp,
