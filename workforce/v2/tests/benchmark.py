@@ -13,6 +13,7 @@ from contextlib import closing
 from dataclasses import asdict
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -293,8 +294,57 @@ def check_cases(args):
         print("Verified", name, baseline)
 
 
-def summary(rows):
-    if len(rows) != 18:
+def plan(git, office):
+    """Pin the paired checkouts and runner implementation before using quota."""
+    source = Path(__file__).resolve().parents[2]
+    digest = hashlib.sha256()
+    for folder in ("v2", "network", "."):
+        for path in sorted((source / folder).glob("*.py")):
+            digest.update(path.relative_to(source).as_posix().encode() + b"\0")
+            digest.update(path.read_bytes())
+    digest.update(Path(__file__).read_bytes())
+    with closing(sqlite3.connect(office.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+        live = json.loads(conn.execute("SELECT data FROM state").fetchone()[0])
+    aid = next(r.split(".")[-1] for r in live["_talk"]["rooms"] if r.startswith("dm.all.")
+               and live["agents"].get(r.split(".")[-1], {}).get("role") == "Leader"
+               and live["agents"][r.split(".")[-1]].get("model") == MODEL)
+    options = machines.settings_for(live, aid, "Codex CLI")
+    digest.update(json.dumps(options, sort_keys=True).encode())
+    for index, (name, fix, question) in enumerate(TASKS):
+        base = run("git", "--git-dir", str(git), "rev-parse", fix+"^").strip()
+        for rep in range(3):
+            arms = ("bare", "maestro") if (index+rep) % 2 == 0 else ("maestro", "bare")
+            for arm in arms:
+                yield dict(task=name, revision=base, repetition=rep+1, arm=arm,
+                           benchmark=digest.hexdigest(), model=MODEL, effort=EFFORT), question
+
+
+def read_results(path):
+    if not path or not path.exists():
+        return []
+    content = path.read_text()
+    if content and not content.endswith("\n"):
+        raise ValueError("Results file ends in a partial line. Inspect it before resuming.")
+    return [json.loads(line) for line in content.splitlines()]
+
+
+def validate(rows, schedule):
+    if len(rows) > len(schedule):
+        raise ValueError("Unexpected extra results. Keep this file for inspection.")
+    for row, (key, _) in zip(rows, schedule):
+        if type(row.get("repetition")) is not int or any(row.get(k) != v for k, v in key.items()):
+            raise ValueError("Results do not match the pinned code and trial order. Use a new file.")
+        if not isinstance(row.get("passed"), bool) or type(row.get("interventions")) is not int or row["interventions"] < 0:
+            raise ValueError("Missing outcome or intervention count")
+        if (type(row.get("tokens")) is not int or row["tokens"] <= 0 or
+                not all(type(row.get(k)) in (int, float) and math.isfinite(row[k]) for k in ("first", "total"))
+                or row["total"] <= 0 or not 0 <= row["first"] <= row["total"]):
+            raise ValueError("Incomplete provider measurements. Inspect the last trial before spending more quota.")
+
+
+def summary(rows, schedule):
+    validate(rows, schedule)
+    if len(rows) != len(schedule):
         raise ValueError("Incomplete benchmark")
     stats = {}
     for arm in ("bare", "maestro"):
@@ -310,7 +360,7 @@ def summary(rows):
         raise ValueError("Timing or input token evidence incomplete")
     marks = dict(passed=b["passed"] >= a["passed"], interventions=b["interventions"] <= a["interventions"],
                  first=b["first"] <= a["first"] + 1, total=b["total"] <= a["total"] * 1.10,
-                 tokens=abs(b["tokens"] / a["tokens"] - 1) <= .05)
+                 tokens=abs(b["tokens"] - a["tokens"]) * 20 <= a["tokens"])
     print("Short comparison", marks)
     return all(marks.values())
 
@@ -331,52 +381,57 @@ async def main():
         parser.error("Use --results to save measurements")
     os.umask(0o077)
     check_cases(args)
-    rows = []
-    if args.results and args.results.exists():
-        rows = [json.loads(v) for v in args.results.read_text().splitlines()]
-    identity = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
-    for index, (name, fix, question) in enumerate(TASKS):
-        base = run("git", "--git-dir", str(args.git), "rev-parse", fix+"^").strip()
-        for rep in range(3):
-            arms = ("bare", "maestro") if (index+rep) % 2 == 0 else ("maestro", "bare")
-            for arm in arms:
-                key = dict(task=name, revision=base, repetition=rep+1, arm=arm,
-                           benchmark=identity, model=MODEL, effort=EFFORT)
-                if any(all(r[k] == v for k,v in key.items()) for r in rows):
-                    continue
-                with tempfile.TemporaryDirectory() as tmp:
-                    home = Path(tmp).resolve()
-                    room, store = private_copy(args, home)
-                    cwd = home / "sessions/work" / hashlib.sha256(room.encode()).hexdigest()
-                    checkout(args.git, base, cwd)
-                    msg = store.run("post", dict(room=room, text=question))
-                    if not args.run or arm == "bare":
-                        info = store.run("v2_input", dict(room=room, id=msg["id"]))
-                        assert info["model"] == MODEL and info["effort"] == EFFORT
-                        assert not info["history"] and info["text"] == question
-                    if not args.run:
-                        print("Prepared isolated private room. No model calls.")
-                        return
-                    print("Starting", name, rep+1, arm, flush=True)
-                    timing = Metrics()
-                    if arm == "bare":
-                        await bare(args.codex, cwd, info, msg["id"], timing)
-                    else:
-                        await maestro(args.codex, home, store, room, msg["id"], timing)
-                    try:
-                        passed = timing.completed and score(name, cwd, timing.text)
-                    except (SyntaxError, KeyError, ValueError, OSError, subprocess.SubprocessError):
-                        passed = False
-                    row = dict(key, first=timing.first, total=timing.total, tokens=timing.tokens,
-                               interventions=timing.interventions, passed=passed)
-                    with args.results.open("a") as out:
-                        print(json.dumps(row), file=out, flush=True)
-                        os.fsync(out.fileno())
-                    print(row, flush=True)
-                    rows.append(row)
-                    if timing.tokens is None:
-                        raise RuntimeError("Provider supplied no usage. Check account and model before continuing.")
-    if not summary(rows):
+    rows = read_results(args.results)
+    pending = args.results.with_name(args.results.name + ".pending") if args.results else None
+    if pending and pending.exists():
+        raise RuntimeError("An earlier trial may already have run. Reconcile its pending record before resuming.")
+    schedule = list(plan(args.git, args.office))
+    validate(rows, schedule)
+    for key, question in schedule[len(rows):]:
+        name, base, arm = key["task"], key["revision"], key["arm"]
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp).resolve()
+            room, store = private_copy(args, home)
+            if args.run and schedule != list(plan(args.git, args.office)):
+                raise RuntimeError("Code or runtime settings changed during the comparison.")
+            cwd = home / "sessions/work" / hashlib.sha256(room.encode()).hexdigest()
+            checkout(args.git, base, cwd)
+            msg = store.run("post", dict(room=room, text=question))
+            if not args.run or arm == "bare":
+                info = store.run("v2_input", dict(room=room, id=msg["id"]))
+                assert info["model"] == MODEL and info["effort"] == EFFORT
+                assert not info["history"] and info["text"] == question
+            if not args.run:
+                print("Prepared isolated private room. No model calls.")
+                return
+            print("Starting", name, key['repetition'], arm, flush=True)
+            # Reserve the trial before any provider call. An interruption leaves
+            # a receipt so a restart cannot silently spend quota on it again.
+            with pending.open("x") as receipt:
+                print(json.dumps(key), file=receipt, flush=True)
+                os.fsync(receipt.fileno())
+            if read_results(args.results) != rows:
+                pending.unlink()
+                raise RuntimeError("Another comparison advanced the results. Reload before continuing.")
+            timing = Metrics()
+            if arm == "bare":
+                await bare(args.codex, cwd, info, msg["id"], timing)
+            else:
+                await maestro(args.codex, home, store, room, msg["id"], timing)
+            try:
+                passed = timing.completed and score(name, cwd, timing.text)
+            except (SyntaxError, KeyError, ValueError, OSError, subprocess.SubprocessError):
+                passed = False
+            row = dict(key, first=timing.first, total=timing.total, tokens=timing.tokens,
+                       interventions=timing.interventions, passed=passed)
+            with args.results.open("a") as out:
+                print(json.dumps(row), file=out, flush=True)
+                os.fsync(out.fileno())
+            print(row, flush=True)
+            rows.append(row)
+            validate(rows, schedule)
+            pending.unlink()
+    if not summary(rows, schedule):
         raise SystemExit("Investigate the differences before moving on.")
 
 
