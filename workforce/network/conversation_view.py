@@ -71,7 +71,7 @@ def disposition(s, r, actor, data):
             return
 
 
-def leader_message(s, r, m, data, original=None):
+def leader_message(s, r, m, data):
     """Called only on authenticated agent returns. Text never determines escalation."""
     if not r.startswith("channel."):
         return
@@ -79,10 +79,8 @@ def leader_message(s, r, m, data, original=None):
     if m["author"] != p["lead"] or m.get("system"):
         return
     rows = s["_talk"]["rooms"][r]
-    prior = (original or {}).get("reply_to")
-    ref = data.get("decision_id")
-    source = next((v for v in rows if v["id"] == prior), None)
-    key = ref or (source or {}).get("request", {}).get("id")
+    # A quoted message selects the conversation, never the question to replace.
+    key = data.get("decision_id")
     previous = next((v for v in reversed(rows) if key and v.get("request", {}).get("id") == key
                      and v["request"]["state"] != "superseded"), None)
     if previous and not pending(previous):

@@ -263,6 +263,7 @@ def run_cli(config, root, context, beat):
                         "reassign",
                         "edits",
                         "recovery", "project_message", "needs_decision",
+                        "decision_id", "decision_changed", "decision_state",
                         "fabric_return",
                     )
                 }
@@ -298,7 +299,9 @@ def mailbox(cfg, bundle, beat):
         k: v
         for k, v in data.items()
         if k
-        in ("result", "ok", "rules", "assignments", "lesson", "checkpoint", "reassign", "project_message", "needs_decision", "recovery")
+        in ("result", "ok", "rules", "assignments", "lesson", "checkpoint", "reassign",
+            "project_message", "needs_decision", "decision_id", "decision_changed",
+            "decision_state", "recovery")
     }
 
 

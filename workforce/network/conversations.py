@@ -892,7 +892,7 @@ def answer(s, actor, d):
         if receipt and (d["action"].get("close") or receipt["op"]=="close"):
             msg.update(resolved=True,seen=True,attention=False,mention=False)
             msg.pop("reply_agent",None)
-        inbox.leader_message(s, room, msg, d, m)
+        inbox.leader_message(s, room, msg, d)
         topics.after_reply(s,room,m,msg,p)
     elif kind=="group":
         if recipient in book(s)["groups"][key]["members"]:

@@ -278,7 +278,8 @@ class Child:
                 text=text[7:-3].strip()
             data=json.loads(text) if text.startswith("{") else {"reply":text}
             self.call("answer",id=turn["id"],lease=turn["lease"],text=data.get("reply",""),
-                      **{k:data[k] for k in ("action","needs_decision","reply_agent","proposal","milestone") if k in data})
+                      **{k:data[k] for k in ("action","needs_decision","decision_id","decision_changed",
+                                            "decision_state","reply_agent","proposal","milestone") if k in data})
         except Exception as exc:
             logging.warning("Chat: %s", type(exc).__name__)
 

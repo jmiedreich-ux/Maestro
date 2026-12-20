@@ -21,7 +21,9 @@ def verify(s):
                and m["author"] == s["projects"][r.split(".")[1]]["lead"]]
     if not prompts:
         raise ValueError("A real Leader question is required to exercise this path.")
-    r, original = prompts[-1]
+    lookup = {m["id"]:m for rows in workspace["rooms"].values() for m in rows}
+    r, original = next(((key, msg) for key, msg in reversed(prompts)
+                        if lookup.get(msg.get("reply_to"), {}).get("author")=="captain"), prompts[-1])
     pid = r.split(".")[1]
     records = workspace["rooms"][r]
     baseline = deepcopy((s["jobs"], s["_operations"]))
@@ -80,6 +82,27 @@ def verify(s):
     assert not inbox.pending(later)
     assert (s["jobs"],s["_operations"])==baseline
     print("Leader request, single alert, versioned updates, stale closure, undo and answer passed.")
+    # Replay an actual Captain reply and the subsequent question in that conversation.
+    history = before[r]
+    sources = {m["id"]:m for m in history}
+    pair = next(((sources[m["reply_to"]], m) for m in reversed(history)
+                 if m.get("reply_to") in sources and sources[m["reply_to"]]["author"]=="captain"
+                 and m.get("attention") and m["author"] == s["projects"][pid]["lead"]), None)
+    if pair is None:
+        raise ValueError("A real Captain reply followed by a Leader question is required.")
+    for prior in ("open", "answered"):
+        later["request"]["state"] = prior
+        captain, question = deepcopy(pair)
+        captain.update(id=chat.uid(), reply_to=later["id"])
+        question.pop("request", None)
+        question.update(id=chat.uid(), reply_to=captain["id"], seen=False, resolved=False)
+        records.extend([captain, question])
+        inbox.leader_message(s,r,question,dict(needs_decision=True))
+        assert question["request"]["id"] == question["id"]
+        assert question["request"]["alert"] == question["id"]
+        assert later["request"]["state"] == prior
+        assert any(q["message"]==question["id"] for q in chat.summary(s)["alerts"])
+    print("New questions in open and answered threads each received an independent alert.")
 
 
 if __name__ == "__main__":
