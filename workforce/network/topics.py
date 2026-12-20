@@ -128,6 +128,8 @@ def route(s, p, actor, text, job=None, signal=""):
 
     pid = p["id"]
     default = c.project_room(pid)
+    if job and job.get("room")==default:
+        return default
     if job and job.get("room") in index(s):
         known = index(s)[job["room"]]
         if signal and known["state"] == "Completed":
@@ -278,6 +280,21 @@ def operation(s, d):
     p = s["projects"].get(d["project"])
     check(p and p["status"] != "archived", "Choose an open project.")
     action = d["action"]
+    if action == "work":
+        from . import governance as g
+        check(p["status"]=="active","Resume this project to start work.")
+        r = room(p["id"], d["id"])
+        item = index(s).get(r)
+        check(r == c.project_room(p["id"]) or (item and item["state"] != "Completed"
+              and item["version"] == d["version"]), "Conversation changed. Reopen it first.")
+        check(d["state"] in ("Now","Next sprint"), "Choose when to begin.")
+        source = c.deferred.source(s,r,d["message"]) if d.get("message") else None
+        x = g.chat_plan(s,p,r,field(d,"text",6000),d["state"],d.get("paths",[]))
+        if source and x["jobs"]:
+            source.update(resolved=True, linked_job=x["jobs"][0])
+        if item:
+            item.update(state="Active",version=item["version"]+1)
+        return dict(room=r,assignment=x["id"])
     if action == "create":
         text = field(d, "text", 3000)
         ids = list(dict.fromkeys(d.get("members") or [p["lead"]]))
@@ -310,6 +327,9 @@ def operation(s, d):
             state in ("Active", "Completed", "Waiting", "Deferred"), "Select a state."
         )
         if state == "Completed":
+            from . import operations
+            check(not any(x.get("room")==r and x["state"]!="Completed"
+                          for x in operations.book(s)["plans"].values()),"Finish linked work before closing this conversation.")
             check(
                 not overview(s, r, item)["working"],
                 "Wait for active work and replies to finish.",
@@ -345,7 +365,7 @@ def post(s, p, r, d, quoted, initial=None):
             targets = initial
         elif d.get("target"):
             targets = [d["target"]]
-        elif item:
+        elif item or r==c.project_room(p["id"]):
             targets = [p["lead"]]
         elif quoted and not quoted.get("system") and quoted["author"] != "captain":
             targets = [quoted["author"]]

@@ -45,6 +45,33 @@ def displayed(rows):
 def tidy(s, r, action, mid=""):
     from . import conversations as c, topics
 
+    data = c.book(s)
+    if action in ("trash", "recover"):
+        from . import operations
+        trash = data.setdefault("trash", {})
+        if action == "recover":
+            entry = trash.get(r)
+            check(entry and (r.startswith("dm.") or not data["rooms"].get(r)), "Conversation changed or already restored.")
+            if entry.get("topic"):
+                topics.index(s)[r] = entry["topic"]
+            if entry.get("group"):
+                data["groups"][entry["group"]["id"]] = entry["group"]
+            c.scope(s, r)
+            data["rooms"][r] = trash.pop(r)["rows"] + data["rooms"].get(r,[])
+            return {}
+        kind, p, key = c.scope(s, r)
+        rows = data["rooms"].get(r, [])
+        check(r not in trash and (kind in ("dm","group") or r in topics.index(s)), "General stays available.")
+        check((rows[-1]["id"] if rows else "") == mid, "New activity. Open this chat again before deleting.")
+        check(not any(m.get("status") in ("waiting","answering") for m in rows), "Wait for pending replies.")
+        check(not any(x.get("room")==r and x["state"]!="Completed" for x in operations.book(s)["plans"].values()), "Finish the linked work first.")
+        check(not any(j["state"] in ("running","queued") for j in topics.jobs(s,r)), "Work is still running.")
+        check(not any(r in (v.get("room"),v.get("dest")) for v in data.get("later",{}).values()), "Resolve deferred messages first.")
+        item=topics.index(s).pop(r,None)
+        group=data.get("groups",{}).pop(key,None) if kind=="group" else None
+        title=topics.display_title(item) if item else group["name"] if group else topics.label(s,key)
+        trash[r]=dict(title=title,topic=item,group=group,rows=data["rooms"].pop(r,[]))
+        return {}
     kind, p, key = c.scope(s, r, True)
     check(
         kind == "channel" and r == c.project_room(p["id"]),

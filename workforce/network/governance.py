@@ -203,7 +203,7 @@ def plan(s, p, task, when="Now", room="", paths=None, agent="", route=None):
     )
     if room:
         check(
-            room in topics.index(s) and topics.index(s)[room]["project"] == pid,
+            room == topics.room(pid,"general") or (room in topics.index(s) and topics.index(s)[room]["project"] == pid),
             "Wrong conversation.",
         )
     paths = validate_paths(paths or [])
@@ -296,14 +296,14 @@ def register(s, x, j, depth, paths, route):
     x["progress"] = time.time()
 
 
-def start(s, pid, count=1, publish=False):
+def start(s, pid, count=1, publish=False, only=None):
     b = book(s)
     ss = sprint(s, pid)
     check(not ss["current"] and not b["paused"], "Resume or finish the active sprint.")
     rows = [
         x
         for x in b["plans"].values()
-        if x["project"] == pid and x["state"] == "Next sprint"
+        if x["project"] == pid and x["state"] == "Next sprint" and (only is None or x["id"]==only)
     ]
     check(
         rows and type(count) == int and count in range(-1, 101) and count != 0,
@@ -1596,7 +1596,11 @@ def action(s, lib, d):
                 "Work already started.",
             )
             if d["when"] == "Now":
-                launch(s, x)
+                if x.get("room") and not sprint(s,pid)["current"]:
+                    x["state"]="Next sprint"
+                    start(s,pid,only=x["id"])
+                else:
+                    launch(s,x)
             else:
                 x["state"] = d["when"]
         elif act == "extend":
@@ -1682,9 +1686,29 @@ def action(s, lib, d):
     return {}
 
 
+def chat_instruction(text):
+    return text.casefold().replace("’","'").strip(" !.").removeprefix("yes, ").removeprefix("yes ") in (
+        "let's implement that","let's implement this","implement that","let's get started on that",
+        "add that to the next sprint","add this to the next sprint","put that in the backlog",
+        "put this in the backlog","start next sprint","start the next sprint","let's start the next sprint",
+        "stop after this sprint","finish this sprint and keep going","keep going until the queue is empty")
+
+
+def chat_plan(s,p,r,task,mode,paths=None):
+    pid=p["id"]
+    check(not any(x.get("room")==r and x["state"]!="Completed" for x in book(s)["plans"].values()),
+          "There is already work here. Continue with the Leader in this conversation.")
+    if mode!="Now":
+        return plan(s,p,task,mode,r,paths)
+    check(not sprint(s,pid)["current"], "A sprint is underway. Queue this for next sprint or continue in the active chat.")
+    x=plan(s,p,task,"Next sprint",r,paths)
+    start(s,pid,only=x["id"])
+    return x
+
+
 def command(s, p, r, text, msg=None, quoted=None):
     """Only explicit, stand-alone Captain instructions in a project topic."""
-    if r not in topics.index(s) or p["status"] != "active":
+    if (r not in topics.index(s) and r!=topics.room(p["id"],"general")) or p["status"] != "active":
         return ""
     original = msg
     msg = (
@@ -1722,8 +1746,7 @@ def command(s, p, r, text, msg=None, quoted=None):
     }.get(msg)
     if not mode:
         return ""
-    info = topics.index(s)[r]
-    if info["state"] == "Completed":
+    if topics.index(s).get(r,{}).get("state") == "Completed":
         return ""
     if protected(p) and mode == "Now":
         return "Implementation blocked by project rules. No work started."
@@ -1743,7 +1766,9 @@ def command(s, p, r, text, msg=None, quoted=None):
     if prior:
         if prior["state"] in ("Backlog", "Next sprint"):
             if mode == "Now":
-                launch(s, prior)
+                check(not sprint(s,p["id"])["current"], "A sprint is already active.")
+                prior["state"]="Next sprint"
+                start(s,p["id"],only=prior["id"])
             else:
                 prior["state"] = mode
         return "Existing assignment · " + prior["state"]
@@ -1751,14 +1776,10 @@ def command(s, p, r, text, msg=None, quoted=None):
         x["room"] == r and x["state"] != "Completed" for x in book(s)["plans"].values()
     ):
         return "There is already work under a different approval in this conversation. Confirm the revised scope in Assignments. No duplicate started."
-    created = plan(s, p, approval["task"], mode, r)
+    created = chat_plan(s,p,r,approval["task"],mode)
     created["approval"] = approval
     created["needs_source"] = mode == "Now"
-    return (
-        "Assignment · "
-        + mode
-        + " · Read-only until write paths are approved in Assignments."
-    )
+    return "Sprint started here. Add write paths for code changes." if mode=="Now" else "Saved · "+mode
 
 
 def adopt(s, j):

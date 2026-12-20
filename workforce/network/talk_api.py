@@ -4,12 +4,13 @@ from pydantic import BaseModel, Field
 
 
 class Tidy(BaseModel):
-    action: Literal["clear", "restore", "resolve"]
+    action: Literal["clear", "restore", "resolve", "trash", "recover"]
     message: str = ""
 
 
 class Topic(BaseModel):
-    action: Literal["create", "edit", "summary", "state", "flag", "resolve", "decision"]
+    paths: list[str] = Field(default_factory=list, max_length=24)
+    action: Literal["create", "work", "edit", "summary", "state", "flag", "resolve", "decision"]
     project: str
     id: str = ""
     message: str = ""

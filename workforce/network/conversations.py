@@ -248,6 +248,7 @@ def summary(s):
         unseen = [m for m in rows if not m["seen"]]
         latest = rows[-1] if rows else None
         rooms[room] = dict(
+            tail=raw[-1]["id"],
             preview=memory.clip(memory.effective(latest), 110) if latest else "",
             speaker=latest["author"] if latest else "",
             last=rows[-1]["at"] if rows else 0,
@@ -286,6 +287,7 @@ def summary(s):
             reverse=True,
         )[:30],
         deferred=deferred.summary(s),
+        trash={r:v["title"] for r,v in data.get("trash",{}).items()},
         rooms=rooms,
         groups=data.get("groups", {}),
         topics={r: topics.overview(s, r, item) for r, item in topics.index(s).items()},
@@ -460,6 +462,9 @@ def owner(s, op, d):
                 return response
         if kind == "channel" and (
             room in topics.index(s)
+            or (room==project_room(p["id"]) and (governance.chat_instruction(text)
+                or any(x.get("room")==room and x["state"] in ("Active","Reviewing","Attention")
+                       for x in operations.book(s)["plans"].values())))
             or topics.names(s, p, text)
             or (quoted and quoted["author"] in specialists.ROLES)
         ):

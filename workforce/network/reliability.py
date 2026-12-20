@@ -45,7 +45,7 @@ def bind(s, r, msg, quoted):
     ]
     if later:
         return None
-    brief = topics.index(s)[r]["objective"]
+    brief = topics.index(s).get(r,{}).get("objective") or context.effective(selected)
     task = (
         brief
         if brief.strip() == context.effective(selected).strip()

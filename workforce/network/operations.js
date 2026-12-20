@@ -108,7 +108,7 @@ window.workforceOps=(()=>{
       (x.staffing_note?summary("Staffing recommendation",text(x.staffing_note.Staffing)+text(x.staffing_note.Impact)):"")+
       (x.usage_counts?summary("Evidence and usage",note(x.usage_counts.reviews+" related checks including sprint reviews · "+x.usage_counts.cloud+" cloud · "+x.usage_counts.failed+" failed · "+x.usage_counts.retries+" retried")+lines(Object.values(x.manifests||{}).map(m=>esc(m.job+" / "+m.attempt+" · "+m.runtime+" · "+m.requested_model+" · "+m.requested_effort)+note("Reported model · "+m.resolved+" · CLI "+(m.cli||"unknown")+" · handbook "+m.version)+note(m.history.length+" prior attempts · "+m.omitted+" older omitted · "+m.digest)+note(m.missing.join(" · "))))):"")+
       (x.paths.length?text("Write scope · "+x.paths.join(", ")):p.repo&&["Active","Next sprint","Backlog","Attention","Reviewing"].includes(x.state)?button("scope","Approve write paths",x.id):note("Read-only"))+
-      (x.room?'<p><a href="#'+p.id+'/conversation/'+esc(x.room.split(".")[2])+'">Open conversation</a></p>':"")+
+      (x.room&&!state.talk.trash?.[x.room]?'<p><a href="#'+p.id+(x.room.endsWith(".general")?"":"/conversation/"+esc(x.room.split(".")[2]))+'">Open conversation</a></p>':"")+
       (!x.jobs.length?'<div class="actions">'+["Now","Next sprint","Backlog"].filter(w=>w!==x.state).map(w=>button("move",w==="Now"?"Start now":w,x.id)).join("")+'</div>':"")+
       lines(x.jobs.map(i=>state.jobs[i]).filter(Boolean).map(j=>esc(name(j.agent)+" · "+j.state+" · "+j.task.slice(0,90))+note([j.engine?.model,j.engine?.level,j.artifact?.commit?.slice(0,10)].filter(Boolean).join(" · "))+
         (!j.planning&&["queued","attention"].includes(j.state)?button("delegate","Task settings",j.id):"")))+
@@ -116,7 +116,7 @@ window.workforceOps=(()=>{
       (x.state==="Attention"&&(x.case?.phase!=="Reported"||x.jobs.some(i=>state.jobs[i]?.review_of&&state.jobs[i].state==="attention"))?button("extend",x.case?.phase==="Reported"?"Review again":"Allow more attempts",x.id):"")+'</details>').join("");
     const sections=[["Current work",list.filter(x=>x.jobs.length&&x.state!=="Completed")],["Next sprint",list.filter(x=>x.state==="Next sprint")],["Backlog",list.filter(x=>x.state==="Backlog")]];
     const owners=Object.entries(o.owners?.[p.id]||{});
-    return panel(ss.current?"Sprint "+ss.number+" · "+(ss.display||ss.state):"Sprint board",'<div class="pad op-box">'+
+    return panel(ss.current?"Sprint "+ss.number+" · "+(ss.display||ss.state):"Work",'<div class="pad op-box">'+
       '<div class="actions">'+(ss.current?button("stopAfter","Stop after sprint",p.id):sections[1][1].length?button("start","Start next sprint",p.id,"primary"):"")+button("plan","Plan work",p.id)+button("policy","Limits",p.id)+'</div>'+
       summary("Team capacity",lines((o.staffing?.[p.id]||[]).map(a=>esc(a.name+" · "+(!a.ready?"Offline or unavailable":a.capacity==="full"?"Queue full":a.capacity==="waiting"?"Committed":"Available"))+note(a.running+" running · "+a.queued+" queued · "+a.other_running+" active elsewhere · delegation queue limit "+a.queue_limit))))+
       sections.map(([label,v])=>'<h3>'+label+' · '+v.length+'</h3>'+(rows(v)||note("No assignments"))).join("")+
