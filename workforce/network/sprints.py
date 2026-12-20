@@ -36,6 +36,7 @@ FILES = (
     "v2/host_files.py",
     "v2/link.py",
     "v2/codex.py",
+    "v2/claude.py",
     "v2/decisions.py",
     "v2/runtime.py",
     "v2/store.py",

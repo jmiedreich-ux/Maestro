@@ -184,6 +184,9 @@ class Session:
             self.adapter = self.manager.factory(self.spec)
             try:
                 if resume:
+                    self.spec.never_sent = not self.db.execute(
+                        "SELECT 1 FROM deliveries WHERE session=? AND status!='queued' LIMIT 1",
+                        (self.id,)).fetchone()
                     sid = await self.adapter.resume(self.spec)
                     if sid != self.spec.provider_session_id:
                         raise RuntimeError("The provider returned another thread.")
@@ -209,7 +212,8 @@ class Session:
             known = {v.get("clientId") for t in history for v in t.get("items", [])
                      if v.get("type") == "userMessage"}
             for row in self.db.execute("SELECT id FROM deliveries WHERE session=? AND status='sending'", (self.id,)).fetchall():
-                if row["id"] in known:
+                provider_id = getattr(self.adapter, "client_id", lambda mid: mid)(row["id"])
+                if provider_id in known:
                     self.sent(row["id"])
                 else:
                     self.db.execute("UPDATE deliveries SET status='queued' WHERE session=? AND id=?", (self.id, row["id"]))
@@ -227,7 +231,7 @@ class Session:
 
     async def options(self, values):
         async with self.lock:
-            startup = lambda opts: {k:v for k,v in opts.items() if k != "approval"}
+            startup = lambda opts: {k:v for k,v in opts.items() if k not in ("approval", "permission")}
             if self.adapter and startup(self.spec.options) != startup(values):
                 if self.state in ("Working", "Waiting on owner"):
                     self.next_options = dict(values)
@@ -239,14 +243,25 @@ class Session:
 
     async def configure(self, model=None, effort=None, permission=None, instructions=None):
         async with self.lock:
-            if self.adapter:
-                await self.adapter.configure(model, effort, permission)
-            if permission is not None:
-                self.spec.options = dict(self.spec.options, approval=permission)
-            for key, value in (("model", model), ("effort", effort), ("permission", permission),
-                               ("instructions", instructions)):
-                if value is not None:
-                    setattr(self.spec, key, value)
+            if self.state in ("Working", "Waiting on owner"):
+                proposed = (model, effort, permission, instructions)
+                current = (self.spec.model,self.spec.effort,self.spec.permission,self.spec.instructions)
+                self.pending_config = proposed if any(v is not None and v != old
+                                                      for v,old in zip(proposed,current)) else None
+                return
+            self.pending_config = None
+            await self.apply_config(model, effort, permission, instructions)
+
+    async def apply_config(self, model, effort, permission, instructions):
+        if self.adapter:
+            await self.adapter.configure(model, effort, permission)
+        if permission is not None:
+            field = "permission" if self.spec.provider == "claude" else "approval"
+            self.spec.options = dict(self.spec.options, **{field: permission})
+        for key, value in (("model", model), ("effort", effort), ("permission", permission),
+                           ("instructions", instructions)):
+            if value is not None:
+                setattr(self.spec, key, value)
 
     async def deliver(self, text, message_id, trigger="owner", images=(), *, retry=False):
         async with self.lock:
@@ -263,6 +278,7 @@ class Session:
                 return True
             await self.connect()
             if (self.state == "Working" and trigger == "owner" and not images and not getattr(self, "next_options", None)
+                    and not getattr(self, "pending_config", None)
                     and self.rules == fingerprint(self.spec.instructions)):
                 if await self.adapter.steer(text, message_id):
                     self.sent(message_id)
@@ -282,6 +298,9 @@ class Session:
     async def drain(self):
         if self.state != "Idle" or self.db.execute("SELECT 1 FROM paused WHERE session=?", (self.id,)).fetchone():
             return
+        if getattr(self, "pending_config", None):
+            await self.apply_config(*self.pending_config)
+            self.pending_config = None
         if getattr(self, "next_options", None):
             self.spec.options, self.next_options = self.next_options, None
             await self.detach()

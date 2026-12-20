@@ -173,9 +173,7 @@ def command(route, tools, options=None):
         if effort:
             cmd += ["-c", f'model_reasoning_effort="{effort}"']
     elif name == "Claude Code CLI":
-        cmd += ["-p", "--no-session-persistence", *native_flags(name, options or {})]
-        if effort:
-            cmd += ["--effort", effort]
+        raise ValueError("Claude work uses a live session. Open its conversation.")
     else:
         cmd += ["-p", "Respond to the request supplied on stdin."]
     if spec["model"]:
@@ -186,8 +184,8 @@ def command(route, tools, options=None):
 
 
 def probe(route, tools, live=False):
-    cmd = command(route, tools)
     name = route["runtime"]
+    cmd = [tools[name]] if name == "Claude Code CLI" else command(route, tools)
     with tempfile.TemporaryDirectory() as tmp:
 
         def run(args, text="", limit=12):
@@ -201,6 +199,9 @@ def probe(route, tools, live=False):
             )
 
         try:
+            if live and name == "Claude Code CLI":
+                from v2.claude import probe
+                return probe(Path(tmp), validate(route), cmd[0])
             if live:
                 response = run(cmd, "Reply with exactly MAESTRO_OK. Use no tools.", 75)
                 if (

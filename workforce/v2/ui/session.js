@@ -33,6 +33,15 @@ window.maestroSession = (() => {
     "item/tool/requestUserInput":"Answer a question"
   };
   function decisions({method,params:p}) {
+    if(method==="claude/canUseTool"){
+      const choices=p.questions?[["Send answers",null]]:[["Allow once",{behavior:"allow"}]];
+      if(!p.questions&&!p.autoModeUnchecked&&p.suggestions?.length){
+        choices.push(["Allow for this session",{behavior:"allow",scope:"session"}]);
+        if(p.persistAllowed&&p.suggestions.every(s=>s.type==="addRules"&&s.behavior==="allow"&&s.rules?.length))
+          choices.push(["Always allow",{behavior:"allow",scope:"always"}]);
+      }
+      return [...choices,["Decline",{behavior:"deny"}],["Decline and stop",{behavior:"deny",interrupt:true}]];
+    }
     if(method==="item/tool/requestUserInput") return [["Send answers",null]];
     if(method==="mcpServer/elicitation/request") return ["accept","decline","cancel"].map((action,i)=>
       [["Allow once","Decline","Decline and stop"][i],{action,content:null}]);
@@ -66,13 +75,13 @@ window.maestroSession = (() => {
       return typeof decision==="string"&&Object.hasOwn(labels,decision)?[[labels[decision],{decision}]]:[];
     });
   }
-  function fields(p) {
+  function fields(p,claude) {
     if(p.requestedSchema) return '<label>Tool input (JSON)<textarea data-answer required></textarea></label>';
     return (p.questions||[]).map(q=>'<label>'+escape(q.header)+' '+escape(q.question)+
-      (q.options?.length?'<select data-answer required><option value="">Choose…</option>'+
+      (q.options?.length?'<select data-answer required'+(q.multiSelect?' multiple>': '><option value="">Choose…</option>')+
         q.options.map(o=>'<option value="'+escape(o.label)+'">'+escape(o.label)+(o.description?' · '+escape(o.description):'')+'</option>').join("")+
         (q.isOther?'<option value="">Other</option>':'')+'</select>':"")+
-      (!q.options?.length||q.isOther?'<input data-answer type="'+(q.isSecret?"password":"text")+'" placeholder="'+(q.options?.length?"Or enter another answer":"Your answer")+'">':"")+'</label>').join("");
+      (claude||!q.options?.length||q.isOther?'<input data-answer type="'+(q.isSecret?"password":"text")+'" placeholder="'+(q.options?.length?"Or enter another answer":"Your answer")+'">':"")+'</label>').join("");
   }
   function card(r,link) {
     const p=r.data.params, name=state.agents?.[r.agent]?.name||r.agent;
@@ -80,22 +89,28 @@ window.maestroSession = (() => {
     const [,project,agent]=r.room.split(".");
     const changes=p.changes && Object.entries(p.changes).map(([key,c])=>
       (c.path||key)+"\n"+(c.diff??c.unified_diff??c.content??JSON.stringify(c,null,2))).join("\n");
-    const detail=p.command||p.diff||changes||JSON.stringify(p.permissions||p.requestedSchema,null,2);
+    const claude=r.data.method==="claude/canUseTool";
+    const title=claude?(p.questions?"Answer a question":p.title||p.toolName):reqType[r.data.method];
+    const detail=p.command||p.diff||changes||JSON.stringify(claude?(p.questions?null:p.input):p.permissions||p.requestedSchema,null,2);
     const choices=decisions(r.data);
     const rule=choices.find(([label])=>label==="Always allow")?.[1].decision;
     const amendment=rule?.acceptWithExecpolicyAmendment?.execpolicy_amendment??p.proposedExecpolicyAmendment;
     const details=[["Folder access",p.grantRoot],["Network access",p.networkApprovalContext],
-      ["URL",p.url],["Command rule",amendment],["Network rules",p.proposedNetworkPolicyAmendments]]
+      ["URL",p.url],["Command rule",amendment],["Network rules",p.proposedNetworkPolicyAmendments],
+      ["Blocked path",p.blockedPath],["Suggested rules",p.suggestions?.length?p.suggestions:null]]
       .filter(([,value])=>value!=null).map(([label,value])=>'<small>'+label+'</small><pre>'+
         escape(typeof value==="string"?value:JSON.stringify(value,null,2))+'</pre>').join("");
     const key=escape(reqKey(r));
     return '<section class="v2-request" data-stable="'+key+'" data-request="'+key+'">'+
-      '<b>'+escape(reqType[r.data.method]||"Needs you")+'</b>'+
+      '<b>'+escape(title||"Needs you")+'</b>'+
       '<small>'+escape([name,host,p.cwd||r.folder,p.serverName].filter(Boolean).join(" · "))+'</small>'+
-      (detail?'<pre>'+escape(detail)+'</pre>':"")+
+      (p.autoModeUnchecked?'<strong>Claude could not check this action automatically.</strong>':"")+
+      (p.description?'<p>'+escape(p.description)+'</p>':"")+
+      (detail&&!(claude&&p.questions)?'<pre>'+escape(detail)+'</pre>':"")+
       (p.reason||p.message?'<p>'+escape(p.reason||p.message)+'</p>':"")+
       details+
-      fields(p)+'<div class="v2-actions">'+choices.map(([label],i)=>
+      (claude&&choices.some(([,d])=>d?.scope==="always")?'<small>Always allow saves these rules in this project’s local Claude settings.</small>':"")+
+      fields(p,claude)+'<div class="v2-actions">'+choices.map(([label],i)=>
         '<button type="button" data-v2-choice="'+i+'">'+escape(label)+'</button>').join("")+'</div>'+
       (link?'<a href="#messages/'+encode(agent)+'/'+encode(project)+'" data-v2-chat>Open chat</a>':"")+
       '<small role="alert"></small></section>';
@@ -134,14 +149,18 @@ window.maestroSession = (() => {
       catch {throw Error("Enter valid JSON for this tool.");}
     }
     if(result)return result;
+    const claude=r.data.method==="claude/canUseTool";
     const answers=Object.create(null);
     const labels=section.querySelectorAll("label");
     p.questions.forEach((q,i)=>{
-      const value=labels[i].querySelector("input")?.value||labels[i].querySelector("select")?.value;
+      const select=labels[i].querySelector("select");
+      const value=labels[i].querySelector("input")?.value.trim()||
+        Array.from(select?.selectedOptions||[],o=>o.value).join(", ");
       if(!value?.trim()) throw Error("Please answer each question.");
-      answers[q.id]={answers:[value]};
+      if(claude)answers[q.question]=value;
+      else answers[q.id]={answers:[value]};
     });
-    return {answers};
+    return claude?{behavior:"allow",answers}:{answers};
   }
   document.addEventListener("click",async event=>{
     if(event.target.closest("[data-v2-chat]")) modal.close();
@@ -171,11 +190,19 @@ window.maestroSession = (() => {
   }
   async function run(v,action,session) {
     if(current!==v||v.session!==session||v.sending)return;
+    const interrupt=action==="interrupt";
+    const form=document.querySelector("#tc-form"), draft=form?.querySelector("textarea")?.value;
+    if(interrupt&&!draft?.trim())return toast("Write a message first.");
     v.sending=true;
     status(v);
     try {
-      const result=await rpc(v.room,action,session,action==="stop"?{turn:v.activeTurn}:{});
+      const result=await rpc(v.room,action,session,action==="stop"||interrupt?{turn:v.activeTurn}:{});
       if(current!==v)return;
+      if(interrupt){
+        if(v.session!==session||!form.isConnected||form.querySelector("textarea").value!==draft)
+          return toast("Turn interrupted. Check your draft before sending.");
+        form.requestSubmit();
+      }
       if(action==="terminal") show("Open in terminal",'<p>Run this on the agent’s machine to resume the session.</p><pre class="v2-terminal">'+escape(result.command)+'</pre><button type="button" data-v2-copy>Copy command</button>',"");
       if(action==="new"&&v.session!==result.session){
         Object.assign(v,{session:result.session,state:"Asleep",reason:"",started:0,activeTurn:null,usage:null,model:null,effort:null,permission:null});
@@ -259,14 +286,19 @@ window.maestroSession = (() => {
     if (!target || v!==current) return;
     const opts = v.agent;
     const runtime = state.machines?.find(h=>h.cli_agents?.includes(opts.id))?.runtime_settings;
-    const approval = v.permission || runtime?.agents?.[opts.id]?.[opts.runtime]?.approval || runtime?.defaults?.[opts.runtime]?.approval || "review";
-    const policy = ({"review":"Auto review", "auto_review":"Auto review", "never":"Never prompt", "on-request":"Ask"})[approval] || approval;
+    const claude=opts.runtime==="Claude Code CLI";
+    const field=claude?"permission":"approval";
+    const approval = v.permission || runtime?.agents?.[opts.id]?.[opts.runtime]?.[field] || runtime?.defaults?.[opts.runtime]?.[field] || (claude?"auto":"review");
+    const policies=claude?{auto:"Auto",review:"Auto",default:"Manual",manual:"Manual","on-request":"Manual",
+      acceptEdits:"Accept edits",plan:"Plan only",dontAsk:"Don’t ask",bypassPermissions:"Bypass permissions"}:
+      {"review":"Auto review", "auto_review":"Auto review", "never":"Never prompt", "on-request":"Ask"};
+    const policy=policies[approval]||approval;
     const used = v.usage?.context_used, size = v.usage?.context_size;
     const line = [v.model||opts.model, v.effort||opts.level, policy, size && used!=null ? Math.round(used/size*100)+"% context" : ""].filter(Boolean);
     const busy = ["Working","Waiting on owner"].includes(v.state);
     const area=document.querySelector("#tc-form textarea");
     if(area){
-      if(busy&&!area.dataset.v2Original){area.dataset.v2Original=area.placeholder;area.placeholder="Steer "+opts.name+"…";}
+      if(busy&&!area.dataset.v2Original){area.dataset.v2Original=area.placeholder;area.placeholder=(claude?"Message ":"Steer ")+opts.name+"…";}
       if(!busy&&area.dataset.v2Original){area.placeholder=area.dataset.v2Original;delete area.dataset.v2Original;}
     }
     const broken=v.state==="Broken";
@@ -276,6 +308,7 @@ window.maestroSession = (() => {
       control(v,"terminal","Open in terminal",busy)+'</div></details>':"";
     const progress = v.disconnected ? "Reconnecting…" : busy && v.started ? v.state+" "+seconds(Date.now()-v.started) : v.state;
     window.livePatch(target,'<span>'+escape(line.join(" · "))+'</span><span>'+escape(progress)+'</span>'+
+      (busy&&claude&&area?control(v,"interrupt","Send now",!v.activeTurn):"")+
       (busy?control(v,"stop","Stop",!v.activeTurn):"")+menu+
       (broken?'<div class="v2-actions">'+(canCompact?control(v,"compact","Compact now"):control(v,"retry","Reconnect"))+control(v,"new","New session")+'</div>':"")+
       (v.reason?'<small>'+escape(v.reason)+'</small>':""));

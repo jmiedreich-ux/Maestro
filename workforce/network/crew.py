@@ -53,12 +53,6 @@ def command(spec,tools,session,write,options=None):
         if session:
             argv+=["resume",str(uuid.UUID(session))]
         return argv+["-"]
-    if spec["runtime"]!="Claude Code CLI":
-        return argv
-    argv.remove("--no-session-persistence")
-    argv+=["--output-format","json"]
-    if session:
-        argv+=["--resume",str(uuid.UUID(session))]
     return argv
 
 

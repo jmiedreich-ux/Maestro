@@ -76,9 +76,11 @@ class RuntimeSettings(unittest.TestCase):
                 engines.command(
                     dict(runtime=name, model="--dangerous"), {name: "fixture"}
                 )
-            self.assertEqual(
-                engines.command(dict(runtime=name), {name: "fixture"})[0], "fixture"
-            )
+            if name == "Claude Code CLI":
+                with self.assertRaisesRegex(ValueError, "live session"):
+                    engines.command(dict(runtime=name), {name: "fixture"})
+            else:
+                self.assertEqual(engines.command(dict(runtime=name), {name: "fixture"})[0], "fixture")
         with self.assertRaises(ValueError):
             engines.validate(dict(runtime="Custom CLI"))
 

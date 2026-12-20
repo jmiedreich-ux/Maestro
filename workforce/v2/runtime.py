@@ -30,7 +30,7 @@ async def maintain(hub):
 
 
 def available(a):
-    return bool(a.get("local") and a.get("enabled") and a.get("runtime") == "Codex CLI"
+    return bool(a.get("local") and a.get("enabled") and a.get("runtime") in ("Codex CLI", "Claude Code CLI")
                 and a.get("control", {}).get("mode") == "running")
 
 
@@ -77,13 +77,17 @@ def transition(s, op, d):
     # The local session host runs in this process, independent of the V1 worker heartbeat.
     model.validate_host(dict(a["control"], seen=time.time(), **d.get("capabilities", {})), route)
     options = machines.settings_for(s, aid, route["runtime"])
-    options.setdefault("approval", "on-request" if options.get("sandbox") == "read-only" else "review")
+    provider = "claude" if route["runtime"] == "Claude Code CLI" else "codex"
+    if provider == "claude":
+        options.setdefault("permission", "auto")
+    else:
+        options.setdefault("approval", "on-request" if options.get("sandbox") == "read-only" else "review")
     docs = agent_files.context(s, aid, p["id"] if p else "")
     team = [s["agents"][k] for k in p["team"]] if p else [a]
     intro = instructions(a["name"], a["role"], p["name"] if p else "private workspace",
                          p["goal"] if p else "", team, docs["Role.md"], (p or {}).get("rules", ""),
                          docs["Memory.md"], docs.get("Leader Rules.md", ""))
-    info = dict(agent=aid, model=route["model"], effort=route["level"], instructions=intro,
+    info = dict(agent=aid, provider=provider, model=route["model"], effort=route["level"], instructions=intro,
                 options=options, project=(p or {}).get("id", ""))
     if restoring:
         return info
@@ -104,7 +108,13 @@ class Runtime:
         self.native = factory is None
         self.store = Store(hub.home, self.post)
         home = hub.home / "sessions"
-        self.manager = Manager(home, factory or (lambda spec: Codex(log_dir=home / "logs")))
+        def adapter(spec):
+            if spec.provider == "claude":
+                from .claude import Claude
+                import engines
+                return Claude(executable=engines.discover()["Claude Code CLI"], log_dir=home / "logs")
+            return Codex(log_dir=home / "logs")
+        self.manager = Manager(home, factory or adapter)
         self.subscribers = {}
         self.partials = {}
         self.steps = {}
@@ -189,7 +199,7 @@ class Runtime:
         opts = info["options"]
         return SessionSpec(sid, info["agent"], room, host="local", cwd=root,
                            instructions=info["instructions"], project=info["project"],
-                           permission=opts["approval"], options=opts,
+                           provider=info["provider"], permission=opts.get("approval") or opts["permission"], options=opts,
                            model=info["model"], effort=info["effort"])
 
     def spawn(self, awaitable):
@@ -223,7 +233,7 @@ class Runtime:
                 capabilities = {}
                 if self.native:
                     from network.providers import host_catalog
-                    tools = ["Codex CLI"]
+                    tools = ["Codex CLI", "Claude Code CLI"]
                     capabilities = dict(tools=tools, catalog=await asyncio.to_thread(host_catalog, tools))
                 info = await asyncio.to_thread(self.hub.store.run, "v2_input",
                                                dict(room=room, id=mid, capabilities=capabilities))
@@ -231,6 +241,9 @@ class Runtime:
                     self.hub.changed()
                     return
                 spec = self.spec(room, info)
+                current = self.manager.rooms.get((spec.agent_id, room))
+                if current and current.spec.provider != spec.provider:
+                    await current.close()
                 spec.session_id = await self.store.ensure(spec)
                 session = self.manager.session(spec)
                 await session.options(spec.options)
@@ -282,8 +295,12 @@ class Runtime:
                 from .decisions import validate
                 validate(pending["data"], data["decision"])
                 await session.decide(key, data["decision"], device)
-            elif action == "stop":
+            elif action in ("stop", "interrupt"):
                 await session.stop(data.get("turn") or "")
+                if action == "interrupt":
+                    async with asyncio.timeout(30):
+                        while session.state in ("Working", "Waiting on owner"):
+                            await asyncio.sleep(.05)
             elif action == "compact":
                 await session.compact()
             elif action == "retry":

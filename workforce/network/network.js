@@ -484,6 +484,7 @@ window.maestroNetwork = (() => {
     return {h,agents,a,id,k,tools,cfg,base,own};
   }
   function cliDefault(runtime,key,settings) {
+    if(runtime===claudeCLI && key==="permission")return "Auto";
     if(runtime===codexCLI && key==="approval")return settings.sandbox==="read-only"?"On request":"Automatic review";
     if(runtime===codexCLI && key==="sandbox")return "Workspace write";
     return "CLI default";
