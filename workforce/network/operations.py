@@ -4,9 +4,9 @@ from collections import Counter
 import logging, threading, time, sqlite3, contextlib, os
 from pathlib import Path
 from model import check, uid, approved_catalog
-from . import specialists as sp, agent_files, settings_files, leader_preferences
+from . import specialists as sp, agent_files, settings_files, leader_preferences, writing_context
 
-VERSION = "2.8.0"
+VERSION = "2.9.0"
 DEFAULTS = dict(
     minutes=0,
     projects=2,
@@ -263,6 +263,7 @@ def overview(s, lib):
         advisory_roles=system["advisory_roles"],
         leader_rules={pid:agent_files.rules(s,pid) for pid in s["projects"]},
         leadership=leader_preferences.snapshot(s),
+        writing=writing_context.preference(s),
         revision=b["version"],
         timers={} if services else b["timers"],
         last=max(status["last_audit"], status["last_backup"]) if services else getattr(monitor, "last", 0),
@@ -332,17 +333,15 @@ def transition(s, lib, op, d):
         return handbooks.inspect(s, lib, d)
     if op == "ops_snapshot":
         return overview(s, lib)
+    if op == "ops_writing_context":
+        return writing_context.snapshot(s, lib, d.get("scope"))
+    if op == "ops_writing_model":
+        return writing_context.save(s, d)
     if op == "ops_action":
         b = book(s)
         act = d.get("action")
         pid = d.get("project", "")
         check(not pid or pid in s["projects"], "Unknown project.")
-        if act == "writing_check":
-            from .stewards import QWEN4
-
-            allowed = s.get("_specialists", {}).get("allowed")
-            check(allowed is None or QWEN4 in allowed, "Enable local Qwen4 in Settings to use writing help.")
-            return {}
         if act in ("document","save_document"):
             return settings_files.document(s,d)
         if act=="runtime_settings":

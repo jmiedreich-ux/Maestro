@@ -81,7 +81,7 @@ window.maestroNetwork = (() => {
       '<label>Minutes between calls<input required type="number" min="1" max="1440" name="cooldown" value="'+esc(x.cooldown)+'"></label>'+
       check("consent","Allow automatic cloud review of a Qwen4 conflict summary (up to 700 characters). It may include project details. Usage may be billed.","yes",false)+'</div>'+
       '<small>'+history.length+' calls reserved in 24 hours. Failed calls count. No automatic provider fallback.</small>'+
-      field("memory","Standing guidance",x.memory,true,true),"Save",d=>send("settings",{...d,version:x.version,model:"Qwen4 35B-A3B",reasoning:"",consent:d.consent==="yes"}));
+      field("memory","Standing guidance",x.memory,true,true),"Save",d=>send("settings",{...d,version:x.version,model:"Qwen4 35B-A3B",reasoning:"",consent:d.consent==="yes"}),{agent:x.id});
     const f=modal.querySelector("form").elements;
     const update=()=>{
       const m=f.escalation_model.value;
@@ -104,7 +104,7 @@ window.maestroNetwork = (() => {
       '<label>Model<select required name="model"></select></label><label id="wf-effort">Reasoning effort<select name="reasoning"></select></label>'+
       (x.id==="dee"?'<label>Sprint Review<select name="sprint_model"><option value="">Same as Engineering Oversight</option>'+names.map(m=>'<option '+(m===x.sprint_model?"selected":"")+' value="'+esc(m)+'">'+esc(m)+'</option>').join("")+'</select></label><label id="sprint-effort">Sprint reasoning effort<select name="sprint_reasoning"></select></label>':"")+
       select("effort","Review depth",["Standard","Thorough"],x.effort)+field("memory","Standing guidance",x.memory,true,true)+consent(true)+
-      '<small>Applies to future requests. No automatic fallback.</small>',"Save",d=>send("settings",{...d,...(d.sprint_model==="same"?{sprint_model:""}:{}),version:x.version,consent:d.consent==="yes"}));
+      '<small>Applies to future requests. No automatic fallback.</small>',"Save",d=>send("settings",{...d,...(d.sprint_model==="same"?{sprint_model:""}:{}),version:x.version,consent:d.consent==="yes"}),{agent:x.id});
     const f=modal.querySelector("form").elements;
     function effort(){
       const m=f.model.value;
@@ -223,7 +223,7 @@ window.maestroNetwork = (() => {
         const row=document.getElementById("trial-"+result.id);
         if(row){row.open=true;row.scrollIntoView({block:"nearest"});}
         toast("Queued in Skills.");
-      });
+      },{role:"Developer"});
     const checks=[...modal.querySelectorAll('[name=models]')];
     const submit=modal.querySelector("[type=submit]");
     submit.parentNode.insertAdjacentHTML("afterbegin",'<span id="trial-count" aria-live="polite"></span>');

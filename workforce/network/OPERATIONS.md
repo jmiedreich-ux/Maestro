@@ -1,6 +1,6 @@
 # Workforce Server operations
 
-## Workforce Server 2.8.0
+## Workforce Server 2.9.0
 
 ### Leadership
 
@@ -10,7 +10,11 @@ The Workforce Server saves explicit choices in the workspace and generates the e
 
 ### Writing assistance
 
-**Help with AI** uses the approved Qwen4 service on the AI Box. It receives the field label, selected passage or current draft, requested change and any previous feedback in the same editing window. It has no agent tools. Requests run outside the workspace database. Closing the assistant discards its pending suggestion. Using a suggestion only changes the open form, which keeps its existing save and validation behavior.
+**Help with AI** defaults to Qwen4 on the AI Box. The owner can change its model and effort separately from agents. Help checks model availability and workspace approval on each request. Cloud providers use a one-off session with tools disabled and require confirmation for each request. Aggregate provider usage includes these calls.
+
+The editor previews the role, project brief, applicable Leader Rules and preferences, handbook, assigned guides, active lessons and saved decisions. It excludes superseded decisions, private chats and unrelated projects. Only messages marked as decisions in the selected project are eligible. Long sources may be excerpted and the editor shows the number omitted. The server rechecks the preview before sending the chosen sources with the field, request and prior review. Possible conflicts cite those sources. The owner decides which edits to keep.
+
+Requests run outside the workspace database. Closing writing help discards the pending result. A provider may finish an already submitted request. Using a suggestion changes only the open form, which keeps its existing save and validation behavior.
 
 ### Plan a sprint
 

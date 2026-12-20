@@ -152,7 +152,7 @@ window.talk = (() => {
         if(chosen.some(v=>v.r===room))location.hash=p.id;
         await refresh(true);
         toast(result.closed+" conversation"+(result.closed===1?"":"s")+" closed");
-      });
+      },{project:p.id});
     const boxes=Array.from(modal.querySelectorAll("[name=chat]:enabled"));
     const all=$("#bulk-all"),submit=modal.querySelector("button[type=submit]");
     const sync=()=>{
@@ -175,7 +175,7 @@ window.talk = (() => {
         if(room!==r)throw Error("Return to the original chat.");
         await topicCall(p,x||{id:"general"},"work",{text:d.text,state:d.state,message:m?.id||"",paths:(d.paths||"").split(/\r?\n/).map(v=>v.trim()).filter(Boolean)});
         modal.close();await refresh(true);toast(d.state==="Now"?"Sent to "+agentName(p.lead)+".":"Added to "+d.state.toLowerCase()+".");
-      });
+      },{project:p.id});
   }
   document.addEventListener("toggle",e=>{
     const el=e.target;
@@ -1908,6 +1908,7 @@ window.talk = (() => {
           "<small>The proposal stays on the roadmap for Captain review.</small>",
         "Save proposal",
         finish(path("milestones")),
+        {project:p.id},
       );
     if (op === "decision" || op === "replace")
       return show(
@@ -1916,6 +1917,7 @@ window.talk = (() => {
           (id ? field("reason", "Why is this changing?", "", true) : ""),
         "Record decision",
         finish(path("decisions"), "POST", { prior: id }),
+        {project:p.id},
       );
     if (["Approve", "Revise", "Complete", "Override", "Withdraw"].includes(op))
       return show(
@@ -1934,6 +1936,7 @@ window.talk = (() => {
           action: op,
           version: item.version,
         }),
+        {project:p.id},
       );
     if (op === "direct" || op === "convert") {
       if(op==="convert"&&room.startsWith("channel.")&&p)return workForm(p,m);

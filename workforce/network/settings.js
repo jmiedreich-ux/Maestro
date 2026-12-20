@@ -56,6 +56,7 @@ window.maestroSettings=(()=>{
       layout("#settings",[
         ["","Overview","layout-dashboard",overview],
         ["leadership","Leadership","users",()=>leadership("")],
+        ["writing","Help with AI","pencil",writing],
         ["models","Available models","orbit",()=>network.settings()],
         ["work","Work & reviews","list-checks",()=>work("")],
         ["source","Source checks","box",source],
@@ -78,6 +79,7 @@ window.maestroSettings=(()=>{
       card("",choose+
       row("Workspace","Sets the available models and the default rules for assignments and reviews.",navigate("#settings/work","Work defaults"),"layers")+
       row("Leadership","Set how Leaders delegate, follow up and check results.",navigate("#settings/leadership","Leadership"),"users")+
+      row("Help with AI","Choose which model helps you edit documents and check for conflicts.",navigate("#settings/writing","Writing help"),"pencil")+
       (p?row(p.name,n?n+" custom work "+(n===1?"setting":"settings")+". Other values follow workspace defaults.":"Uses workspace work defaults. Team instructions and Leader Rules belong to this project.",navigate(projectURL(p),"Project settings"),"folder-kanban"):"")+
       (a?row(a.name,[a.role,agentModel(a)].filter(Boolean).join(" · "),navigate(agentURL(a),"Agent settings"),"users"):"")+
       (h?row(h.name,runtime?tool+" · "+(count(own)?count(own)+" agent "+(count(own)===1?"override":"overrides")+". Other values follow this machine.":"Uses machine defaults for this tool."):"Tool availability and connections are managed on this machine.",navigate(runtime?network.cliLink(h,a.id,tool):"#machines",runtime?"Runtime settings":"Machines"),"plug"):""))+
@@ -113,7 +115,7 @@ window.maestroSettings=(()=>{
   function editHandbook(){
     if(!desktop())return;
     const initial=state.handbook||"";
-    editor("Workspace handbook",'<div class="pf-editor pf-system"><small>'+esc(handbookHelp)+'</small>',initial,8000,async body=>{
+    editor("Workspace handbook",'<div data-guide="handbook" class="pf-editor pf-system"><small>'+esc(handbookHelp)+'</small>',initial,8000,async body=>{
       const current=await network.request("GET","workspace");
       if((current.handbook||"")!==initial)throw Error("The handbook changed. Copy your draft and reopen the handbook before saving.");
       await save("handbook",{text:body});
@@ -127,6 +129,49 @@ window.maestroSettings=(()=>{
     return card("Instructions & defaults",row("Role guide","Responsibilities for "+a.name+" across projects. A role change replaces this guide.",action("read","View guide","role."+a.id))+
       (runtime?row(h.name+" · "+k,n?n+" custom values for this agent. Everything else follows the machine.":"This agent follows the machine’s tool settings.",navigate(network.cliLink(h,a.id,k),"Runtime settings")):"")+
       vals(P).filter(p=>p.status!=="archived"&&p.team.includes(a.id)).map(p=>row(p.name,a.id===p.lead?"Delegation, follow-up and completion":"Team instructions",a.id===p.lead?navigate(projectURL(p)+"/leadership","Leadership")+navigate(projectURL(p),"Project settings"):navigate(projectURL(p),"Project settings"))).join(""));
+  }
+  function writing(){
+    const helper=ops().writing;
+    if(!helper)return note("Refresh Maestro to see your writing model.");
+    const provider=helper.cloud?"Cloud":"Local on the AI Box";
+    return intro("Help with AI","Choose the model that helps you write and review text. Your agents keep their own models.")+
+      card("Writing model",row(helper.model,[provider,helper.effort&&helper.effort+" effort"].filter(Boolean).join(" · "),
+        action("writing","Change model","","primary"),"orbit")+
+        row("Available models","Only approved models available on the AI Box appear in the picker.",navigate("#settings/models","Manage models")))+
+      card("What the helper reads",row("The text you choose","Select a passage or use the entire field. The helper sees your request and the text you ask it to work on.")+
+        row("Relevant guidance","Open Sources to see the actual text. A project can add its team instructions, Leader Rules and current decisions. Roles, handbooks and assigned guides depend on what you edit.")+
+        row("Possible conflicts","Check for conflicts to compare your draft with selected sources. Review any differences and decide which wording to keep."))+
+      note("Cloud models receive your request and selected material only when you confirm. Usage may be billed. Use in draft lets you review the change before saving.");
+  }
+  async function editWriting(){
+    const previous=ops().writing;
+    const info=await network.request("GET","specialists/catalog");
+    if(!desktop()||parts()[1]!=="writing")return;
+    const models=info.enabled;
+    if(!models.length)throw Error("Enable an available model in Settings first.");
+    const available=models.includes(previous.model);
+    const sections=[["AI Box",m=>info.local.includes(m)],["Codex",m=>m.startsWith("Codex / ")],["Claude",m=>m.startsWith("Claude / ")]];
+    const options=sections.map(([name,filter])=>{
+      const items=models.filter(filter);
+      return items.length?'<optgroup label="'+name+'">'+items.map(m=>'<option value="'+esc(m)+'" '+(m===previous.model?"selected":"")+'>'+esc(m)+'</option>').join("")+'</optgroup>':"";
+    }).join("");
+    show("Writing model",'<p>Used only by Help with AI.</p>'+
+      (!available?'<p>'+esc(previous.model)+' is unavailable. Choose a replacement.</p>':"")+
+      '<label>Model<select name="model" required>'+(!available?'<option value="">Choose a model</option>':"")+options+'</select></label>'+
+      '<label id="mw-effort">Reasoning effort<select name="effort"></select></label><small id="mw-advice"></small>',"Save model",async d=>{
+        await api({action:"model",model:d.model,effort:d.effort||"",version:previous.version},"operations/writing");
+        await finish("Writing model saved.");
+      });
+    const {model,effort}=modal.querySelector("form").elements;
+    function sync(){
+      const m=model.value,levels=info.levels[m]||[],old=m===previous.model?previous.effort:"";
+      const stale=old&&!levels.includes(old);
+      effort.closest("label").hidden=!levels.length&&!stale;
+      effort.innerHTML='<option value="">Model default</option>'+levels.map(v=>'<option '+(v===old?"selected":"")+'>'+esc(v)+'</option>').join("");
+      modal.querySelector("#mw-advice").textContent=(stale?"The saved effort is unavailable. Check the new effort before saving. ":"")+
+        (!m?"":info.local.includes(m)?"Your writing stays on the AI Box.":"You’ll confirm before sending text and selected sources to this provider. Usage may be billed.");
+    }
+    model.onchange=sync;sync();
   }
   function leadershipValues(def,pid,local){
     const inherited=pid?def.choices[""]||{}:{};
@@ -193,7 +238,7 @@ window.maestroSettings=(()=>{
     }
     form.onchange=update;
     form.querySelector("#lead-ai").onclick=()=>window.maestroWriting.leadership(form,read(),
-      values=>leadershipValues(def,pid,values).map(v=>v.f.label+" · "+v.label).join("\n\n"),populate);
+      values=>leadershipValues(def,pid,values).map(v=>v.f.label+" · "+v.label).join("\n\n"),populate,pid);
     form.querySelector("#lead-suggest").onclick=()=>populate(def.suggested);
     form.querySelector("#lead-clear").onclick=()=>populate({});
     populate(suggested?def.suggested:choices);
@@ -443,6 +488,7 @@ window.maestroSettings=(()=>{
     button.disabled=true;
     try{
       if(["read","edit"].includes(pref))await openFile(key,pref==="edit");
+      else if(desktop()&&pref==="writing")await editWriting();
       else if(desktop()&&(pref==="leadership"||pref==="suggest"))editLeadership(key,pref==="suggest");
       else if(desktop()&&pref==="policy")changePolicy(key);
       else if(desktop())await changeRules(pref,key);

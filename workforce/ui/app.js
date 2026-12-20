@@ -647,9 +647,9 @@ function createAssignment(project,objective="",choices=vals(P),review,origin={})
   };
   pick.onchange=update;update();
 }
-function show(name, body, submit, fn) {
+function show(name, body, submit, fn, writingScope = {}) {
   modal.innerHTML = `<div class="row"><h2>${name}</h2>${btn("dismiss", "", "x", "link").replace("<button", '<button aria-label="Close"')}</div><form>${body}<div id="err" role="alert"></div>${submit ? `<div class="actions">${btn("dismiss", "Cancel")}<button class="primary" type="submit">${submit}</button></div>` : ""}</form>`;
-  if (submit) window.maestroWriting?.attach(modal);
+  if (submit) window.maestroWriting?.attach(modal, writingScope);
   if (!modal.open) modal.showModal();
   modal.scrollTop = 0;
   modal.querySelector("form").onsubmit = async (e) => {
@@ -939,6 +939,7 @@ function action(op, id) {
             btn("dismiss", "Done"),
         );
       },
+      {agent:a?.id, profile:true},
     );
   }
   if (op === "copyPair") {
@@ -974,6 +975,7 @@ function action(op, id) {
         }
         runtimeSettings(A[id]);
       },
+      {project:p?.id, editingProject:true},
     );
   }
   if (op === "connect") return connect(a);

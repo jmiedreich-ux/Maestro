@@ -128,7 +128,7 @@ window.libraryDesk=(()=>{
         show("Draft lesson",field("name","Name",x.name.replace(/\.[^.]+$/,"")+"-lesson.md")+field("text","Edit and verify this suggestion",r.answer,true)+
         "<small>"+esc(audience(x.scope))+" · Saves a pending draft. Publishing is separate.</small>","Save draft",async d=>{
           const result=await call("lesson",{id:x.id,review:r.id,...d});modal.close();location.hash="library/"+result.id;
-        });return;
+        },x.scope.startsWith("project/")?{project:x.scope.slice(8)}:x.scope.startsWith("personal/")?{agent:x.scope.slice(9)}:{});return;
       }
       if(op==="rebase"){
         show("Changed version","<p>Review the latest source before making this draft a new revision.</p>"+(current.latest?'<a href="#library/'+esc(current.latest)+'" target="_blank">Open current version</a>':"The previous version was archived."),"Keep as new draft",async()=>{await call(op,{id});modal.close();load();});return;
@@ -252,7 +252,7 @@ window.experience=(()=>{
       return show("Component knowledge",body(k)+field("notes","Purpose, interfaces and decisions",c.notes,true,true)+
         select("secondary","Secondary owner",[{id:"-",name:"Unassigned"},...project.team.filter(id=>id!==c.owner).map(id=>A[id])],c.secondary||"-")+
         "<small>Published project references</small>"+(current.library.map(x=>check("links",x.name,x.id,c.collection.some(r=>r.id===x.id))).join("")||body("Publish a project document in Library to link it here.")),
-        "Save",(d,form)=>save("annotate",{project:projectId,origin:current.origin,component:k,notes:d.notes,secondary:d.secondary==="-"?"":d.secondary,links:form.getAll("links")}));
+        "Save",(d,form)=>save("annotate",{project:projectId,origin:current.origin,component:k,notes:d.notes,secondary:d.secondary==="-"?"":d.secondary,links:form.getAll("links")}),{project:projectId,agent:c.owner||project.lead});
     }
     if(op==="assign"){
       const c=current.components.find(x=>x.name===k);
@@ -265,7 +265,7 @@ window.experience=(()=>{
     if(op==="lesson"){
       const personal=k==="personal";
       const r=personal?{id:"suggestion",answer:current.suggestion}:current.checks[Number(k)];
-      return show(personal?"Personal lesson":"Project lesson",field("text","Verify and edit before saving",r.answer,true)+body("This creates a pending Library draft."),"Save draft",async d=>{const x=await api("lessonwork",{...ref,...d,id:r.id});modal.close();location.hash="library/"+x.id;});
+      return show(personal?"Personal lesson":"Project lesson",field("text","Verify and edit before saving",r.answer,true)+body("This creates a pending Library draft."),"Save draft",async d=>{const x=await api("lessonwork",{...ref,...d,id:r.id});modal.close();location.hash="library/"+x.id;},{project:projectId,agent:job.agent});
     }
     const old=k!==""?current.evidence[Number(k)]:null;
     if(op==="withdraw")return show("Remove assessment",body("Remove this outcome from current ratings? The assignment history remains."),"Remove",()=>save("assess",{...ref,skill:old.skill,guide:old.guide||"",remove:true}));

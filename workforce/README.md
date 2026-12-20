@@ -1,4 +1,4 @@
-# Maestro Workforce Server 2.8.0
+# Maestro Workforce Server 2.9.0
 
 ## Leadership preferences
 
@@ -10,7 +10,11 @@ Choose **Edit preferences → Help with AI** to describe how you want the Leader
 
 ## Help with AI
 
-Select text or use a whole field, then choose **Help with AI**. Describe a change, ask for clearer wording or check for gaps. The AI Box uses local Qwen4 and keeps the original beside the suggestion. Edit or refine the suggestion, then choose **Use in draft**. **Undo suggestion** restores the previous text until you edit it again. Save the form when you are ready.
+Select text or use a whole field, then choose **Help with AI**. Open **Sources** to see the exact guidance included, read excerpts or uncheck individual items. A project editor picks the project automatically. When editing a shared role or handbook, choose a project to include its instructions and decisions in this comparison. The document you are editing keeps its original scope.
+
+Choose **Check for conflicts** to compare the draft with the selected sources. Open a flagged source to check the evidence. These are suggestions and may miss a conflict. Ask for revised wording, compare it with the original, then choose **Use in draft**. **Undo suggestion** restores the previous text until you edit it again. Save the form when ready.
+
+On desktop, **Settings → Help with AI → Change model** lists approved models available on the AI Box and their supported reasoning levels. Writing starts on local Qwen4. For a cloud model, confirm each request before sending the text and selected guidance. Usage may be billed. This setting leaves agent models unchanged.
 
 Writing help is available for editable Markdown, project instructions and notes, agent guidance and assignment objectives. For configuration files, select the prose you want to change. The settings block stays intact.
 

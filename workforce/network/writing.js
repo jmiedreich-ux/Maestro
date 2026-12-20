@@ -1,9 +1,26 @@
-// An explicit request uses only the named field or its selected text.
+// Show the owner exactly which references can accompany a draft.
 // The caller's form owns the draft, existing validation and final save.
 window.maestroWriting=(()=>{
   const fields={skills:600,memory:8000,rules:4000,goal:4000,notes:8000,objective:6000,task:5000,text:6000};
   const contextual=/assignment|work|lesson|decision|milestone|plan issue|conversation|instructions|project|handbook|skill|context|agent|component|developer/i;
-  function attach(dialog){
+  function scopeFor(dialog,area,editor,target){
+    const guide=editor?.dataset.guide||"",field=area.name;
+    const read=k=>dialog.querySelector('[name="'+k+'"]')?.value||"";
+    const agent=guide.startsWith("role.")?guide.slice(5):target.agent||"";
+    const project=guide.startsWith("project.")?guide.slice(8):target.project||read("project");
+    const scope={guide,agent,project,field};
+    if(target.editingProject){
+      scope.editingProject=true;
+      scope.brief=Object.fromEntries(["goal","rules","notes"].filter(k=>k!==field).map(k=>[k,read(k)]));
+      if(!project)scope.agent=read("lead");
+    }
+    if(target.profile||target.role)scope.role=target.role||read("role");
+    if(target.profile&&field==="memory")scope.skills=read("skills");
+    const selected=dialog.querySelectorAll('[name="projects"]:checked');
+    if(selected.length===1&&!scope.project)scope.project=selected[0].value;
+    return scope;
+  }
+  function attach(dialog,target={}){
     const title=dialog.querySelector("h2")?.textContent||"";
     for(const area of dialog.querySelectorAll('textarea:not([readonly]),input[name="skills"]')){
       const key=area.name,editor=area.closest(".pf-editor");
@@ -36,7 +53,7 @@ window.maestroWriting=(()=>{
         previous=null;undo.hidden=true;
         update(original,a,b);
       };
-      start.onclick=()=>openHelper(area,caption,limit,editor,(text,original,a,b)=>{
+      start.onclick=()=>openHelper(area,caption,limit,editor,scopeFor(dialog,area,editor,target),(text,original,a,b)=>{
         const after=original.slice(0,a)+text+original.slice(b);
         update(after,a,a+text.length);
         previous={original,a,b,after};
@@ -44,7 +61,7 @@ window.maestroWriting=(()=>{
       });
     }
   }
-  function openHelper(area,label,limit,editor,apply){
+  function openHelper(area,label,limit,editor,scope,apply){
     const original=area.value;
     let a=area.selectionStart,b=area.selectionEnd;
     if(a===b){a=0;b=original.length;}
@@ -63,28 +80,32 @@ window.maestroWriting=(()=>{
     }
     const source=original.slice(a,b),selection=a>0||b<original.length;
     const room=limit-(original.length-source.length);
-    showHelp({source,room,label,config,selection,markdown:!!editor,line:area.tagName==="INPUT",
+    showHelp({source,scope,room,label,config,selection,markdown:!!editor,line:area.tagName==="INPUT",
       current:()=>area.isConnected&&area.value===original&&modal.open,
       accept:text=>apply(text,original,a,b)});
   }
-  function leadership(form,values,describe,populate){
+  function leadership(form,values,describe,populate,project){
     const source=describe(values);
     let draft={...values};
-    showHelp({label:"Leadership preferences",source,room:32000,current:()=>form.isConnected&&modal.open,
+    showHelp({scope:{project,guide:"leadership"},label:"Leadership preferences",source,room:32000,current:()=>form.isConnected&&modal.open,
       tune:changes=>{draft={...draft,...changes};return describe(draft);},accept:()=>populate(draft)});
   }
-  function showHelp({label,source,room,selection,config,line,markdown,current,accept,tune}){
+  function showHelp({label,scope,source,room,selection,config,line,markdown,current,accept,tune}){
     const dialog=document.createElement("dialog");
     dialog.id="mw-help";
     dialog.setAttribute("aria-labelledby","mw-title");
     dialog.innerHTML='<div class="mw-head"><div><h2 id="mw-title">Help with AI</h2><small>'+esc(label)+
       (config?" · Prose only. Settings stay unchanged.":selection?" · Selected text":"")+'</small></div>'+
       '<button type="button" class="link" data-close aria-label="Close writing help">'+ico("x")+'</button></div>'+
-      '<div class="mw-scroll"><label>What would you like to change?<textarea id="mw-request" rows="3" maxlength="2500" placeholder="Describe the result you want, or paste rough notes."></textarea></label>'+
+      '<div class="mw-scroll"><div class="mw-context"><div class="mw-scope"><span data-scope></span>'+
+      '<select aria-label="Project context" data-project hidden></select><button type="button" class="link" data-refresh aria-label="Refresh sources" title="Refresh sources">'+ico("refresh-cw")+'</button></div>'+
+      '<details class="mw-sources"><summary>Loading sources…</summary><div class="mw-list"></div></details></div>'+
+      '<label>What would you like to change?<textarea id="mw-request" rows="3" maxlength="2500" placeholder="Describe the result you want, or paste rough notes."></textarea></label>'+
+      '<p class="mw-privacy"></p><label class="mw-consent" hidden><input type="checkbox"> <span></span></label>'+
       '<div class="mw-commands"><button type="button" class="link" data-short>Make clearer</button>'+
-      '<button type="button" class="link" data-review>Check for gaps</button>'+
+      '<button type="button" class="link" data-review>Check for conflicts</button>'+
       '<button type="button" class="primary" data-generate>Suggest wording</button></div>'+
-      '<p class="mw-privacy">Local Qwen4 on the AI Box uses this text and your request. Nothing is saved or sent to an agent.</p>'+
+      '<div class="mw-flags" aria-live="polite"></div>'+
       '<div class="mw-message" role="status" aria-live="polite"></div>'+
       '<div class="mw-compare"><div><h3>Original</h3><pre></pre></div><div><h3>Suggestion</h3>'+
       '<textarea id="mw-result" aria-label="Suggested wording" placeholder="Review and edit the suggestion here." disabled></textarea></div></div>'+
@@ -96,13 +117,93 @@ window.maestroWriting=(()=>{
     const use=get("[data-apply]"),generate=get("[data-generate]");
     get("pre").textContent=source||"This field is empty.";
     if(tune){
-      get("[data-short]").hidden=true;get("[data-review]").hidden=true;
+      get("[data-short]").hidden=true;
       result.readOnly=true;result.placeholder="Suggested settings will appear here.";
       result.setAttribute("aria-label","Suggested preferences");
       request.placeholder="Describe how you want your Leader to handle the work.";
     }
-    let busy=false,id="",review="";
+    let busy=false,id="",review="",context=null,loadNumber=0;
+    const project=get("[data-project]"),sources=get(".mw-list"),flags=get(".mw-flags");
+    const cloud=get(".mw-consent"),consent=cloud.querySelector("input");
+    const projects=vals(P).filter(p=>p.status!=="archived"&&(!A[scope.agent]||p.team.includes(scope.agent)));
+    if(!scope.project&&!scope.editingProject&&projects.length){
+      project.hidden=false;
+      project.innerHTML='<option value="">Workspace only</option>'+projects.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join("");
+    }
     const call=data=>window.maestroNetwork.request("POST","operations/writing",data);
+    const included=()=>Array.from(sources.querySelectorAll("input:checked"),el=>el.value);
+    function count(){
+      if(!context)return;
+      const n=included().length,total=context.sources.length;
+      get(".mw-sources summary").textContent="Sources · "+n+" of "+total+" selected"+
+        (context.omitted?" · "+context.omitted+" more omitted":"");
+      const toggle=get("[data-toggle-sources]");
+      if(toggle)toggle.textContent=n?"Clear all":"Select all";
+    }
+    function resetReview(){
+      review="";flags.replaceChildren();message.replaceChildren();consent.checked=false;
+    }
+    async function loadContext(){
+      const serial=++loadNumber;
+      resetReview();context=null;cloud.hidden=true;sources.replaceChildren();
+      get("[data-scope]").textContent="Checking guidance…";
+      get(".mw-sources summary").textContent="Loading sources…";
+      get(".mw-privacy").textContent="";
+      check();
+      try{
+        const data=await call({action:"context",scope});
+        if(serial!==loadNumber||!dialog.open)return;
+        context=data;
+        const {helper}=data;
+        get("[data-scope]").textContent=[project.hidden&&data.project,data.agent].filter(Boolean).join(" · ")||"Writing context";
+        sources.innerHTML='<div class="mw-source-tools"><p>Expand a title to read the passage. Only checked sources are included.</p>'+
+          '<button type="button" class="link" data-toggle-sources></button></div>'+
+          data.sources.map(s=>'<div class="mw-ref"><input type="checkbox" checked value="'+esc(s.id)+'" aria-label="Include '+esc(s.label)+'">'+
+            '<details><summary>'+esc(s.label)+(s.excerpt?' · Excerpt':'')+'</summary><pre>'+esc(s.text)+'</pre></details></div>').join("");
+        get("[data-toggle-sources]").onclick=()=>{
+          const select=!included().length;
+          sources.querySelectorAll("input").forEach(box=>box.checked=select);
+          sources.onchange();
+        };
+        count();
+        get(".mw-privacy").textContent=[helper.model,helper.effort,helper.cloud?"Cloud":"Local on the AI Box"].filter(Boolean).join(" · ")+" · You decide what to save.";
+        cloud.hidden=!helper.cloud;
+        cloud.querySelector("span").textContent="Send my request, draft, previous feedback and selected sources to "+helper.model.split(" / ")[0]+" for this request. Usage may be billed.";
+      }catch(e){
+        if(serial!==loadNumber)return;
+        get("[data-scope]").textContent="Sources unavailable";
+        get(".mw-sources summary").textContent="Refresh sources to try again";
+        message.textContent=e.message;
+      }finally{check();}
+    }
+    function readable(text){
+      // Keep the model's identifiers out of explanations. Leave the owner's draft untouched.
+      const names=new Map(context.sources.map(s=>[s.id,s.label]));
+      return text.replace(/\s+\((S\d+)\)/g,(all,id)=>names.has(id)?"":all)
+        .replace(/\bS\d+\b/g,id=>names.get(id)||id);
+    }
+    function showFlags(items){
+      get(".mw-sources").open=false;
+      flags.replaceChildren();
+      if(!items.length){
+        flags.textContent=included().length?"No conflicts flagged in the selected sources.":"No sources selected for comparison.";
+        return;
+      }
+      const title=document.createElement("strong");
+      title.textContent=items.length===1?"Possible conflict":items.length+" possible conflicts";
+      flags.append(title);
+      for(const item of items){
+        const ref=context.sources.find(s=>s.id===item.source);
+        const section=document.createElement("section");
+        section.innerHTML='<b>'+esc(item.label)+'</b><p>'+esc(readable(item.explanation))+'</p>'+
+          (ref?'<details><summary>Read source</summary><pre>'+esc(item.quote||ref.text)+'</pre></details>':"");
+        flags.append(section);
+      }
+    }
+    project.onchange=()=>{scope={...scope,project:project.value};loadContext();};
+    sources.onchange=()=>{count();resetReview();check();};
+    get("[data-refresh]").onclick=loadContext;
+    consent.onchange=()=>check();
     function check(){
       const value=result.value,tooLong=value.length>room;
       const invalid=config&&value.includes(String.fromCharCode(96).repeat(3));
@@ -110,21 +211,26 @@ window.maestroWriting=(()=>{
       get(".mw-limit").textContent=tooLong?"Shorten by "+(value.length-room)+" characters to fit this field.":
         invalid?"Keep configuration blocks outside the suggestion.":value?"Use in draft returns to the editor. Save there when ready.":"";
       generate.textContent=busy?"Working…":tune?(value?"Refine settings":"Suggest settings"):value?"Refine suggestion":"Suggest wording";
-      dialog.querySelectorAll(".mw-commands button").forEach(b=>b.disabled=busy);
-      get("[data-review]").disabled=busy||!(value||source).trim();
+      const blocked=busy||!context||(context.helper.cloud&&!consent.checked);
+      dialog.querySelectorAll(".mw-commands button").forEach(b=>b.disabled=blocked);
+      dialog.querySelectorAll(".mw-context input,.mw-context button,.mw-context select,.mw-consent input").forEach(b=>b.disabled=busy);
+      get("[data-review]").disabled=blocked||!(value||source||request.value).trim();
+      get("[data-short]").disabled=blocked||!(value||source).trim();
       request.disabled=busy;
       result.disabled=busy||(!value&&result.disabled);
     }
     async function ask(mode,direction){
-      if(busy)return;
+      if(busy||!context||(context.helper.cloud&&!consent.checked))return;
       if(!direction.trim()){message.textContent="Describe the outcome you want first.";request.focus();return;}
       if(room<=0){message.textContent="Select more text, or shorten the current field first.";return;}
       busy=true;check();
-      message.textContent="Working on the AI Box…";
+      flags.replaceChildren();
+      message.textContent="Reviewing with "+context.helper.model+"…";
       const text=result.value||source;
       try{
         const job=await call({action:"start",mode,label:label.slice(0,250),text,limit:room,
-          line,markdown,selection,request:direction,review});
+          line,markdown,selection,request:direction,review,scope,include:included(),
+          version:context.version,consent:consent.checked});
         id=job.id;
         if(!dialog.open){await call({action:"cancel",id});return;}
         while(dialog.open){
@@ -135,9 +241,15 @@ window.maestroWriting=(()=>{
           id="";
           if(!dialog.open)return;
           review=reply.note||"";
+          showFlags(reply.conflicts||[]);
           if(tune&&Object.keys(reply.changes||{}).length)reply.draft=tune(reply.changes);
-          if(review)message.innerHTML=window.maestroSettings.prose(review);
-          else message.textContent=reply.draft===text?"No change suggested.":"Review the suggestion below.";
+          if(review)message.innerHTML=window.maestroSettings.prose(readable(review));
+          else message.textContent=reply.draft&&reply.draft!==text?"Review the suggestion below.":"No change suggested.";
+          if(mode==="review")message.insertAdjacentHTML("afterbegin","<small>Review only · Your draft is unchanged</small>");
+          const panel=get(".mw-scroll"),bounds=panel.getBoundingClientRect();
+          if(message.getBoundingClientRect().bottom>bounds.bottom){
+            panel.scrollTop+=flags.getBoundingClientRect().top-bounds.top-12;
+          }
           if(reply.draft){
             result.value=reply.draft;result.disabled=false;
             result.scrollTop=0;
@@ -147,12 +259,13 @@ window.maestroWriting=(()=>{
           break;
         }
       }catch(e){if(dialog.open)message.textContent=e.message||"Writing help is unavailable. Your draft is unchanged.";}
-      finally{busy=false;check();}
+      finally{busy=false;consent.checked=false;check();}
     }
+    request.oninput=check;
     get("[data-short]").onclick=()=>ask("draft","Make this clearer and more concise. Keep every important decision and constraint. "+request.value);
     get("[data-review]").onclick=()=>ask("review",request.value.trim()||"Check for missing context, ambiguity and conflicting instructions. Explain the most useful improvements.");
     generate.onclick=()=>ask(tune?"leadership":"draft",request.value);
-    result.oninput=check;
+    result.oninput=()=>{flags.replaceChildren();check();};
     use.onclick=()=>{
       if(use.disabled)return;
       if(!current()){
@@ -167,7 +280,7 @@ window.maestroWriting=(()=>{
       if(id)call({action:"cancel",id}).catch(()=>{});
       dialog.remove();
     },{once:true});
-    check();dialog.showModal();request.focus();
+    check();dialog.showModal();request.focus();loadContext();
   }
   return {attach,leadership};
 })();

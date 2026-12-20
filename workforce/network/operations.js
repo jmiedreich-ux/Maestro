@@ -118,7 +118,7 @@ window.workforceOps=(()=>{
           if(plan)location.hash=window.workDesk.url(plan);
           toast(d.when==="Now"?"Sent to "+name(p.lead)+".":"Added to "+d.when.toLowerCase()+".");
         }
-      });
+      },{project:p.id});
     if(!job){
       const timing=modal.querySelector("[name=when]");
       timing.onchange=()=>{

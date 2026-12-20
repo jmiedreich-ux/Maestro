@@ -1,6 +1,6 @@
 # Current Maestro development state
 
-Workforce Server 2.8.0 on `feature/maestro-workforce-v2` adds optional Leadership preferences and local AI writing help. The project Leader receives selected preferences alongside existing Leader Rules. Start with the [technical specification](https://claude.ai/artifact/4A5pdKnYR5d2V31rmSEcae#6e6a9a06-3442) and [Workforce instructions](../../workforce/README.md). For each release, advance the version of each changed component and verify the live numbers against the release tag and Windows manifests.
+Workforce Server 2.9.0 on `feature/maestro-workforce-v2` adds project and role context, conflict checks and a separate model choice for Help with AI. The project Leader receives selected preferences alongside existing Leader Rules. Start with the [technical specification](https://claude.ai/artifact/4A5pdKnYR5d2V31rmSEcae#6e6a9a06-3442) and [Workforce instructions](../../workforce/README.md). For each release, advance the version of each changed component and verify the live numbers against the release tag and Windows manifests.
 
 The production service uses the original workspace and pairings. Keep the legacy server disabled and the temporary service stopped. Preserve the rollback backup. Use disposable copies for tests. The NucBox service and login companion both reported 0.7.0.
 

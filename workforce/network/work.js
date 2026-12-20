@@ -355,7 +355,7 @@ window.workDesk=(()=>{
       return show("Edit planned work",'<div class="wk-confirm">'+field("task","Objective",objective(x),true)+small("This changes only the planned assignment. Original messages and GitHub issues stay unchanged.")+'</div>',"Save changes",async d=>{
         await mutate(p,{action:"revise",id,task:d.task},version);
         toast("Objective updated.");
-      });
+      },{project:p.id});
     }
     if(cmd==="begin"){
       return show(ss.current?"Add to this sprint?":"Start one assignment?",'<div class="wk-confirm"><p>'+esc(x.task)+'</p>'+
