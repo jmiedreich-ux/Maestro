@@ -163,7 +163,7 @@ def visible(m):
     return {
         k: v
         for k, v in m.items()
-        if k not in ("lease", "deadline", "revision", "route", "leader_offer", "work_offer")
+        if k not in ("lease", "deadline", "revision", "route", "leader_offer", "work_offer", "v2_delivery")
     }
 
 
@@ -256,7 +256,7 @@ def owner(s, op, d):
         rows=data["rooms"].setdefault(r,[])
         previous=next((v for v in reversed(rows) if v.get("client_id")==token),None)
         if previous:
-            check(previous["author"]=="captain" and previous["text"]==field(d,"text",3000)
+            check(previous["author"]=="captain" and previous["text"]==d["text"]
                   and previous["parent"]==d.get("parent","") and previous["intent"]==d.get("intent","Discuss")
                   and previous.get("client_reply","")==d.get("reply_to","")
                   and previous.get("client_targets",[])==d.get("targets",[]) and previous.get("client_target","")==d.get("target",""),"Message ID already used.")
@@ -386,7 +386,8 @@ def owner(s, op, d):
                 m["status"] = "waiting"
                 m["queued"] = time.time()
             return {}
-        text = field(d, "text", 3000)
+        text = d["text"]
+        check(isinstance(text, str) and text.strip(), "Enter a message.")
         ref = d.get("reply_to") or d.get("parent")
         quoted = next((x for x in rows if x["id"] == ref), None) if ref else None
         if ref:
@@ -990,6 +991,11 @@ from . import agent_files, leader_session
 
 class Workspace(model.Store):
     def transition(self, s, actor, op, d):
+        if op.startswith("v2_"):
+            if actor:
+                raise PermissionError
+            from v2.runtime import transition
+            return transition(s, op, d)
         s.setdefault("_specialists", {})
         inbox.migrate(s)
         if op in ("inbox", "recap_snapshot"):
@@ -1107,7 +1113,8 @@ class Workspace(model.Store):
         return result
 
     def handle(self, s, actor, op, d):
-        expire(s)
+        if not getattr(self, "sessions", None):
+            expire(s)
         if not actor and op=="close_sprint_chat":
             from . import closeout
             return closeout.acknowledge(s,d["room"],d["id"])
@@ -1147,7 +1154,15 @@ class Workspace(model.Store):
             "share",
             "file",
         ):
-            return owner(s, op, d)
+            result = owner(s, op, d)
+            if getattr(self, "sessions", None) and op in ("post", "resend"):
+                mid = result["id"] if op == "post" else d["id"]
+                row = next(m for m in book(s)["rooms"][d["room"]] if m["id"] == mid)
+                if row.get("status") == "waiting":
+                    row.setdefault("v2_delivery", "initial")
+                    if op == "resend":
+                        row["v2_delivery"] = "retry"
+            return result
         if actor and op == "answer":
             return answer(s, actor, d)
         if op.startswith("leader_"):
@@ -1352,7 +1367,8 @@ class Workspace(model.Store):
                     out.pop("route", None)
             if out.get("mode") == "running":
                 deferred.deliver(s, actor)
-            claim(s, actor, out)
+            if not getattr(self, "sessions", None):
+                claim(s, actor, out)
             if "conversation" in out:
                 from . import machines
                 turn=out["conversation"]

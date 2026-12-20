@@ -153,6 +153,34 @@ def finalize(s, d):
     return {}
 
 
+def backup(hub):
+    home = hub.home
+    dest = (
+        home.parent.parent / "operations-backups" / time.strftime("%Y%m%d-%H%M%S")
+    )
+    dest.mkdir(mode=0o700, parents=True, exist_ok=False)
+    for file in ("office.db", "library/catalog.db", "v2.db"):
+        if file == "v2.db" and not (home / file).is_file():
+            continue
+        target = dest / Path(file).name
+        with (
+            contextlib.closing(
+                sqlite3.connect((home / file).as_uri() + "?mode=ro", uri=True)
+            ) as src,
+            contextlib.closing(sqlite3.connect(target)) as out,
+        ):
+            os.chmod(target, 0o600)
+            src.backup(out, pages=256)
+            check(
+                out.execute("PRAGMA quick_check").fetchone()[0] == "ok",
+                "Backup integrity check failed.",
+            )
+    if agent_files.ROOT.exists():
+        import shutil
+        shutil.copytree(agent_files.ROOT, dest/"agents", symlinks=True)
+    return dict(message="Workspace, agent files and Library backed up")
+
+
 class Scheduler:
     def __init__(self, hub):
         self.hub = hub
@@ -171,29 +199,7 @@ class Scheduler:
         self.thread.join(3)
 
     def backup(self):
-        home = self.hub.home
-        dest = (
-            home.parent.parent / "operations-backups" / time.strftime("%Y%m%d-%H%M%S")
-        )
-        dest.mkdir(mode=0o700, parents=True, exist_ok=False)
-        for file in ("office.db", "library/catalog.db"):
-            target = dest / Path(file).name
-            with (
-                contextlib.closing(
-                    sqlite3.connect((home / file).as_uri() + "?mode=ro", uri=True)
-                ) as src,
-                contextlib.closing(sqlite3.connect(target)) as out,
-            ):
-                os.chmod(target, 0o600)
-                src.backup(out, pages=256)
-                check(
-                    out.execute("PRAGMA quick_check").fetchone()[0] == "ok",
-                    "Backup integrity check failed.",
-                )
-        if agent_files.ROOT.exists():
-            import shutil
-            shutil.copytree(agent_files.ROOT, dest/"agents", symlinks=True)
-        return dict(message="Workspace, agent files and Library backed up")
+        return backup(self.hub)
 
     def loop(self):
         from . import delivery

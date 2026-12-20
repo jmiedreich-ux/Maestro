@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .identity import private_write, secret
 from .transport import rendezvous
+from v2 import link as streaming
 
 LOG = logging.getLogger("maestro.network")
 
@@ -21,8 +22,11 @@ class Endpoint:
 
 
 class Network:
-    def __init__(self, hub, endpoint):
+    def __init__(self, hub, endpoint, *, events=None):
         self.hub, self.endpoint = hub, endpoint
+        self.events = events
+        self.senders = {}
+        self.commands = {}
         self.tasks = {}
         self.links = {}
         self.revision = 0
@@ -82,7 +86,50 @@ class Network:
             await asyncio.sleep(delay)
             delay = min(delay * 2, 15)
 
+    def _sender(self, pid, role):
+        peer = self.hub.registry.get(pid)
+        if not peer or peer["role"] != role:
+            raise PermissionError
+        if pid not in self.senders:
+            raise ConnectionError("Peer is offline")
+        return self.senders[pid]
+
+    async def stream(self, pid, frame):
+        if set(frame) != {"subscription", "stream"}:
+            raise ValueError("Invalid subscription frame")
+        return await streaming.stream(self._sender(pid, "console"), frame)
+
+    async def command(self, pid, command):
+        sender = self._sender(pid, "worker")
+        rid = "c_" + secrets.token_hex(12)
+        future = self.commands[pid, rid] = asyncio.get_running_loop().create_future()
+        try:
+            await sender.send({"command": command, "id": rid})
+            packet = await future
+            if "error" in packet:
+                raise ValueError(packet["error"])
+            return packet["result"]
+        finally:
+            self.commands.pop((pid, rid), None)
+
     async def exchange(self, pid, link):
+        sender = self.senders[pid] = streaming.Sender(link)
+        receiver = streaming.Receiver()
+        try:
+            async with asyncio.TaskGroup() as tasks:
+                pump = tasks.create_task(sender.run())
+                try:
+                    await self._receive(pid, link, sender, receiver)
+                finally:
+                    pump.cancel()
+        finally:
+            receiver.close()
+            self.senders.pop(pid, None)
+            for (peer, _), future in list(self.commands.items()):
+                if peer == pid and not future.done():
+                    future.set_exception(ConnectionError("Worker disconnected"))
+
+    async def _receive(self, pid, link, sender, receiver):
         revision = self.revision
         last = time.monotonic()
         while True:
@@ -93,24 +140,41 @@ class Network:
                     raise ConnectionError
             else:
                 last = time.monotonic()
-                if not self.hub.registry.get(pid):
+                peer = self.hub.registry.get(pid)
+                if not peer:
                     return
-                if "ping" in request:
-                    await link.send({"pong": True})
+                if "events" in request:
+                    if peer["role"] != "worker" or not self.events:
+                        raise PermissionError
+                    batch = receiver.receive(request)
+                    if batch:
+                        ack = await self.events(pid, batch)
+                        if ack is None:
+                            ack = streaming.acknowledgements(batch)
+                        if ack:
+                            await sender.send({"ack": ack})
+                elif "result" in request:
+                    if peer["role"] != "worker":
+                        raise PermissionError
+                    future = self.commands.get((pid, request["id"]))
+                    if future and not future.done():
+                        future.set_result(request)
+                elif "ping" in request:
+                    await sender.send({"pong": True})
                 else:
                     rid = request["id"]
                     try:
                         data = await self.hub.handle(pid, request["request"])
                         if not self.hub.registry.get(pid):
                             return
-                        await link.send(dict(id=rid, response=data))
+                        await streaming.response(sender, rid, data)
                     except PermissionError:
-                        await link.send(dict(id=rid, error="Permission denied"))
+                        await sender.send(dict(id=rid, error="Permission denied"))
                     except (ValueError, KeyError, TypeError) as e:
-                        await link.send(dict(id=rid, error=str(e)[:180]))
+                        await sender.send(dict(id=rid, error=str(e)[:180]))
             if revision != self.revision:
                 revision = self.revision
-                await link.send({"changed": revision})
+                await sender.send({"changed": revision})
 
 
 async def enroll(endpoint, invite, path):
@@ -153,48 +217,53 @@ async def enroll(endpoint, invite, path):
 
 
 class Node:
-    def __init__(self, endpoint, device):
+    def __init__(self, endpoint, device, *, manager=None, command=None):
         self.endpoint = endpoint
         self.device = device
+        self.manager, self.command = manager, command
+        self.stream = lambda frame: None
+        self.fragments = streaming.Fragments()
+        self.sender = None
         self.link = None
         self.pending = {}
         self.online = asyncio.Event()
         self.change = lambda: None
 
     async def serve(self):
-        delay = 1
+        delay = 0
         while True:
             try:
-                self.link = await self.endpoint.connect(self.device["secret"], "node")
-                delay = 1
-                self.online.set()
-                self.change()
-                last = ping = time.monotonic()
-                while True:
-                    try:
-                        packet = await asyncio.wait_for(self.link.receive(), 1)
-                    except TimeoutError:
-                        if time.monotonic() - last > 28:
-                            raise ConnectionError
-                    else:
-                        last = time.monotonic()
-                        if "changed" in packet:
-                            self.change()
-                        if "id" in packet:
-                            f = self.pending.get(packet["id"])
-                            if f and not f.done():
-                                f.set_result(packet)
-                    if time.monotonic() - ping > 7:
-                        await self.link.send({"ping": True})
-                        ping = time.monotonic()
+                # While disconnected, SQLite retains every saved event. Consume
+                # the volatile queue so long-running commands cannot fill RAM.
+                drain = asyncio.create_task(self._offline()) if self.manager else None
+                try:
+                    if delay:
+                        await asyncio.sleep(delay)
+                    self.link = await self.endpoint.connect(self.device["secret"], "node")
+                finally:
+                    if drain:
+                        drain.cancel()
+                        await asyncio.gather(drain, return_exceptions=True)
+                delay = 0
+                self.sender = streaming.Sender(self.link)
+                async with asyncio.TaskGroup() as tasks:
+                    tasks.create_task(self.sender.run())
+                    if self.manager:
+                        tasks.create_task(streaming.publish(self.manager, self.sender))
+                    self.online.set()
+                    self.change()
+                    await self._receive(tasks)
             except Exception as e:
                 LOG.info("Link unavailable (%s)", type(e).__name__)
             finally:
                 self.online.clear()
+                self.fragments.close()
+                self.sender = None
                 if self.link:
                     self.link.close()
                 self.link = None
-                for f in list(self.pending.values()):
+                for f, response in list(self.pending.values()):
+                    response.close()
                     if not f.done():
                         f.set_exception(
                             ConnectionError(
@@ -202,23 +271,78 @@ class Node:
                             )
                         )
                 self.change()
-            await asyncio.sleep(delay)
-            delay = min(15, delay * 2)
+            delay = max(1, min(15, delay * 2))
+
+    async def _offline(self):
+        while True:
+            await self.manager.events.get()
+
+    async def _receive(self, tasks):
+        last = ping = time.monotonic()
+        while True:
+            try:
+                packet = await asyncio.wait_for(self.link.receive(), 1)
+            except TimeoutError:
+                if time.monotonic() - last > 28:
+                    raise ConnectionError
+            else:
+                last = time.monotonic()
+                if "ack" in packet:
+                    if self.manager:
+                        streaming.acknowledge(self.manager, packet["ack"])
+                elif "command" in packet:
+                    tasks.create_task(self._dispatch(packet))
+                elif "stream_fragment" in packet:
+                    frame = self.fragments.join(packet["stream_fragment"])
+                    if frame is not None:
+                        self.stream(frame)
+                elif "stream" in packet:
+                    self.stream(packet)
+                elif "changed" in packet:
+                    self.change()
+                elif "id" in packet:
+                    request = self.pending.get(packet["id"])
+                    if request and not request[0].done():
+                        f, response = request
+                        try:
+                            result = response.receive(packet)
+                        except (ValueError, TypeError) as exc:
+                            f.set_exception(exc)
+                        else:
+                            if result is not None:
+                                f.set_result(result)
+            if time.monotonic() - ping > 7:
+                await self.sender.send({"ping": True})
+                ping = time.monotonic()
+
+    async def _dispatch(self, packet):
+        reply = {"id": packet["id"], "result": None}
+        try:
+            if self.device["role"] != "worker" or not self.command:
+                raise PermissionError("No command handler")
+            reply["result"] = await self.command(packet["command"])
+            await self.sender.send(reply)
+        except (ValueError, KeyError, TypeError, PermissionError, RuntimeError, OSError) as exc:
+            await self.sender.send({"id": packet["id"], "result": None, "error": str(exc)[:180]})
 
     async def request(self, message):
         if len(self.pending) >= 64:
             raise ConnectionError("Queue full")
         await asyncio.wait_for(self.online.wait(), 5)
-        link = self.link
+        link = self.sender
         if not link:
             raise ConnectionError
         rid = secrets.token_hex(10)
-        f = self.pending[rid] = asyncio.get_running_loop().create_future()
+        f = asyncio.get_running_loop().create_future()
+        response = streaming.Response(rid)
+        self.pending[rid] = f, response
         try:
-            await link.send(dict(id=rid, request=message))
-            result = await asyncio.wait_for(f, 20)
+            async with response.timeout:
+                await link.send(dict(id=rid, request=message))
+                result = await f
             if "error" in result:
                 raise ValueError(result["error"])
             return result["response"]
         finally:
             self.pending.pop(rid, None)
+            response.close()

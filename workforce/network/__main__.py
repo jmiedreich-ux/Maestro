@@ -104,8 +104,11 @@ async def run(args):
         try:
             hub.agents.launch()
             print("Maestro hub started", flush=True)
-            await mesh.Network(hub, end).serve()
+            network = mesh.Network(hub, end, events=hub.sessions.events)
+            await hub.sessions.start(network)
+            await network.serve()
         finally:
+            await hub.sessions.close()
             hub.close()
 
 

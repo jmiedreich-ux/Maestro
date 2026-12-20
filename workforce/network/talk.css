@@ -713,3 +713,6 @@ html #mc-panel.drawer {
 .execution-history .op-text{white-space:pre-wrap}
 .execution-history .sr-body{max-width:100%;overflow:auto}
 .execution-history .actions{flex-wrap:wrap}
+/* The status strip may include a disabled control without opening a reply thread. */
+html #tc-thread:has(.v2-status):not(:has([data-talk="back"]))+.tc-new+#tc-log article.tc-msg:not(:first-of-type){border-left:0;margin-left:0}
+#tc-thread .v2-status:empty{display:none}

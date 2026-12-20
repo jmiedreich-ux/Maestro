@@ -1,0 +1,384 @@
+"""Paired Stage 2 benchmark on the AI Box. No model calls unless --run is specified.
+
+The bare arm talks directly to the installed Codex CLI's stdio app-server.
+This allows comparable first-token timing without buffering an entire exec message.
+The other arm uses Runtime.deliver, Manager, the local link and V2 storage.
+Each arm receives the same developer instructions and tool settings. Consequently
+there are no V2-only tokens to subtract. No real conversation is replayed.
+"""
+import argparse
+import ast
+import asyncio
+from contextlib import closing
+from dataclasses import asdict
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+from statistics import median
+import subprocess
+import tempfile
+import time
+from types import SimpleNamespace
+
+import model
+from network import conversations, agent_files, machines, providers
+from ..codex import Codex
+from ..runtime import Runtime
+
+
+MODEL, EFFORT = "gpt-6-astra", "high"
+PRIVATE = ("Work only in the supplied local checkout. Do not access outside files, network, "
+           "teammates or external services, commit, or change configuration. ")
+TASKS = [
+    ("questions", "aeacdf54cf89b4f860b10f5f4e1c86368fae544a",
+     PRIVATE + "Read workforce/network/conversation_view.py. A genuinely new Leader question "
+     "can be absorbed into an older question when a thread is quoted. Name the function and "
+     "the two fields involved, and explain which should select the decision to update. "
+     "Answer in one sentence. No edits."),
+    ("peer-limit", "5c5a3df400d3e5c938f823014596346ef3dd5935",
+     PRIVATE + "In workforce/network/dialogue.py only, fix ask so the context fit uses the "
+     "server-provided turn['chat_context_bytes'] value after checkout metadata is added "
+     "and before serializing the prompt. Keep one fit call. Check syntax."),
+    ("envelope", "dd245c50a15d0d45de8e701070458752d69367f0",
+     PRIVATE + "In workforce/network/source_review.py only, extract envelope(answer) and use "
+     "it from report. Accept a single complete JSON object, plain or inside a complete bare "
+     "or json Markdown fence. Reject truncated, multiple, nonobject or trailing content by "
+     "returning an empty dict. Keep the rest of the public interface and check syntax."),
+]
+
+
+def run(*args, cwd=None):
+    return subprocess.check_output(args, cwd=cwd, text=True, stderr=subprocess.PIPE)
+
+
+def checkout(git, commit, cwd):
+    cwd.mkdir(parents=True, exist_ok=True)
+    run("git", "init", "-q", str(cwd))
+    run("git", "fetch", "-q", "--no-tags", "--depth=1", str(git), commit, cwd=cwd)
+    run("git", "checkout", "-q", "--detach", commit, cwd=cwd)
+    if run("git", "remote", cwd=cwd).strip() or run("git", "rev-parse", "HEAD", cwd=cwd).strip() != commit:
+        raise RuntimeError("Checkout does not match the pinned source")
+
+
+def score(name, cwd, answer):
+    changes = run("git", "status", "--porcelain", "--untracked-files=all", cwd=cwd).splitlines()
+    if name == "questions":
+        text = answer.lower()
+        return not changes and all(k in text for k in ("leader_message", "reply_to", "decision_id")) and bool(
+            re.search(r"(?:only|explicit|should|must|sole)\b.{0,70}\bdecision_id\b|"
+                      r"\bdecision_id\b.{0,45}\b(?:only|alone|explicit|should|must)\b", text, re.S))
+    file = "workforce/network/" + ("dialogue.py" if name == "peer-limit" else "source_review.py")
+    if changes != [" M " + file] or (cwd / file).is_symlink():
+        return False
+    code = (cwd / file).read_text()
+    tree = ast.parse(code)
+    compile(tree, file, "exec")
+    functions = {v.name: v for v in tree.body if isinstance(v, ast.FunctionDef)}
+    if name == "peer-limit":
+        ask = functions["ask"]
+        calls = [v for v in ast.walk(ask) if isinstance(v, ast.Call) and ast.unparse(v.func) == "fit"]
+        if len(calls) != 1:
+            return False
+        call = calls[0]
+        assignments = {ast.unparse(t): x for x in ast.walk(ask) if isinstance(x, ast.Assign) for t in x.targets}
+        return (assignments["context['checkout']"].lineno < call.lineno < assignments["payload"].lineno
+                and "turn['chat_context_bytes']" in ast.unparse(call) and "context" in ast.unparse(call))
+    if "envelope" not in functions or not any(isinstance(v, ast.Call) and ast.unparse(v.func) == "envelope"
+                                               for v in ast.walk(functions["report"])):
+        return False
+    # Never execute candidate code on the host. Exercise the extracted parser
+    # against the repository's real release manifest inside a read-only sandbox.
+    source = "\n".join(ast.unparse(v) for v in tree.body if isinstance(v, ast.Import))
+    source += "\n" + ast.unparse(functions["envelope"]) + "\n"
+    source += "raw=" + repr((cwd / "workforce/release.json").read_text()) + "\n"
+    source += """
+import json
+obj = json.loads(raw)
+fence = chr(96)*3
+for v in (raw, fence+'json\\n'+raw+fence, fence+'\\n'+raw+fence):
+    assert envelope(v)==obj
+for v in (raw+raw, raw+'tail', raw.strip()[:-1], '['+raw+']', fence+'json\\n'+raw, raw+fence):
+    assert envelope(v)=={}
+print('verified')
+"""
+    result = subprocess.run(["bwrap", "--unshare-all", "--die-with-parent", "--ro-bind", "/usr", "/usr",
+                             "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
+                             "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
+                             "/usr/bin/python3", "-I", "-B", "-"], env={}, input=source,
+                            text=True, capture_output=True, timeout=10)
+    return result.returncode == 0 and result.stdout.strip() == "verified"
+
+
+def private_copy(args, home):
+    # Select only operational fields. No database backup, keys, transcript,
+    # personal Markdown, source grants or stored provider sessions are copied.
+    with closing(sqlite3.connect(args.office.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+        live = json.loads(conn.execute("SELECT data FROM state").fetchone()[0])
+    room = next(r for r in live["_talk"]["rooms"] if r.startswith("dm.all.")
+                and live["agents"].get(r.split(".")[-1], {}).get("role") == "Leader"
+                and live["agents"][r.split(".")[-1]].get("model") == MODEL)
+    aid = room.split(".")[-1]
+    member = live["agents"][aid]
+    if not member.get("local") or member["level"] != EFFORT or member["runtime"] != "Codex CLI":
+        raise ValueError("Check the local Leader model and effort")
+    profile = {k: member[k] for k in ("id", "role", "runtime", "level", "model", "enabled")}
+    versions, _ = providers.codex_meta(str(args.codex), str(home))
+    levels = versions["Codex / " + MODEL]
+    if EFFORT not in levels:
+        raise ValueError("CLI does not support the benchmark effort")
+    profile.update(name=member["role"], machine="local", local=True, memory="", skills="",
+                   control=dict(mode=member["control"]["mode"], seen=time.time(),
+                                tools={"Codex CLI": str(args.codex)},
+                                catalog={"Codex CLI":dict(models={MODEL:levels})}))
+    state = model.initial()
+    state["agents"][aid] = profile
+    state["_specialists"] = {"allowed": live["_specialists"]["allowed"]}
+    conversations.book(state)["rooms"][room] = []
+    options = machines.settings_for(live, aid, "Codex CLI")
+    if options.get("profile"):
+        raise ValueError("Do not use a personal CLI profile in this comparison")
+    machines.operations.book(state)["runtime"] = {
+        "server": dict(revision=0, defaults={}, agents={aid: {"Codex CLI": options}})}
+    agent_files.ROOT = home / "agents"
+    store = conversations.Workspace(home / "office.db")
+    with closing(sqlite3.connect(store.path)) as db, db:
+        db.execute("UPDATE state SET data=? WHERE id=1", (json.dumps(state),))
+    return room, store
+
+
+class Metrics:
+    def __init__(self):
+        self.first = self.total = self.tokens = None
+        self.interventions = 0
+        self.text = ""
+        self.completed = False
+        self.finished = asyncio.Event()
+
+    def observe(self, kind, data):
+        if kind == "text.delta" and data["text"] and self.first is None:
+            self.first = time.perf_counter() - self.start
+        if kind == "usage.updated" and not self.tokens:
+            self.tokens = data.get("input_tokens")
+        if kind == "item.completed" and data.get("kind") == "text":
+            self.text = data["item"]["text"]
+        if kind == "request.opened":
+            self.interventions += 1
+        if kind.startswith("turn.") and kind != "turn.started":
+            self.completed = kind == "turn.completed"
+            self.total = time.perf_counter() - self.start
+            self.finished.set()
+
+
+async def bare(codex, cwd, info, mid, timing):
+    """Speak the native wire protocol directly, with no Maestro adapter or session manager."""
+    opts = info["options"]
+    approval = opts.get("approval", "review")
+    config = {k: opts[name] for name, k in (("search", "web_search"),
+              ("summary", "model_reasoning_summary")) if name in opts}
+    if "network" in opts:
+        config["sandbox_workspace_write.network_access"] = opts["network"] == "on"
+    for key, feature in (("agents", "multi_agent"), ("agents", "multi_agent_v2"),
+                         ("shell", "shell_tool"), ("apps", "apps"), ("hooks", "hooks")):
+        if key in opts:
+            config["features." + feature] = opts[key] == "on"
+    policy = dict(approvalPolicy="on-request" if approval == "review" else approval,
+                  approvalsReviewer="auto_review" if approval == "review" else "user")
+    timing.start = time.perf_counter()
+    proc = await asyncio.create_subprocess_exec(
+        str(codex), "app-server", stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL, limit=64 << 20)
+
+    async def send(**data):
+        proc.stdin.write(json.dumps(data).encode() + b"\n")
+        await proc.stdin.drain()
+
+    try:
+        await send(id=1, method="initialize", params=dict(
+            clientInfo=dict(name="maestro", title="Maestro", version="2.0.0")))
+        while line := await proc.stdout.readline():
+            row = json.loads(line)
+            method, params = row.get("method"), row.get("params", {})
+            if method and "id" in row:
+                timing.observe("request.opened", {})
+                # Both unattended arms stop on the first request for human input.
+                timing.observe("turn.stopped", {})
+                proc.terminate()
+                return
+            elif row.get("error"):
+                raise RuntimeError("Native RPC failed")
+            elif row.get("id") == 1:
+                await send(method="initialized", params={})
+                await send(id=2, method="thread/start", params=dict(cwd=str(cwd.resolve()),
+                           config=config, model=MODEL, developerInstructions=info["instructions"],
+                           sandbox=opts.get("sandbox", "workspace-write"), **policy))
+            elif row.get("id") == 2:
+                if row["result"]["model"] != MODEL:
+                    raise ValueError("Unexpected Codex model")
+                await send(id=3, method="turn/start", params=dict(
+                    threadId=row["result"]["thread"]["id"], clientUserMessageId=mid,
+                    input=[dict(type="text", text=info["text"])], model=MODEL, effort=EFFORT, **policy))
+            elif method == "item/agentMessage/delta":
+                timing.observe("text.delta", {"text": params["delta"]})
+            elif method == "item/completed" and params["item"]["type"] == "agentMessage":
+                timing.observe("item.completed", dict(kind="text", item=params["item"]))
+            elif method == "thread/tokenUsage/updated":
+                timing.observe("usage.updated", {"input_tokens": params["tokenUsage"]["last"]["inputTokens"]})
+            elif method == "turn/completed":
+                timing.observe("turn." + params["turn"]["status"], {})
+                return
+        raise RuntimeError("Bare CLI stopped before sending a result")
+    finally:
+        proc.stdin.close()
+        await proc.communicate()
+
+
+async def maestro(codex, home, store, room, mid, timing):
+    class Measured(Runtime):
+        async def events(self, peer, events):
+            events = [e if isinstance(e, dict) else asdict(e) for e in events]
+            ack = await super().events(peer, events)
+            for e in events:
+                timing.observe(e["type"], e["data"])
+                if e["type"] == "request.opened":
+                    session = next(r for r in self.manager.rooms.values() if r.id == e["session"])
+                    self.spawn(session.stop())
+                if e["type"] == "session.state" and e["data"]["state"] == "Broken":
+                    timing.observe("turn.failed", {})
+            return ack
+
+    # No network listener, scheduler, production Library, notification sender or other agents.
+    hub = SimpleNamespace(home=home, store=store, changed=lambda: None)
+    runtime = Measured(hub, lambda _: Codex(str(codex), home / "logs"))
+    await runtime.start(SimpleNamespace())
+    try:
+        pump = next(iter(runtime.tasks))
+        timing.start = time.perf_counter()
+        await runtime.deliver(room, mid)
+        if not runtime.manager.rooms:
+            raise RuntimeError("No benchmark room opened")
+        current = next(iter(runtime.manager.rooms.values()))
+        if current.state == "Broken" or not current.adapter:
+            raise RuntimeError("No active local adapter")
+        done = asyncio.create_task(timing.finished.wait())
+        await asyncio.wait([pump, done], return_when=asyncio.FIRST_COMPLETED)
+        if pump.done():
+            done.cancel()
+            await pump
+            raise RuntimeError("Session link stopped")
+        history = store.run("history", dict(room=room))["messages"]
+        if timing.completed and (len(history) < 2 or history[-1]["text"] != timing.text):
+            raise RuntimeError("The final message did not reach the room")
+    finally:
+        await runtime.close()
+
+
+def check_cases(args):
+    """Prove patch checks reject the parent and accept the historical correction."""
+    for name, fix, _ in TASKS:
+        baseline = run("git", "--git-dir", str(args.git), "rev-parse", fix+"^").strip()
+        with tempfile.TemporaryDirectory() as tmp:
+            cwd = Path(tmp).resolve()
+            checkout(args.git, baseline, cwd)
+            if name == "questions":
+                data = (cwd / "workforce/network/conversation_view.py").read_text()
+                assert all(t in data for t in ("leader_message", "reply_to", "decision_id"))
+            else:
+                assert not score(name, cwd, "")
+                path = "workforce/network/" + ("dialogue.py" if name == "peer-limit" else "source_review.py")
+                (cwd / path).write_text(run("git", "--git-dir", str(args.git), "show", fix+":"+path))
+                assert score(name, cwd, ""), name
+        print("Verified", name, baseline)
+
+
+def summary(rows):
+    if len(rows) != 18:
+        raise ValueError("Incomplete benchmark")
+    stats = {}
+    for arm in ("bare", "maestro"):
+        group = [r for r in rows if r["arm"] == arm]
+        complete = all(r["first"] is not None and r["total"] is not None and r["tokens"] for r in group)
+        stats[arm] = dict(passed=sum(r["passed"] for r in group),
+                          interventions=sum(r["interventions"] for r in group),
+                          **{k: median(r[k] for r in group) if complete else None
+                             for k in ("first", "total", "tokens")})
+    a, b = stats["bare"], stats["maestro"]
+    print(json.dumps(stats, indent=2))
+    if not a["tokens"] or not b["tokens"]:
+        raise ValueError("Timing or input token evidence incomplete")
+    marks = dict(passed=b["passed"] >= a["passed"], interventions=b["interventions"] <= a["interventions"],
+                 first=b["first"] <= a["first"] + 1, total=b["total"] <= a["total"] * 1.10,
+                 tokens=abs(b["tokens"] / a["tokens"] - 1) <= .05)
+    print("Short comparison", marks)
+    return all(marks.values())
+
+
+async def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--codex", type=Path, required=True)
+    parser.add_argument("--git", type=Path, required=True)
+    parser.add_argument("--office", type=Path, required=True)
+    parser.add_argument("--results", type=Path)
+    parser.add_argument("--run", action="store_true", help="Run 18 real provider turns")
+    args = parser.parse_args()
+    if not __debug__:
+        raise RuntimeError("Keep assertions enabled")
+    if run(str(args.codex), "--version").strip() != "codex-cli 0.179.0":
+        raise ValueError("Expected codex-cli 0.179.0")
+    if args.run and not args.results:
+        parser.error("Use --results to save measurements")
+    os.umask(0o077)
+    check_cases(args)
+    rows = []
+    if args.results and args.results.exists():
+        rows = [json.loads(v) for v in args.results.read_text().splitlines()]
+    identity = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+    for index, (name, fix, question) in enumerate(TASKS):
+        base = run("git", "--git-dir", str(args.git), "rev-parse", fix+"^").strip()
+        for rep in range(3):
+            arms = ("bare", "maestro") if (index+rep) % 2 == 0 else ("maestro", "bare")
+            for arm in arms:
+                key = dict(task=name, revision=base, repetition=rep+1, arm=arm,
+                           benchmark=identity, model=MODEL, effort=EFFORT)
+                if any(all(r[k] == v for k,v in key.items()) for r in rows):
+                    continue
+                with tempfile.TemporaryDirectory() as tmp:
+                    home = Path(tmp).resolve()
+                    room, store = private_copy(args, home)
+                    cwd = home / "sessions/work" / hashlib.sha256(room.encode()).hexdigest()
+                    checkout(args.git, base, cwd)
+                    msg = store.run("post", dict(room=room, text=question))
+                    if not args.run or arm == "bare":
+                        info = store.run("v2_input", dict(room=room, id=msg["id"]))
+                        assert info["model"] == MODEL and info["effort"] == EFFORT
+                        assert not info["history"] and info["text"] == question
+                    if not args.run:
+                        print("Prepared isolated private room. No model calls.")
+                        return
+                    print("Starting", name, rep+1, arm, flush=True)
+                    timing = Metrics()
+                    if arm == "bare":
+                        await bare(args.codex, cwd, info, msg["id"], timing)
+                    else:
+                        await maestro(args.codex, home, store, room, msg["id"], timing)
+                    try:
+                        passed = timing.completed and score(name, cwd, timing.text)
+                    except (SyntaxError, KeyError, ValueError, OSError, subprocess.SubprocessError):
+                        passed = False
+                    row = dict(key, first=timing.first, total=timing.total, tokens=timing.tokens,
+                               interventions=timing.interventions, passed=passed)
+                    with args.results.open("a") as out:
+                        print(json.dumps(row), file=out, flush=True)
+                        os.fsync(out.fileno())
+                    print(row, flush=True)
+                    rows.append(row)
+                    if timing.tokens is None:
+                        raise RuntimeError("Provider supplied no usage. Check account and model before continuing.")
+    if not summary(rows):
+        raise SystemExit("Investigate the differences before moving on.")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

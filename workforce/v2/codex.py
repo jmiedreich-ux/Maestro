@@ -522,6 +522,9 @@ class Codex:
         elif method == "thread/tokenUsage/updated":
             usage = p["tokenUsage"]
             self.emit("usage.updated", {"tokens": usage["total"]["totalTokens"],
+                      "input_tokens": usage["last"].get("inputTokens"),
+                      "cached_tokens": usage["last"].get("cachedInputTokens"),
+                      "output_tokens": usage["last"].get("outputTokens"),
                       "context_used": usage["last"]["totalTokens"],
                       "context_size": usage.get("modelContextWindow")}, tid)
         elif method in ("error", "warning", "configWarning"):

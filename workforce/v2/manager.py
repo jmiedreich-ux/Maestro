@@ -224,6 +224,18 @@ class Session:
         self.transition("Working" if running else "Idle")
         self.pump = asyncio.create_task(self.listen(self.adapter))
 
+    async def options(self, values):
+        async with self.lock:
+            startup = lambda opts: {k:v for k,v in opts.items() if k != "approval"}
+            if self.adapter and startup(self.spec.options) != startup(values):
+                if self.state in ("Working", "Waiting on owner"):
+                    self.next_options = dict(values)
+                    return
+                await self.detach()
+                self.transition("Asleep")
+            self.next_options = None
+            self.spec.options = dict(values)
+
     async def configure(self, model=None, effort=None, permission=None, instructions=None):
         async with self.lock:
             if self.adapter:
@@ -235,14 +247,17 @@ class Session:
                 if value is not None:
                     setattr(self.spec, key, value)
 
-    async def deliver(self, text, message_id, trigger="owner", images=()):
+    async def deliver(self, text, message_id, trigger="owner", images=(), *, retry=False):
         async with self.lock:
             inserted = self.db.execute("INSERT OR IGNORE INTO deliveries(session,id,text,trigger,images,status) VALUES(?,?,?,?,?,'queued')",
                 (self.id, message_id, text, trigger, json.dumps(list(map(str, images)))))
             if not inserted.rowcount:
-                return False
+                if not retry or not self.db.execute(
+                    "UPDATE deliveries SET status='queued' WHERE session=? AND id=? AND status='failed'",
+                    (self.id, message_id)).rowcount:
+                    return False
             await self.connect()
-            if (self.state == "Working" and trigger == "owner" and not images
+            if (self.state == "Working" and trigger == "owner" and not images and not getattr(self, "next_options", None)
                     and self.rules == fingerprint(self.spec.instructions)):
                 if await self.adapter.steer(text, message_id):
                     self.sent(message_id)
@@ -262,6 +277,12 @@ class Session:
     async def drain(self):
         if self.state != "Idle":
             return
+        if getattr(self, "next_options", None):
+            self.spec.options, self.next_options = self.next_options, None
+            await self.detach()
+            self.transition("Asleep")
+            await self.connect()
+            return await self.drain()
         msg = self.db.execute("SELECT * FROM deliveries WHERE session=? AND status='queued' ORDER BY rowid LIMIT 1",
                               (self.id,)).fetchone()
         if not msg:
@@ -282,7 +303,7 @@ class Session:
         except Exception as exc:
             from .codex import CodexError
             if isinstance(exc, CodexError):
-                self.db.execute("UPDATE deliveries SET status='queued' WHERE session=? AND id=?", (self.id, msg["id"]))
+                self.db.execute("UPDATE deliveries SET status='failed' WHERE session=? AND id=?", (self.id, msg["id"]))
             self.transition("Broken", str(exc))
             raise
         if msg["trigger"] == "owner":
@@ -330,7 +351,7 @@ class Session:
                             return
                         continue
                     if event.type == "turn.started":
-                        event.data.update(message_ids=list(self.active))
+                        event.data.update(message_ids=list(self.active), permission=self.adapter.permission)
                     if event.type == "request.opened":
                         self.requests.add(event.data["id"])
                         self.transition("Waiting on owner")
@@ -342,9 +363,10 @@ class Session:
                             self.transition("Working")
                     self.emit(event)
                     if event.type in ("turn.completed", "turn.failed", "turn.stopped"):
-                        if event.type == "turn.failed" and event.data.get("failure_kind") in ("auth","rate_limit","quota","context"):
-                            self.db.executemany("UPDATE deliveries SET status='queued' WHERE session=? AND id=?",
+                        if event.type == "turn.failed":
+                            self.db.executemany("UPDATE deliveries SET status='failed' WHERE session=? AND id=?",
                                                 [(self.id, mid) for mid in self.active])
+                        if event.type == "turn.failed" and event.data.get("failure_kind") in ("auth","rate_limit","quota","context"):
                             self.active.clear()
                             self.end_requests("Provider stopped")
                             self.transition("Broken", str(event.data.get("error")))

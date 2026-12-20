@@ -35,6 +35,11 @@ async def check(box):
     await room.deliver("Approve this command", "m2")
     approval = await until("request.opened")
     assert room.state == "Waiting on owner"
+    saved = dict(room.spec.options)
+    await room.options(dict(saved, sandbox="read-only"))
+    assert room.next_options["sandbox"] == "read-only"
+    await room.options(saved)
+    assert room.next_options is None
     await room.deliver("Team reply", "m3", "teammate")
     await room.decide(approval.data["id"], {"decision":"decline"})
     await until("turn.completed")

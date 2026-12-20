@@ -1,0 +1,73 @@
+"""Run with python -m v2.tests.ui_check /path/to/office.db on the isolated Linux test host."""
+import asyncio
+from pathlib import Path
+import re
+import sys
+import tempfile
+
+from playwright.async_api import async_playwright, expect
+
+from .browser_path import run
+from .scenarios import scenario
+from .standin import Fixture
+
+
+async def browser_check(origin, room, secret):
+    url = origin + "/#messages/" + room.split(".")[-1] + "/all"
+    shell = Path.home()/".cache/ms-playwright/chromium_headless_shell-1243"
+    options = {"executable_path": str(next(shell.rglob("chrome-headless-shell")))} if shell.exists() else {}
+    async with async_playwright() as p:
+        browser = await p.chromium.launch(**options)
+        try:
+            for width, height, phone in [(1366, 800, False), (390, 844, True)]:
+                context = await browser.new_context(viewport=dict(width=width, height=height),
+                                                    is_mobile=phone, has_touch=phone)
+                response = await context.request.post(
+                    origin + "/api/v1/sessions", headers={"Origin": origin, "X-Maestro": "1"},
+                    data={"username": "tester", "password": secret})
+                assert response.ok, response.status
+                page = await context.new_page()
+                errors = []
+                page.on("pageerror", lambda exc: errors.append(str(exc)))
+                await page.goto(url)
+                area = page.locator("#tc-form textarea")
+                await expect(area).to_be_editable(timeout=15000)
+                status = page.locator("#tc-thread .v2-status")
+                await expect(status).to_be_visible()
+                await expect(page.locator("[data-msg] .v2-items").last).to_be_attached()
+                await area.fill("Stream a command")
+                await page.locator("#tc-form [type=submit]").click()
+                active = page.locator("#tc-log .v2-running").filter(has_text="echo first")
+                await expect(active).to_be_visible(timeout=15000)
+                key = await active.get_attribute("data-stable")
+                bubble = page.locator(f'#tc-log article[data-stable="{key}"]')
+                command = bubble.locator(".v2-step").filter(has_text="echo first")
+                await expect(status).to_contain_text("Working")
+                await expect(status.get_by_role("button", name="Stop unavailable")).to_be_disabled()
+                await command.locator("summary").click()
+                await expect(command.locator("pre")).to_contain_text("first")
+                await area.fill("Keep this draft while the answer arrives")
+                await expect(bubble).to_have_attribute("data-msg", re.compile(".+"), timeout=15000)
+                await expect(bubble).to_have_count(1)
+                await expect(bubble).to_contain_text("Command returned.")
+                await expect(command.locator("summary")).to_contain_text("Passed")
+                await expect(command.locator("pre")).to_be_visible()
+                await expect(command.locator("pre")).to_contain_text("second")
+                await expect(area).to_have_value("Keep this draft while the answer arrives")
+                await expect(status).to_contain_text("Idle")
+                assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+                await page.reload()
+                await expect(command.locator("summary")).to_contain_text("Passed", timeout=15000)
+                await command.locator("summary").click()
+                await expect(command.locator("pre")).to_contain_text("second")
+                assert not errors, errors
+                await context.close()
+                print("PASS Chromium", width, "live command, draft, completion, history and layout")
+        finally:
+            await browser.close()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp, Fixture() as fixture:
+        fixture.server.script = scenario
+        asyncio.run(run(Path(tmp), Path(sys.argv[1]), fixture, browser_check))

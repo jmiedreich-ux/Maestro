@@ -192,7 +192,7 @@ window.talk = (() => {
   const ready = (a) =>
     canChat(a) && !a.needsModel &&
     a.control?.mode === "running" &&
-    state.now - a.control.seen < 35;
+    (a.session_available ?? (state.now - a.control.seen < 35));
   const currentPlan = (p) => data().plans[p.id] || [];
   const plansPending = (p) =>
     currentPlan(p).filter((x) => x.status === "Proposed");
@@ -1235,25 +1235,27 @@ window.talk = (() => {
       roster=group?.members||p?.team||[],
       agent = person(key);
     const topic=topicAt(r);
+    const unavailable=!!window.maestroSession&&(kind!=="dm"||!agent?.session_available);
     const blocked =
+      unavailable ||
       p?.status === "archived" ||
       (group && p && roster.some(id=>!p.team.includes(id))) ||
       (!publicRoom && !agent?.history && (!canChat(agent) || (p && !p.team.includes(key))));
     const hint = publicRoom
       ? (topic?esc(agentName(p.lead))+" coordinates replies. Type @ to ask someone directly.":"Type @ to mention a participant.")
       : agent?.history ? "Private reply using "+esc(agent.model) : !ready(agent)
-        ? "The agent is unavailable. Your message will wait up to an hour for a reply."
+        ? "The agent is unavailable."
         : "Replies use your model account.";
     const desktop=left===null;
     const form = topic?.state==="Completed"?'<div class="tc-block">Completed · '+action("topicState","Reopen conversation","Active")+'</div>':blocked
       ? '<div class="tc-block">Read only · ' +
-        (p?.status === "archived"
+        (unavailable ? (publicRoom?"Team chat is unavailable in this build.":"This agent is unavailable in this build.") : p?.status === "archived"
           ? "Archived project"
           : group
             ? "Project membership changed. Start a new group."
             : "A current member with an enabled CLI is required.") +
         "</div>"
-      : `<div id="tc-reply"></div><form id="tc-form" data-stable="${esc(thread)}"><div id="tc-suggest" role="listbox" aria-label="Participants" hidden></div>${desktop&&publicRoom?dbtn("mention","Mention a participant","message-square"):""}<textarea aria-controls="tc-suggest" aria-autocomplete="list" aria-expanded="false" aria-label="${topic ? "Message conversation" : "Message"}" rows="2" maxlength="3000" required placeholder="${thread ? "Reply in thread" : publicRoom ? (group?"Message group":topic?"Message conversation":"Message project") : "Write to " + esc(agent.name)}"></textarea><div class="row"><div class="actions"><select name="intent" aria-label="Intent"><option>Discuss</option><option>Suggest</option></select></div><button class="primary" aria-label="Send" type="submit">${desktop?glyph("send"):"Send"}</button></div><small>${hint}</small></form>`;
+      : `<div id="tc-reply"></div><form id="tc-form" data-stable="${esc(thread)}"><div id="tc-suggest" role="listbox" aria-label="Participants" hidden></div>${desktop&&publicRoom?dbtn("mention","Mention a participant","message-square"):""}<textarea aria-controls="tc-suggest" aria-autocomplete="list" aria-expanded="false" aria-label="${topic ? "Message conversation" : "Message"}" rows="2" required placeholder="${thread ? "Reply in thread" : publicRoom ? (group?"Message group":topic?"Message conversation":"Message project") : "Write to " + esc(agent.name)}"></textarea><div class="row"><div class="actions"><select name="intent" aria-label="Intent"><option>Discuss</option><option>Suggest</option></select></div><button class="primary" aria-label="Send" type="submit">${desktop?glyph("send"):"Send"}</button></div><small>${hint}</small></form>`;
     const toolbar=options(p,r)+(publicRoom?filterButton()+(group?action("participants","Members"):""):"")+
       (r.endsWith(".general")?action("tidy","Hide read history"):"");
     return `<div class="tc-shell" data-stable="${esc(r)}" data-kind="${kind}">${left||""}<div class="tc-chat"><div class="tc-head">${desktop?dbtn("list","Toggle conversation list","list","","aria-controls=ds-side aria-expanded="+!deskPrefs().closed):""}<div class="grow"><h2>${esc(name)}</h2><small>${esc(sub)}</small>${desktop?workHeader(r):""}</div>${extra}${desktop?deskHeader(p,toolbar):'<details class="read-wide"><summary>Chat actions</summary>'+reading.controls(room)+projectControls(kind==="channel"?p:null)+'</details>'+toolbar}</div><div id="topic-live" role="status">${topic?.working?.length?esc(topic.working.filter(v=>!v.toLowerCase().endsWith("queued")&&!v.includes("is responding")).join(" · ")):""}</div><div id="tc-thread"></div><div class="tc-new"><button id="tc-latest" type="button" data-talk="latest" hidden>New messages ↓</button></div><div id="tc-log" aria-label="Messages" role="log"></div>${form}</div>${right}</div>`;
@@ -1341,8 +1343,8 @@ window.talk = (() => {
           const replies = messages.filter((x) => x.parent === m.id);
           const turn=info(room).leader_turns?.[m.id];
           const status = turn?(turn==="running"?agentName(m.target)+" is working on this":""):{
-            answering: agentName(m.target) + " is responding",
-            failed: "No reply received",
+            answering: person(m.target)?.session_available ? "" : agentName(m.target) + " is responding",
+            failed: m.failure || "No reply received",
             cancelled: "Reply cancelled",
           }[m.status];
           const who = m.system ? "" : captain
@@ -1368,13 +1370,14 @@ window.talk = (() => {
             (m.intent==="Suggest"?pill("Suggestion"):"")+(m.local?'<span class="local-send" aria-label="'+(m.error?"Unconfirmed":"Sending")+'">'+(m.error?"!":"◷")+'</span>':moreActions(m.id))+'</div>';
           return (
             head +
-            `<article class="tc-msg ${m.system?"tc-update":""} ${captain ? "from-owner" : "from-agent"} ${grouped ? "grouped" : ""}" data-msg="${m.id}" data-color="${speakerColor(m.author)}">${grouped ? "<time>" + stamp(m.at) + "</time>" : who}<div class="grow"><div class="message-bubble">${byline}${quote}${m.decision?pill("Decision","good"):""}${m.request?.state==="open"?pill("Needs you","warn"):""}${m.linked_job?pill("Assigned","good"):""}${messageBody(m)}${requestActions(m)}${m.following?reading.cmd("unfollow","Unfollow discussion",m.discussion_id,"link"):""}${window.leaderDesk?.inline(m.review) || ""}${status ? '<div class="tc-status">' + esc(status) + (m.status === "failed" ? action("retry", "Retry", m.id) + action("cancel", "Dismiss", m.id) : turn || m.status === "cancelled" ? "" : action("cancel", "Cancel reply", m.id)) + "</div>" : ""}${failed}</div>${controls}</div></article>`+close
+            `<article class="tc-msg ${m.system?"tc-update":""} ${captain ? "from-owner" : "from-agent"} ${grouped ? "grouped" : ""}" ${m.turn_id?'data-stable="turn-'+esc(m.session_id+":"+m.turn_id)+'"':""} data-msg="${m.id}" data-color="${speakerColor(m.author)}">${grouped ? "<time>" + stamp(m.at) + "</time>" : who}<div class="grow"><div class="message-bubble">${byline}${quote}${m.decision?pill("Decision","good"):""}${m.request?.state==="open"?pill("Needs you","warn"):""}${m.linked_job?pill("Assigned","good"):""}${m.turn_id?'<div class="v2-items" data-v2-key="'+esc(m.session_id+":"+m.turn_id)+'"></div>':""}${messageBody(m)}${requestActions(m)}${m.following?reading.cmd("unfollow","Unfollow discussion",m.discussion_id,"link"):""}${window.leaderDesk?.inline(m.review) || ""}${status ? '<div class="tc-status">' + esc(status) + (m.status === "failed" ? action("retry", "Retry", m.id) + action("cancel", "Dismiss", m.id) : turn || m.status === "cancelled" ? "" : action("cancel", "Cancel reply", m.id)) + "</div>" : ""}${failed}</div>${controls}</div></article>`+close
           );
         })
         .join("") || (loaded && !selected.length && !thread && room.startsWith("channel.") && room.endsWith(".general") && Object.values(state.operations?.plans||{}).some(x=>x.project===projectId&&x.state==="Attention")
           ? '<div class="empty">No messages yet.<br>'+link(projectId+"/assignments","View assignments needing attention")+'</div>'
           : empty(loaded ? (selected.length?"No matching messages in this view.":"No messages yet.") : "Loading messages…")));
-    window.livePatch(log,rendered);
+    const running=window.maestroSession?.preserve(log,room,thread,inside)||"";
+    window.livePatch(log,rendered+running);
     for(const fold of log.querySelectorAll(".team-fold")){
       if(jump&&Array.from(fold.querySelectorAll("[data-msg]")).some(el=>el.dataset.msg===jump.id))fold.open=true;
     }
@@ -1385,6 +1388,7 @@ window.talk = (() => {
         "<small>Load earlier messages to see the original post.</small>",
       );
     window.chatView.decorate(loaded);
+    window.maestroSession?.attach(log,room,person(room.split(".")[2]),thread);
     log.removeAttribute("aria-busy");replyBar();position(log);
     watch?.disconnect();
     const unread = inside.filter((x) => !x.seen);
@@ -1424,6 +1428,7 @@ window.talk = (() => {
   async function update() {
     const token = ++generation;
     if (!$("#tc-log")) {
+      window.maestroSession?.close();
       paused=false;
       window.chatView.setup();
       room = "";
@@ -1589,8 +1594,8 @@ window.talk = (() => {
   }
   function send(e){
     e.preventDefault();
-    const form=e.target,area=form.querySelector("textarea"),text=area.value.trim();
-    if(!text||!room)return;
+    const form=e.target,area=form.querySelector("textarea"),text=area.value;
+    if(!text.trim()||!room)return;
     const client_id=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
     const body={...Object.fromEntries(new FormData(form)),text,parent:thread,reply_to:reply,client_id};
     const [kind,,channel]=room.split(".");
@@ -1927,7 +1932,7 @@ window.talk = (() => {
       else toast(err.message);
     });
   });
-  return { reading, updates,projectCue,statusBadge,chatPath,workLabel,currentRoom:()=>room,mobilePicker,mobileLinks,mobilePin,formatted,canChat, openReport, boot, restore, alerts, snapshot,clear(){lastAlert=undefined;reading.clear();outgoing.clear();try{sessionStorage.removeItem(cache+".outgoing");localStorage.removeItem(cache)}catch{}cache=null;},
+  return { reading, updates,projectCue,statusBadge,chatPath,workLabel,currentRoom:()=>room,mobilePicker,mobileLinks,mobilePin,formatted,canChat, openReport, boot, restore, alerts, snapshot,clear(){window.maestroSession?.close();lastAlert=undefined;reading.clear();outgoing.clear();try{sessionStorage.removeItem(cache+".outgoing");localStorage.removeItem(cache)}catch{}cache=null;},
     savedFilter:()=>shelf.pages[location.hash]?.filter||"all",
     projectPage, activity, messages, feed, inbox, remember, after, refreshFocused, sprintNotice, deferredPage,dueCount };
 })();

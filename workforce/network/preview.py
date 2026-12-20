@@ -22,10 +22,10 @@ def initialize(registry):
         registry.set_owner(owner, password)
 
 
-async def preview(home, port, open_browser):
+async def preview(home, port, open_browser, *, background=True):
     os.environ["MAESTRO_LOOPBACK_TEST"] = "1"
     lib = transport.load()
-    hub = control.Hub(home / "hub", "ws://127.0.0.1:8790/signal")
+    hub = control.Hub(home / "hub", "ws://127.0.0.1:8790/signal", background=background)
     initialize(hub.registry)
     endpoint = mesh.Endpoint(lib, hub.broker)
     runners = []
@@ -39,8 +39,14 @@ async def preview(home, port, open_browser):
 
     try:
         await listen(broker.application(), 8790)
-        hub.agents.launch()
-        tasks.append(asyncio.create_task(mesh.Network(hub, endpoint).serve()))
+        if background:
+            hub.agents.launch()
+        else:
+            from v2.runtime import maintain
+            tasks.append(asyncio.create_task(maintain(hub)))
+        network = mesh.Network(hub, endpoint, events=hub.sessions.events)
+        await hub.sessions.start(network)
+        tasks.append(asyncio.create_task(network.serve()))
         path = home / "console" / "device.json"
         if not path.exists():
             code = hub.registry.invite("Preview console", "console", 0, hub.broker)
@@ -68,6 +74,7 @@ async def preview(home, port, open_browser):
         await asyncio.gather(*tasks, return_exceptions=True)
         for runner in reversed(runners):
             await runner.cleanup()
+        await hub.sessions.close()
         hub.close()
 
 

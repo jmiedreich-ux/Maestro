@@ -1,6 +1,7 @@
 """The only browser listener is on the paired console's loopback interface."""
 
 import asyncio
+import secrets
 from pathlib import Path
 
 from aiohttp import web
@@ -34,12 +35,12 @@ def application(node, port, mobile=None):
                 raise web.HTTPForbidden()
         if req.headers.getall("Host", []) != [host]:
             raise web.HTTPForbidden()
-        if req.method not in ("GET", "HEAD") or req.path == "/api/v1/live":
+        if req.method not in ("GET", "HEAD") or req.path in ("/api/v1/live", "/api/v1/stream"):
             if req.headers.getall("Origin", []) != [origin]:
                 raise web.HTTPForbidden()
         if (
             req.path.startswith("/api/")
-            and req.path != "/api/v1/live"
+            and req.path not in ("/api/v1/live", "/api/v1/stream")
             and req.headers.get("X-Maestro") != "1"
         ):
             raise web.HTTPForbidden()
@@ -81,6 +82,8 @@ def application(node, port, mobile=None):
 
     async def gateway(req):
         data = await req.json() if req.can_read_body else {}
+        if req.method == "GET" and req.query:
+            data = dict(req.query)
         result = await call(req, req.path, req.method, data)
         status = result["status"]
         content = result["body"]
@@ -164,6 +167,68 @@ def application(node, port, mobile=None):
             await sock.close()
         return sock
 
+    subscriptions = {}
+    previous_stream = getattr(node, "stream", None)
+
+    def forward(frame):
+        if previous_stream:
+            previous_stream(frame)
+        q = subscriptions.get(frame.get("subscription"))
+        if q is not None:
+            if q.full():
+                while not q.empty():
+                    q.get_nowait()
+                q.put_nowait(None)  # reconnect and replay from the browser cursor
+            else:
+                q.put_nowait(frame["stream"])
+
+    node.stream = forward
+
+    async def stream(req):
+        if (await call(req, "/api/v1/session"))["status"] != 200:
+            raise web.HTTPUnauthorized()
+        sock = web.WebSocketResponse(heartbeat=15, max_msg_size=65536)
+        await sock.prepare(req)
+        key = secrets.token_hex(16)
+        q = subscriptions[key] = asyncio.Queue(128)
+
+        async def subscribe(rooms, after):
+            return await call(req, "/api/v1/subscribe", "POST",
+                              dict(subscription=key, open=rooms, after=after))
+
+        async def reader():
+            async for message in sock:
+                if message.type != web.WSMsgType.TEXT:
+                    return
+                body = message.json()
+                if (await subscribe(body["open"], body.get("after", {})))["status"] != 200:
+                    return
+
+        task = asyncio.create_task(reader())
+        try:
+            while not task.done() and node.online.is_set() and (not mobile or mobile.current()):
+                take = asyncio.create_task(q.get())
+                done, _ = await asyncio.wait([take, task], timeout=15, return_when=asyncio.FIRST_COMPLETED)
+                if take not in done:
+                    take.cancel()
+                    if (await call(req, "/api/v1/session"))["status"] != 200:
+                        break
+                elif take.result() is None:
+                    break
+                else:
+                    await sock.send_json({"stream": take.result()})
+        finally:
+            subscriptions.pop(key, None)
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            if node.online.is_set():
+                try:
+                    await subscribe([], {})
+                except (TimeoutError, ConnectionError, ValueError):
+                    pass
+            await sock.close()
+        return sock
+
     async def asset(req):
         if req.path == "/":
             authenticated = (await call(req, "/api/v1/session"))["status"] == 200
@@ -177,11 +242,11 @@ def application(node, port, mobile=None):
                 .read_text(encoding="utf-8")
                 .replace(
                     "</head>",
-                    '<link rel="stylesheet" href="/talk.css"><link rel="stylesheet" href="/review.css"><link rel="manifest" href="/manifest.webmanifest"></head>',
+                    '<link rel="stylesheet" href="/talk.css"><link rel="stylesheet" href="/session.css"><link rel="stylesheet" href="/review.css"><link rel="manifest" href="/manifest.webmanifest"></head>',
                 )
                 .replace(
                     '<script src="/app.js">',
-                    '<script src="/network.js"></script><script src="/operations.js"></script><script src="/reading.js"></script><script src="/talk.js"></script><script src="/library.js"></script><script src="/github.js"></script><script src="/review.js"></script><script src="/app.js">',
+                    '<script src="/network.js"></script><script src="/operations.js"></script><script src="/reading.js"></script><script src="/session.js"></script><script src="/talk.js"></script><script src="/library.js"></script><script src="/github.js"></script><script src="/review.js"></script><script src="/app.js">',
                 )
             )
             return web.Response(text=index, content_type="text/html")
@@ -191,6 +256,11 @@ def application(node, port, mobile=None):
         if req.path=="/maestro-sw.js":
             return web.Response(body=(HERE/"maestro-sw.js").read_bytes(),content_type="application/javascript")
         name = req.path[1:]
+        if name in ("session.js", "session.css"):
+            if (await call(req, "/api/v1/session"))["status"] != 200:
+                raise web.HTTPUnauthorized()
+            return web.Response(body=(HERE.parent / "v2" / "ui" / name).read_bytes(),
+                                content_type="application/javascript" if name.endswith(".js") else "text/css")
         if name not in {
             "login.js",
             "login.css",
@@ -252,6 +322,7 @@ def application(node, port, mobile=None):
 
     app = web.Application(middlewares=[guard], client_max_size=180000)
     app.router.add_get("/api/v1/live", live)
+    app.router.add_get("/api/v1/stream", stream)
     app.router.add_route("*", "/api/v1/{path:.*}", gateway)
     app.router.add_get("/{name:.*}", asset)
     return app

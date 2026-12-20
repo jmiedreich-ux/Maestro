@@ -483,7 +483,12 @@ window.maestroNetwork = (() => {
     const base=cfg.defaults[k]||{}, own=id?cfg.agents[id]?.[k]||{}:base;
     return {h,agents,a,id,k,tools,cfg,base,own};
   }
-  const cliLabel=(field,v)=>!v||v==="native"?"CLI default":field[0]==="budget"?"$"+v:typeof field[2]==="string"?v:field[2][v];
+  function cliDefault(runtime,key,settings) {
+    if(runtime===codexCLI && key==="approval")return settings.sandbox==="read-only"?"On request":"Automatic review";
+    if(runtime===codexCLI && key==="sandbox")return "Workspace write";
+    return "CLI default";
+  }
+  const cliLabel=(field,v,runtime,settings)=>!v||v==="native"?cliDefault(runtime,field[0],settings):field[0]==="budget"?"$"+v:typeof field[2]==="string"?v:field[2][v];
   function cliPage(){
     const data=cliData();
     if(!data)return '<a class="wf-back" href="#machines">‹ Machines</a>'+empty("Connect a machine with an approved CLI.");
@@ -491,7 +496,7 @@ window.maestroNetwork = (() => {
     const groupRows=cliGroups[k].map(([heading,fields],index)=>{
       const rows=fields.map(f=>{
         const [key,label]=f,custom=Object.hasOwn(own,key);
-        return '<div class="cr-line"><span>'+label+'</span><span class="cr-value '+(custom?'cr-own':'')+'">'+esc(cliLabel(f,custom?own[key]:base[key]))+
+        return '<div class="cr-line"><span>'+label+'</span><span class="cr-value '+(custom?'cr-own':'')+'">'+esc(cliLabel(f,custom?own[key]:base[key],k,{...base,...own}))+
           (id?'<small>'+(custom?"Override":"Inherited")+'</small>':'')+'</span></div>';
       }).join("");
       const block='<section class="panel cr-card"><div class="cr-head"><h3>'+heading+'</h3><button type="button" class="link" data-cli-edit="'+index+'" aria-label="Edit '+heading+'">Edit</button></div>'+rows+'</section>';
@@ -501,7 +506,7 @@ window.maestroNetwork = (() => {
       const who=v?.id||"",n=cliCount(cfg,who),active=id===who;
       const tool=v&&tools.includes(v.runtime)?v.runtime:k;
       return '<a class="cr-person" '+(active?'aria-current="page"':'')+' href="'+cliLink(h,who,tool)+'">'+(v?avatar(v):'<span class="cr-machine">'+ico("layers")+'</span>')+
-        '<span>'+esc(v?agentName(v):"Machine defaults")+'<small>'+esc(n?n+" custom "+(n===1?"setting":"settings"):who?"Uses machine defaults":"Uses CLI defaults")+'</small></span></a>';
+        '<span>'+esc(v?agentName(v):"Machine defaults")+'<small>'+esc(n?n+" custom "+(n===1?"setting":"settings"):who?"Uses machine defaults":"Uses defaults")+'</small></span></a>';
     };
     const models=a&&A[id]?'<a class="cr-model" href="'+href(a,"settings")+'"><span>Model & effort</span><b>'+esc([a.model,a.level].filter(Boolean).join(" · ")||"Choose model")+' ›</b></a>':"";
     return '<div class="cr"><a class="wf-back" href="#machines">‹ Machines</a><div class="cr-top"><h1>Runtime settings</h1>'+pill(h.ready?"Online":"Offline",h.ready?"good":"")+'</div><p class="cr-sub">'+esc(h.name+" · "+h.os+" · "+h.hostname)+'</p>'+
@@ -511,7 +516,7 @@ window.maestroNetwork = (() => {
       '<div class="cr-byline"><b>'+esc(a?agentName(a):h.name)+'</b><small>'+esc(cliName(k)+" "+(h.catalog[k]?.version||""))+'</small></div>'+
       '<p class="cr-explain">'+(a?"Overrides apply only to this agent.":"Applies to agents on this machine unless they override a setting.")+' CLI default follows the installed tool. Unattended prompts can stop a command.</p>'+
       (a&&a.runtime===k?models:"")+groupRows+
-      (Object.keys(own).length?'<button type="button" class="link cr-reset" data-cli-reset>'+esc(id?"Use machine defaults":"Restore CLI defaults")+' for '+cliName(k)+'</button>':"")+
+      (Object.keys(own).length?'<button type="button" class="link cr-reset" data-cli-reset>'+esc(id?"Use machine defaults":"Restore defaults")+' for '+cliName(k)+'</button>':"")+
       '</div></div></div>';
   }
   document.addEventListener("change",e=>{if(e.target.id==="cr-scope")location.hash=e.target.value;});
@@ -524,14 +529,14 @@ window.maestroNetwork = (() => {
     };
     const scope=esc((a?agentName(a):h.name)+" · "+cliName(k));
     if(b.hasAttribute("data-cli-reset")){
-      show("Reset settings","<p>"+scope+"</p><p>Remove these "+(id?"agent overrides and inherit the machine settings":"machine settings and use CLI defaults")+"? Other settings stay unchanged.</p>","Reset",()=>save({}));return;
+      show("Reset settings","<p>"+scope+"</p><p>Remove these "+(id?"agent overrides and inherit the machine settings":"machine settings and use defaults")+"? Other settings stay unchanged.</p>","Reset",()=>save({}));return;
     }
     const [heading,fields]=cliGroups[k][Number(b.dataset.cliEdit)];
     const form=fields.map(f=>{
       const [key,label,choices,help]=f;
       const value=own[key]||"";
-      const first=id?"Inherit · "+cliLabel(f,base[key]):"CLI default";
-      const opts={"":first,...(id?{native:"CLI default"}:{}),...(typeof choices==="object"?choices:{custom:"Set value"})};
+      const first=id?"Inherit · "+cliLabel(f,base[key],k,{...base,...own}):"Default · "+cliDefault(k,key,base);
+      const opts={"":first,...(id?{native:cliDefault(k,key,{...base,...own})}:{}),...(typeof choices==="object"?choices:{custom:"Set value"})};
       const curr=typeof choices==="string"&&value&&value!=="native"?"custom":value;
       return '<label>'+label+'<select name="'+key+'">'+Object.entries(opts).map(([v,name])=>'<option value="'+esc(v)+'" '+(v===curr?"selected":"")+'>'+esc(name)+'</option>').join("")+'</select>'+
       (typeof choices==="string"?'<input aria-label="'+label+'" name="'+key+'_custom" '+(key==="budget"?'type="number" min="0.01" step="0.01" placeholder="USD"':'maxlength="64" placeholder="Profile name"')+' value="'+esc(curr==="custom"?value:"")+'">':"")+

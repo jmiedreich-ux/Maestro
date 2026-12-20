@@ -117,7 +117,7 @@ class Target(BaseModel):
 
 
 class Hub:
-    def __init__(self, home, broker):
+    def __init__(self, home, broker, *, background=True, factory=None):
         self.home = Path(home)
         self.registry = Registry(home)
         self.broker = broker
@@ -126,11 +126,14 @@ class Hub:
         self.store.library = self.library
         self.agents = LocalAgents(self.store)
         self.online = {}
+        from v2.runtime import Runtime
+        self.sessions = self.store.sessions = Runtime(self, factory)
         self.app = create_api(self)
         self.changed = lambda: None
         self.store.notify = lambda: self.changed()
         self.library.store = self.store
-        self.library.start(self.store.notify)
+        if background:
+            self.library.start(self.store.notify)
         self.monitor_stop = threading.Event()
         from .iphone import Alerts
         self.iphone=Alerts(self.home,self.monitor_stop)
@@ -140,13 +143,15 @@ class Hub:
             daemon=True,
             name="Architecture monitor",
         )
-        self.monitor.start()
         self.library.monitor = self.monitor
-        self.library.scheduler = operations.Scheduler(self)
+        if background:
+            self.monitor.start()
+            self.library.scheduler = operations.Scheduler(self)
 
     def close(self):
         self.monitor_stop.set()
-        self.library.scheduler.close()
+        if getattr(self.library, "scheduler", None):
+            self.library.scheduler.close()
         self.library.close()
         self.agents.close()
 
@@ -175,12 +180,13 @@ class Hub:
             response = await client.request(
                 method,
                 path,
-                json=request.get("data", {}),
+                params=request.get("data", {}) if method=="GET" else None,
+                json=request.get("data", {}) if method!="GET" else None,
                 headers={"X-Peer": pid, "Authorization": "Bearer " + session},
             )
         if (
             method != "GET"
-            and path not in ("/api/v1/operations/context","/api/v1/operations/document")
+            and path not in ("/api/v1/operations/context","/api/v1/operations/document","/api/v1/subscribe")
             and not (
                 path.startswith("/api/v1/library/")
                 and path.rsplit("/", 1)[-1]
@@ -304,6 +310,25 @@ def create_api(hub):
 
     api = APIRouter(prefix="/api/v1", dependencies=[Depends(auth)])
 
+    @api.post("/subscribe")
+    async def subscribe(req: Request, data: dict, cred=Depends(bearer)):
+        return await hub.sessions.subscribe(req.headers["X-Peer"], cred.credentials, data)
+
+    @api.get("/rooms/{room}/items")
+    async def items(room: str, before: str | None = None, session: str | None = None):
+        store = hub.sessions.store
+        try:
+            rows = await store.page(room, before, limit=51, session=session)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"items": rows[-50:], "before": store.page_cursor(rows[-50]) if len(rows) > 50 else None}
+
+    @api.get("/rooms/{room}/output/{turn}/{item}")
+    async def output(room: str, turn: str, item: str):
+        if not await hub.sessions.store.owns_output(room, turn, item):
+            raise HTTPException(404, "Unknown output")
+        return {"text": hub.sessions.manager.files.read(turn, item)}
+
     @api.get("/iphone")
     def iphone_key():
         return dict(key=hub.iphone.public())
@@ -331,7 +356,9 @@ def create_api(hub):
 
     def state():
         snapshot = hub.store.run("state", {})
+        from v2.runtime import available
         for agent in snapshot["agents"].values():
+            agent["session_available"] = available(agent)
             if agent.get("local"):
                 agent["local"] = True
         return snapshot

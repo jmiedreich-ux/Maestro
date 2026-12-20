@@ -1,0 +1,31 @@
+.v2-status {
+  display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;
+  padding:6px 20px;font-size:12px;line-height:1.45;color:var(--muted);
+  border-bottom:1px solid var(--border);overflow-wrap:anywhere
+}
+.v2-status span:first-child {flex:1 1 auto}
+.v2-status span:nth-child(2) {font-variant-numeric:tabular-nums}
+.v2-status small {width:100%;font-size:inherit}
+.v2-status button:disabled {min-height:28px;border:1px solid var(--border);background:transparent;color:inherit;padding:2px 10px}
+.v2-items {min-width:0;max-width:100%;overflow-wrap:anywhere}
+.v2-items:empty {display:none}
+#tc-log .v2-items .v2-text {margin:4px 0;white-space:pre-wrap;font:inherit;line-height:1.55}
+#tc-log .v2-items .v2-text+.v2-text {margin-top:12px}
+.v2-step {border:1px solid var(--border);border-radius:10px;margin:6px 0;min-width:0;max-width:100%;overflow:hidden}
+.v2-step summary {display:flex;align-items:center;gap:8px;cursor:pointer;min-height:36px;padding:4px 10px}
+.v2-step summary::before {content:"›";color:var(--muted);font-size:18px}
+.v2-step[open] summary::before {transform:rotate(90deg)}
+.v2-step summary span {flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font:13px/1.45 ui-monospace,monospace}
+.v2-step small {font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.v2-step pre,.v2-step code {display:block;padding:10px;margin:0;border-top:1px solid var(--border);white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monospace,monospace;max-height:40vh;overflow:auto;overscroll-behavior:contain}
+.v2-step pre:empty {display:none}
+.v2-step button {padding:8px 12px}
+.v2-mark,.v2-notice {display:block;padding:4px 0;font-size:13px;color:var(--muted)}
+#tc-log .v2-running .message-bubble {min-width:0}
+#tc-log:has(.v2-running) :is(.empty,.mc-welcome) {display:none}
+@media(max-width:800px){
+ .v2-status {padding:5px 12px;gap:3px 8px;font-size:12px}
+ .v2-step summary,.v2-step button {min-height:44px}
+ .v2-status button:disabled {min-height:32px}
+ #tc-log .v2-items {max-width:calc(100vw - 80px)}
+}

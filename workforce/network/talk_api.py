@@ -189,16 +189,23 @@ def mount(api, store):
         return change("history", room=room, view=view, before=before)
 
     @api.post("/conversations/{room}/messages", status_code=201)
-    def post(room: str, d: Post):
-        return change("post", room=room, **d.model_dump())
+    async def post(room: str, d: Post):
+        import asyncio
+        result = await asyncio.to_thread(change, "post", room=room, **d.model_dump())
+        if getattr(store, "sessions", None) and result.get("target"):
+            store.sessions.spawn(store.sessions.deliver(room, result["id"]))
+        return result
 
     @api.put("/conversations/{room}/seen")
     def seen(room: str, d: Read):
         return change("seen", room=room, **d.model_dump())
 
     @api.post("/conversations/{room}/messages/{message}/retry")
-    def retry(room: str, message: str):
-        return change("resend", room=room, id=message)
+    async def retry(room: str, message: str):
+        result = change("resend", room=room, id=message)
+        if getattr(store, "sessions", None):
+            store.sessions.spawn(store.sessions.deliver(room, message, retry=True))
+        return result
 
     @api.delete("/conversations/{room}/messages/{message}/request")
     def cancel(room: str, message: str):
