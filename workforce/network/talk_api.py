@@ -63,6 +63,7 @@ class Post(BaseModel):
     parent: str = ""
     reply_to: str = ""
     target: str = ""
+    targets: list[str] = Field(default_factory=list)
     intent: Literal["Discuss", "Suggest"] = "Discuss"
 
 

@@ -63,8 +63,13 @@ def assignment_leader(s,p,d):
     check(a["enabled"] and a["role"]=="Leader","Enable the project Leader first.")
     return a
 
+def can_execute(agent):
+    from network.settings_files import options
+    return agent.get("role") not in options()["advisory_roles"]
+
+
 def new_job(s, p, agent, task, source="", batch=""):
-    check(s["agents"].get(agent,{}).get("role")!="Director of Engineering Excellence","The Director advises only.")
+    check(can_execute(s["agents"].get(agent,{})),"This role is advisory in Settings.")
     check(agent in p["team"], "Assign a project member")
     j = dict(
         id=uid(),
@@ -121,10 +126,7 @@ def notify_leader(s, j):
         s,
         p,
         p["lead"],
-        "Investigate blocked assignment "
-        + j["id"]
-        + ". Report a recovery plan. Do not repeat the work before owner inspection. Details: "
-        + j["result"][:1200],
+        "Assignment returned · "+j["id"]+"\\n"+j["result"][:1200],
         j["agent"],
     )
 
@@ -680,8 +682,8 @@ def dispatch(s, actor, op, d, eligible=None):
         result = field(d, "result", 32000)
         assignments = d.get("assignments", [])
         check(
-            isinstance(assignments, list) and len(assignments) <= 16,
-            "Up to 16 assignments",
+            isinstance(assignments, list),
+            "Expected assignments.",
         )
         ok = d.get("ok") is True
         if ok and assignments:
@@ -699,8 +701,7 @@ def dispatch(s, actor, op, d, eligible=None):
         if ok and d.get("reassign"):
             check(
                 actor == p["lead"]
-                and isinstance(d["reassign"], list)
-                and len(d["reassign"]) <= 16,
+                and isinstance(d["reassign"], list),
                 "Only leaders can reassign queued work",
             )
             for assignment in d["reassign"]:
@@ -741,7 +742,7 @@ def dispatch(s, actor, op, d, eligible=None):
                     s,
                     p,
                     p["lead"],
-                    "Review these completed assignments and report progress.\n"
+                    "Assignment returns\n"
                     + "\n".join(
                         A[x["agent"]]["name"] + " · " + x["result"][:1200]
                         for x in group
@@ -796,10 +797,10 @@ def dispatch(s, actor, op, d, eligible=None):
         p = P[j["project"]]
         agent = field(d, "agent")
         check(
-            agent in p["team"] and A[agent]["enabled"] and A[agent]["role"]!="Director of Engineering Excellence", "Select an enabled working team member"
+            agent in p["team"] and A[agent]["enabled"] and can_execute(A[agent]), "Select an enabled working team member"
         )
         check(
-            j["agent"] != p["lead"], "Keep leader assignments with the project leader"
+            not j.get("leader_turn") or agent == p["lead"], "Choose the current project Leader for a Leader session"
         )
         j["agent"] = agent
         event(s, "Work reassigned to " + A[agent]["name"], p["id"], agent)

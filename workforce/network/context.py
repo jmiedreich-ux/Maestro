@@ -68,18 +68,7 @@ def recall(s, rows, m):
     # Preserve exact attribution and negations. Use short excerpts, never inferred decisions.
     digest = []
     for x in rest[-5:]:
-        parts = re.split(r"(?<=[.!?])\s+|\n+", x["text"])
-        key = next(
-            (
-                t
-                for t in parts
-                if re.search(
-                    r"(?i)\b(agreed|blocked|decided|need|pending|next|instead|changed)\b",
-                    t,
-                )
-            ),
-            parts[0],
-        )
+        key=x["text"]
         digest.append(dict(speaker=extract(x, 1)["speaker"], excerpt=clip(key, 150)))
     return dict(
         history=recent,

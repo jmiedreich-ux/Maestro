@@ -40,8 +40,8 @@ def safe(name):
 
 def validate_paths(paths):
     check(
-        isinstance(paths, list) and len(paths) <= 24,
-        "Select up to 24 file paths or directories.",
+        isinstance(paths, list),
+        "Select file paths or directories.",
     )
     return list(dict.fromkeys(safe(p) for p in paths))
 
@@ -120,6 +120,7 @@ def checkout(base, sha):
 
 
 def file_path(tree, name, allowed):
+    from .settings_files import source_options
     safe(name)
     check(
         PurePosixPath(name).suffix.lower() in CODE
@@ -130,7 +131,7 @@ def file_path(tree, name, allowed):
     check(
         path.resolve() == path
         and tree in path.parents
-        and (not path.exists() or path.is_file() and path.stat().st_size <= 250000),
+        and (not path.exists() or path.is_file() and path.stat().st_size <= source_options()["file_bytes"]),
         "Unexpected file type or size.",
     )
     return path
@@ -168,14 +169,14 @@ def run(cfg, root, bundle, beat):
     spec = execution["route"]
     tools = engines.discover()
     check(
-        spec["runtime"] in ("Codex CLI", "Claude Code CLI"),
+        spec["runtime"] in engines.TOOLS,
         "No controlled development adapter for this model.",
     )
     config = dict(
         cfg,
         **spec,
         command=engines.command(spec, tools, bundle.get("cli_options")),
-        timeout=max(1, execution["deadline"] - time.time()),
+        timeout=max(1,execution["deadline"]-time.time()) if execution["deadline"] else None,
     )
     from . import development, crew
 
@@ -200,7 +201,7 @@ def run(cfg, root, bundle, beat):
             dict(revision=a["commit"],parent=a["base"],files=a["files"],path="." if a["commit"]==revision else "../branches/"+a["commit"]+"/code")
             for a in arts if not job.get("pull")],
             instructions="Persistent project folder. Source is pulled through the runtime. Git metadata is separate. Inspect without editing unless assigned write paths.")
-        if job["agent"]==bundle["project"]["lead"] or job.get("leader_task"):
+        if spec["runtime"] in ("Codex CLI","Claude Code CLI") and (job["agent"]==bundle["project"]["lead"] or job.get("leader_task")):
             return crew.run(bundle,work,tools,beat)
         return worker.run_cli(config, work, bundle, beat)
 
@@ -367,6 +368,8 @@ def execute(event, data):
             + " · "
             + ", ".join(checks),
             revision=revision,
+            publication=dict(revision=revision,branch=ref if data["publish"] else "",
+                             published=data["publish"],merged=bool(data.get("merge") and data["publish"])),
             checks=checks,
         )
 
@@ -391,4 +394,6 @@ def record(s, event, result):
         if rows and rows[0]["sprint"]:
             g.sprint(s, rows[0]["project"])["state"] = "Attention"
     elif rows:
+        for row in rows:
+            row["publication"]=result.get("publication",{})
         g.finish(s, rows, result["message"])

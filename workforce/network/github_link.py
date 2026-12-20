@@ -223,62 +223,35 @@ def send(d):
     )
 
 
-def enrich(context):
-    # Executed by the local response thread, never inside a workspace transaction.
-    m = context.get("maestro")
-    if not enabled or not m or "github_issue" not in m["operations"]:
-        return
-    question = context["message"]
-    if not re.search(
-        r"(?i)\b(github|issues?|bugs?|repositories|repository|repo|backlog|commits?|sprints?|publish|push|rollback|restore|history)\b|#\d+",
-        question,
-    ):
+def enrich(context, request):
+    """Resolve an explicit read from an agent with an existing private API grant."""
+    m=context.get("maestro")
+    if not enabled or not m or "github_issue" not in m["operations"] or not isinstance(request,dict):
         return
     try:
-        names = repos()
-        scope = m["scope"]
-        if scope != "workspace":
-            linked = repository(m["projects"][0]["repo"])
-            names = [
-                r for r in names if repository(r["name"]).lower() == linked.lower()
-            ]
-        matched = [
-            r
-            for r in names
-            if re.search(
-                r"(?<![\w.-])" + re.escape(r["name"]) + r"(?![\w-])", question, re.I
-            )
-        ]
-        if scope != "workspace" and not matched:
-            matched = names
-        result = dict(repositories=[r["name"] for r in names])
-        m["github"] = result
-        if len(matched) != 1:
+        names=repos()
+        if m["scope"]!="workspace":
+            linked=repository(m["projects"][0]["repo"])
+            names=[r for r in names if repository(r["name"]).casefold()==linked.casefold()]
+        result=m["github"]=dict(repositories=[r["name"] for r in names])
+        target=request.get("repository","")
+        if not target and m["scope"]!="workspace" and len(names)==1:
+            target=names[0]["name"]
+        repo=next((r["name"] for r in names if isinstance(target,str) and r["name"].casefold()==target.casefold()),None)
+        if not repo:
             return
-        repo = matched[0]["name"]
-        result["repository"] = info(repo)
-        if (
-            repo.lower() == "maestro"
-            and "github_sprint" in m["operations"]
-            and re.search(
-                r"(?i)\b(sprints?|publish|push|rollback|restore|history)\b", question
-            )
-        ):
+        result["repository"]=info(repo)
+        if request.get("sprint") is True and repo.casefold()=="maestro" and "github_sprint" in m["operations"]:
             from . import sprints
-
-            plan = sprints.plan()
-            result["network_sprint"] = dict(**plan, branch=sprints.BRANCH)
-        num = re.search(r"(?:#|issue\s+)([1-9]\d{0,9})\b", question, re.I)
-        if num:
-            row = detail(repo, num[1])
-            row["body"] = row["body"][:3000]
-            result["issue"] = row
-        else:
-            result.update(
-                issues(repo, "closed" if "closed" in question.lower() else "open")
-            )
-    except ValueError as e:
-        m["github"] = {"unavailable": str(e)}
+            result["network_sprint"]=dict(**sprints.plan(),branch=sprints.BRANCH)
+        number=request.get("issue")
+        if type(number)==int and number>0:
+            row=detail(repo,str(number))
+            result["issue"]=dict(row,body=row["body"][:3000])
+        elif request.get("state") in ("open","closed"):
+            result.update(issues(repo,request["state"]))
+    except ValueError as exc:
+        m["github"]=dict(unavailable=str(exc))
 
 
 def mount(api_router):

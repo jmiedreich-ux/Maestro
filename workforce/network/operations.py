@@ -4,20 +4,11 @@ from collections import Counter
 import logging, threading, time, sqlite3, contextlib, os
 from pathlib import Path
 from model import check, uid, approved_catalog
-from . import specialists as sp, agent_files
+from . import specialists as sp, agent_files, settings_files
 
-VERSION = "0.12.1"
+VERSION = "0.13.0"
 DEFAULTS = dict(
-    corrections=3,
-    failures=2,
-    cycles=3,
-    reassignments=2,
-    depth=3,
-    tasks=20,
-    backlog=2,
-    idle=15,
-    minutes=120,
-    changes=2,
+    minutes=0,
     projects=2,
     parallel=3,
     assignments=4,
@@ -27,21 +18,7 @@ DEFAULTS = dict(
     prefer_local=True,
     allowed=[],
 )
-CAPS = dict(
-    corrections=12,
-    failures=10,
-    cycles=12,
-    reassignments=12,
-    depth=6,
-    tasks=80,
-    backlog=20,
-    idle=720,
-    minutes=1440,
-    changes=12,
-    projects=8,
-    parallel=8,
-    assignments=32,
-)
+CAPS = {"minutes":None,"projects":None,"parallel":None,"assignments":None}
 EFFORT = ["", "minimal", "low", "medium", "high", "xhigh", "max"]
 
 
@@ -67,8 +44,7 @@ def book(s):
 def limits(s, pid=""):
     cfg = s.get("_operations", {}).get("policies", {})
     effective = {**DEFAULTS, **cfg.get("", {}), **(cfg.get(pid, {}) if pid else {})}
-    effective.pop("cloud", None)
-    return effective
+    return {k:effective[k] for k in DEFAULTS}
 
 
 def enqueue(s, kind, ref="", priority=5, delay=0):
@@ -144,7 +120,9 @@ def tick(s, lib):
     if name == "Watchdog":
         g.watchdog(s)
     elif name == "Ownership":
-        g.ownership(s, lib)
+        from . import settings_files
+        if settings_files.options()["automatic_ownership"]:
+            g.ownership(s,lib)
     elif name == "Context verification":
         from . import handbooks
 
@@ -266,6 +244,7 @@ def overview(s, lib):
     monitor = getattr(lib, "scheduler", None)
     return dict(
         version=VERSION,
+        advisory_roles=settings_files.options()["advisory_roles"],
         leader_rules={pid:agent_files.rules(s,pid) for pid in s["projects"]},
         revision=b["version"],
         timers=b["timers"],
@@ -337,6 +316,8 @@ def transition(s, lib, op, d):
         act = d.get("action")
         pid = d.get("project", "")
         check(not pid or pid in s["projects"], "Unknown project.")
+        if act in ("document","save_document"):
+            return settings_files.document(s,d)
         if act=="runtime_settings":
             from . import machines
             return machines.runtime_save(s,d)
@@ -358,13 +339,7 @@ def transition(s, lib, op, d):
                 if k in CAPS:
                     check(
                         type(v) == int
-                        and (
-                            0
-                            if k in ("changes", "corrections", "reassignments")
-                            else 1
-                        )
-                        <= v
-                        <= CAPS[k],
+                        and v>=0,
                         "Check " + k,
                     )
                 elif k == "effort":
@@ -391,6 +366,7 @@ def transition(s, lib, op, d):
                     check(type(v) == bool, "Invalid policy value.")
             b["policies"][pid] = cfg
             b["version"] += 1
+            settings_files.sync_execution(s,pid)
         elif act == "schedule":
             hours = d["hours"]
             check(type(hours) == int and 0 <= hours <= 720, "Choose 0–720 hours.")
@@ -411,6 +387,10 @@ def mount(api, hub):
     @api.get("/operations")
     def status():
         return hub.store.run("ops_snapshot", {})
+
+    @api.post("/operations/document")
+    def document(d: dict):
+        return hub.store.run("ops_action",dict(action="document",key=d.get("key","System")))
 
     @api.post("/operations/context")
     def context(d: dict):

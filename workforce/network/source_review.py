@@ -194,7 +194,7 @@ def report(answer, source, coverage):
     raw = answer.strip()
     data = {}
     try:
-        parsed = json.loads(raw[raw.index("{") : raw.rindex("}") + 1])
+        parsed = json.loads(raw.removeprefix("\x60\x60\x60json").removesuffix("\x60\x60\x60").strip())
         if isinstance(parsed, dict):
             data = parsed
     except ValueError:
@@ -213,7 +213,7 @@ def report(answer, source, coverage):
 
     findings = []
     for f in (
-        (data.get("findings") or [])[:3]
+        data.get("findings",[])
         if isinstance(data.get("findings"), list)
         else []
     ):
@@ -249,7 +249,7 @@ def report(answer, source, coverage):
         untrusted=True,
     )
     if isinstance(data.get("leader_note"),str):
-        record["leader_note"]=val(data,"leader_note",420)
+        record["leader_note"]=val(data,"leader_note",3000)
     if not verdict:
         record.update(unstructured=True, review=raw[:3200])
         return (
@@ -257,8 +257,7 @@ def report(answer, source, coverage):
             if not raw.startswith(("{", "\x60\x60\x60"))
             else "Review incomplete. The model did not return a readable report. Retry from Activity."
         ), record
-    alert = data.get("attention") is True and any(x["matched"] for x in findings)
-    sections = [("ATTENTION · " if alert else "") + verdict]
+    sections = [verdict]
     if val(data, "checks", 4000):
         record["checks"] = val(data, "checks", 4000)
         sections.append(record["checks"])

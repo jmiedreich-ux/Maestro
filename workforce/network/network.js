@@ -11,7 +11,7 @@ window.maestroNetwork = (() => {
         providerInfo=data;chosenModels.clear();data.enabled.forEach(m=>chosenModels.add(m));
       }).catch(e=>modelError=e.message).finally(()=>{loadingCatalog=false;if(route==="settings")paint();});
     }
-    const head=title("Settings","Cloud usage and models",'<a href="#machines">Machines</a>'+'<button type="button" data-catalog="refresh">Refresh</button>')+window.workforceOps.operations();
+    const head=title("Settings","Workforce, models and permissions",'<a href="#machines">Machines</a>'+'<button type="button" data-catalog="refresh">Refresh</button>')+window.workforceOps.operations();
     if(!providerInfo)return head+(modelError?empty(esc(modelError)):window.githubDesk.loading());
     const d=providerInfo;
     const groups=["llama.cpp","Ollama","Codex","Claude"].map(name=>{

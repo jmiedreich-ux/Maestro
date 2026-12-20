@@ -154,6 +154,11 @@ def save(s, pid, d):
 
 
 def initialize(s):
+    from . import settings_files
+    for key in settings_files.defaults():
+        settings_files.read(key)
+    for pid in ["",*s["projects"]]:
+        settings_files.sync_execution(s,pid)
     from . import specialists as sp
 
     for aid in [*s["agents"], *sp.ROLES]:

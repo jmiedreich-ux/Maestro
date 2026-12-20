@@ -1,0 +1,250 @@
+"""Explicit project operations. Free text is opaque. The caller holds the Store transaction."""
+
+import copy
+import hashlib
+import json
+import time
+
+from model import check, field
+from . import operations as ops, topics
+
+
+def snapshot(s, p, room):
+    from . import governance as g
+
+    work = ops.book(s)
+    rows = [
+        dict(
+            id=x["id"],
+            state=x["state"],
+            task=x["task"],
+            reason=x.get("reason", ""),
+            sprint=x["sprint"],
+            paths=x["paths"],
+            jobs=len(x["jobs"]),
+        )
+        for x in work["plans"].values()
+        if x["project"] == p["id"]
+        and (x.get("room") or x.get("origin_room") or "channel." + p["id"] + ".general")
+        == room
+        and x["state"] != "Completed"
+    ]
+    ss = work["sprints"].get(p["id"], {})
+    return dict(
+        linked=rows,
+        sprint=ss.get("current", ""),
+        phase=ss.get("state", "Idle"),
+        leader=p["lead"],
+        source_access=not g.protected(p),
+        project=p["id"],
+        status=p["status"],
+        room=room,
+    )
+
+
+def digest(record):
+    return hashlib.sha256(json.dumps(record, sort_keys=True).encode()).hexdigest()
+
+
+def offer(s, p, r, m, actor, ctx):
+    from . import settings_files as settings
+
+    if (
+        actor != p["lead"]
+        or m["author"] != "captain"
+        or m.get("system")
+        or m.get("catchup")
+    ):
+        return
+    record = snapshot(s, p, r)
+    record["operations"] = settings.options()["leader_actions"]
+    record["can_close"] = r in topics.index(s)
+    m["work_offer"] = digest(record)
+    ctx["project_work"] = record
+
+
+def apply(s, p, r, m, actor, request):
+    """Validate capability, sender, scope and revision before committing any side effect."""
+    from . import governance as g, leader_session as session, settings_files as settings
+
+    check(
+        isinstance(request, dict)
+        and set(request) <= {"op", "assignment", "objective", "when", "close"},
+        "Invalid project operation.",
+    )
+    check(
+        p
+        and r.startswith("channel." + p["id"] + ".")
+        and actor == p["lead"]
+        and m["author"] == "captain"
+        and m["target"] == actor
+        and not m.get("system")
+        and p["status"] == "active"
+        and actor in p["team"],
+        "Project access changed.",
+    )
+    record = snapshot(s, p, r)
+    record["operations"] = settings.options()["leader_actions"]
+    record["can_close"] = r in topics.index(s)
+    check(
+        m.get("work_offer") == digest(record), "Linked work changed. Please try again."
+    )
+    op = field(request, "op")
+    check(op in record["operations"], "This action is disabled in Settings.")
+    check(
+        not request.get("close") or "close" in record["operations"],
+        "Closing is disabled in Settings.",
+    )
+    check(
+        (op in ("begin", "schedule", "relay", "resume") or "objective" not in request)
+        and (op in ("schedule", "defer") or "when" not in request),
+        "Unexpected action fields.",
+    )
+    # Only publish the changes to Store after the entire request validates.
+    trial = {**s, **{k: copy.deepcopy(s[k]) for k in ("_operations", "jobs", "events")}}
+    work = ops.book(trial)
+    key = request.get("assignment", "")
+    x = work["plans"].get(key)
+    close = request.get("close", False)
+    check(
+        type(close) == bool and (not close or op in ("close", "schedule", "defer")),
+        "Invalid close request.",
+    )
+    if close or op == "close":
+        item = topics.index(s).get(r)
+        check(
+            item and item["project"] == p["id"] and item["state"] != "Completed",
+            "Only an open project conversation can be closed.",
+        )
+        check(
+            not m.get("remaining")
+            and not any(
+                v["id"] != m["id"] and v.get("status") in ("waiting", "answering")
+                for v in s["_talk"]["rooms"][r]
+            ),
+            "Another reply is pending.",
+        )
+    if op in ("defer", "resume", "relay"):
+        check(
+            x and any(v["id"] == key for v in record["linked"]),
+            "Select linked work in this conversation.",
+        )
+    else:
+        check(not key, "Unexpected assignment reference.")
+    when = request.get("when", "Next sprint")
+    check(when in ("Next sprint", "Backlog"), "Unknown work queue.")
+    if op == "defer":
+        check(
+            x["state"] in ("Active", "Reviewing", "Attention", "Next sprint", "Backlog")
+            and not x.get("report_pending")
+            and not any(
+                j["state"] in ("running", "queued") for j in session.jobs(trial, x)
+            ),
+            "Work is still running. Its history has been preserved.",
+        )
+        previous = x["sprint"]
+        x.setdefault("deferrals", []).append(
+            dict(
+                at=time.time(),
+                state=x["state"],
+                reason=x["reason"],
+                sprint=previous,
+                room=r,
+                source=m["id"],
+                jobs=list(x["jobs"]),
+            )
+        )
+        x.update(
+            state=when,
+            sprint="",
+            reason="",
+            origin_room=r,
+            room="",
+            progress=time.time(),
+        )
+        for key_to_clear in (
+            "leader_signoff",
+            "merge",
+            "publication",
+            "needs_decision",
+        ):
+            x.pop(key_to_clear, None)
+        if previous:
+            ss = g.sprint(trial, p["id"])
+            remaining = [w for w in work["plans"].values() if w["sprint"] == previous]
+            if ss["current"] == previous and not remaining:
+                ss["history"].append(
+                    dict(
+                        id=previous,
+                        number=ss["number"],
+                        state="Deferred",
+                        count=1,
+                        disposition="Deferred",
+                        limitations=[],
+                        at=time.time(),
+                        message="Work deferred",
+                        assignments=[key],
+                    )
+                )
+                ss.update(current="", state="Idle", continuation=0, publish=False)
+            elif remaining and all(w["state"] == "Reviewed" for w in remaining):
+                g.complete(trial, remaining[0])
+        result = "Moved to " + when + "."
+    elif op in ("schedule", "begin"):
+        task = field(request, "objective", 6000)
+        if op == "schedule":
+            x = g.plan(trial, p, task, when)
+            x["origin_room"] = r
+            result = "Saved to " + when + "."
+        else:
+            x = g.chat_plan(trial, p, r, task, "Now")
+            result = "Started."
+    elif op in ("resume", "relay"):
+        check(
+            x["state"] in ("Active", "Attention", "Reviewing"), "Select current work."
+        )
+        x.setdefault("observations", []).append(
+            dict(id=m["id"], text=m["text"], at=m["at"])
+        )
+        x["leader_session"] = True
+        j = session.send(trial, x, field(request, "objective", 6000, True) or m["text"])
+        j.setdefault("reply_ids", []).append(m["id"])
+        result = "Sent to the Leader session."
+    elif op == "start_sprint":
+        g.start(trial, p["id"])
+        result = "Sprint started."
+    else:
+        check(op == "close", "Unknown project action.")
+        result = "Conversation closed."
+    if close or op == "close":
+        check(
+            not any(j["state"] in ("running", "queued") for j in topics.jobs(s, r)),
+            "Active work still uses this conversation.",
+        )
+        result = (
+            "Conversation closed."
+            if op == "close"
+            else result + " Conversation closed."
+        )
+    receipt = dict(
+        op=op,
+        at=time.time(),
+        source=m["id"],
+        by=actor,
+        assignment=x["id"] if x else "",
+        room=r,
+        result=result,
+    )
+    if x:
+        x.setdefault("receipts", []).append(receipt)
+    ops.log(trial, op, result, p["id"])
+    for k in ("_operations", "jobs", "events"):
+        s[k] = trial[k]
+    if close or op == "close":
+        item.update(state="Completed", version=item["version"] + 1)
+        for row in s["_talk"]["rooms"][r]:
+            row.update(resolved=True, seen=True)
+            if row.get("completion"):
+                row["completion"]["closed"] = True
+    m["work_receipt"] = receipt
+    return receipt

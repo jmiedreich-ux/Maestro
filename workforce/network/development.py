@@ -57,7 +57,9 @@ def stage(root, tree, original, paths):
     changed = sorted(
         k for k in current.keys() | original.keys() if current.get(k) != original.get(k)
     )
-    check(0 < len(changed) <= 64, "Expected 1–64 changed source files.")
+    from .settings_files import source_options
+    settings=source_options()
+    check(changed and (not settings["files"] or len(changed)<=settings["files"]), "Check changed file count in Source check.")
     for name in changed:
         target = d.file_path(tree, name, paths)
         check(
@@ -66,7 +68,7 @@ def stage(root, tree, original, paths):
         )
         data = (root / name).read_bytes()
         check(
-            len(data) <= 250000 and b"\0" not in data, "Expected a bounded text change."
+            len(data) <= settings["file_bytes"] and b"\0" not in data, "Expected a bounded text change."
         )
         text = data.decode()
         old = target.read_text() if target.exists() else ""
@@ -94,6 +96,8 @@ def stage(root, tree, original, paths):
 
 
 def isolated(tree, argv, beat):
+    from .settings_files import source_options
+    seconds=source_options()["verification_seconds"]
     # No host home, credentials, service sockets, Git metadata or network.
     cmd = [
         "/usr/bin/bwrap",
@@ -161,7 +165,7 @@ def isolated(tree, argv, beat):
                     except subprocess.TimeoutExpired:
                         beat()
                         check(
-                            time.monotonic() - start < 180,
+                            time.monotonic() - start < seconds,
                             "Verification took too long.",
                         )
             finally:
@@ -177,8 +181,10 @@ def isolated(tree, argv, beat):
 
 
 def verify(tree, files, beat):
+    from .settings_files import source_options
+    settings=source_options()
     checks = []
-    for name in files:
+    for name in (files if settings["syntax_checks"] else []):
         path = tree / d.safe(name)
         ext = path.suffix.lower()
         if ext == ".py":
@@ -199,7 +205,7 @@ def verify(tree, files, beat):
             ET.fromstring(path.read_bytes())
             checks.append("XML parse")
     hook = tree / ".maestro/verify.sh"
-    if hook.is_file() and hook.resolve() == hook:
+    if settings["repository_hook"] and hook.is_file() and hook.resolve() == hook:
         isolated(tree, ["bash", "-eu", ".maestro/verify.sh"], beat)
         checks.append("repository verification")
     if (
@@ -241,12 +247,7 @@ def develop(bundle, tools, beat):
         root=workspaces.refresh(folder,tree,baseline)
         original=json.loads((folder/"checkout.json").read_bytes())["files"]
         bundle["checkout"]=dict(folder=str(root),revision=baseline)
-        bundle["delivery_instructions"] = (
-            "This is a real isolated source checkout without Git metadata. Edit files directly ONLY under execution.approved_paths. "
-            "Keep all generated output in /tmp. Never edit the checkout on the server or publish. Build and check relevant changes here. "
-            "Return JSON with result, ok and optional messages. Report precise checks and any missing evidence. The server commits after validation. "
-            "The Leader may instead delegate before editing with assignments containing agent, task and paths from this scope. Do not mix delegation and edits."
-        )
+        bundle["delivery_target"]=dict(paths=paths,temporary_directory="/tmp",git_metadata=False)
         beat()
         answer = crew.run(bundle, root, tools, beat, True)
         if answer.get("assignments"):
@@ -279,17 +280,5 @@ def develop(bundle, tools, beat):
             files=files,
             repo=repo,
             checks=checks,
-        )
-        result, marker, note = answer["result"].rpartition("\nProject message: ")
-        if not marker or len(note) > 420 or "\n" in note.strip():
-            result, marker, note = answer["result"], "", ""
-        answer["result"] = (
-            result[:30000]
-            + "\nServer checks: "
-            + ", ".join(checks)
-            + "\nLocal commit "
-            + commit
-            + marker
-            + note
         )
         return answer

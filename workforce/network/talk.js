@@ -67,7 +67,7 @@ window.talk = (() => {
     const ss=state.operations.sprints?.[x.project];
     if(["Next sprint","Backlog"].includes(x.state))return x.state;
     const label=x.sprint?"Sprint"+(x.sprint===ss?.current?" "+ss.number:""):"Assignment";
-    const stage=x.state==="Reviewing"&&x.reason?.startsWith("@Captain")?"awaiting your reply":({Completed:"complete",Reviewing:"in review",Active:"in progress",Attention:"on hold"})[x.state]||x.state;
+    const stage=x.state==="Reviewing"&&x.needs_decision?"awaiting your reply":({Completed:"complete",Reviewing:"in review",Active:"in progress",Attention:"on hold"})[x.state]||x.state;
     return label+" "+stage+" · "+agentName(P[x.project].lead)+" leading";
   }
   function workHeader(r){
@@ -332,15 +332,6 @@ window.talk = (() => {
       el.onchange=()=>modal.querySelector(".topic-pick summary").textContent="Participants · "+Array.from(modal.querySelectorAll("[name=members]:checked"),i=>agentName(i.value)).join(", ");
     });
     const area=modal.querySelector("textarea");
-    if(!x){
-      area.insertAdjacentHTML("afterend",'<small id="topic-existing"></small>');
-      area.oninput=()=>{
-        const text=area.value.toLowerCase().trim();
-        const existing=text.length>12&&Object.values(data().topics||{}).find(row=>row.project===p.id&&row.state!=="Completed"&&(row.objective.toLowerCase().startsWith(text)||text.startsWith(row.title.toLowerCase())));
-        $("#topic-existing").innerHTML=existing?link(destination(p.id,existing.id),"Continue · "+esc(existing.title)):"";
-        const a=$("#topic-existing a");if(a)a.onclick=()=>modal.close();
-      };
-    }
     area.focus();
   }
   async function topicSummary(p,x){
@@ -1039,12 +1030,12 @@ window.talk = (() => {
   }
   function reportCard(m){
     if(!m.system)return "";
-    const parts=m.text.match(/^(DEE|Librarian|Code & Fidelity Reviewer) · (Sprint review|Code review|Engineering Oversight|Monitoring|Leader review|Knowledge audit|Assignment knowledge|Assignment fidelity)\n([\s\S]+)/);
-    if(!parts)return "";
-    const row=reports().find(x=>m.report_id?x.id===m.report_id:x.answer===parts[3]);
-    const model=m.report_model||row?.model||"";
-    const flag=/^[\s*#_>!]*attention\b/i.test(parts[3]);
-    const summary=parts[3].replace(/^[\s*#_>!]*attention[\s*:!-]*/i,"").replace(/[*#\x60]/g,"").replace(/\s+/g," ").trim();
+    const row=reports().find(x=>m.report_id&&x.id===m.report_id);
+    if(!row)return "";
+    const parts=["",agentName(row.agent||m.author),row.kind,row.answer];
+    const model=m.report_model||row.model||"";
+    const flag=!!m.attention;
+    const summary=(row.answer||"").trim();
     return '<section class="sr-card"><b>'+esc(parts[1]+" · "+jobName(parts[2]))+'</b> '+(flag&&!m.feedback?.dismissed?pill("Attention","warn"):"")+feedbackNote(m.feedback)+
       '<small>'+esc(model)+'</small><div class="sr-excerpt">'+(m.feedback?.note?"Original available in report":esc(summary.slice(0,148)+(summary.length>148?"…":"")))+'</div>'+
       '<button class="link" type="button" data-talk="report" data-value="'+esc(m.id)+'">View report</button></section>';
@@ -1265,7 +1256,7 @@ window.talk = (() => {
     const internal=m=>!!(m&&lead&&!thread&&!selected.length&&room.startsWith("channel.")&&
       !m.system&&!m.completion&&m.author!=="captain"&&!m.attention&&!m.mention&&
       !m.oversight&&(m.fabric_to||m.author!==lead&&m.assignment||
-      /^@[a-z]/i.test(m.text)&&!/^@captain/i.test(m.text)||
+      m.reply_agent||
       m.reply_to&&findMessage(m.reply_to)?.author!=="captain"&&!findMessage(m.reply_to)?.oversight));
     const firstNew=inside.find(m=>!m.seen&&!internal(m));
     let prev;
@@ -1552,6 +1543,16 @@ window.talk = (() => {
     if(!text||!room)return;
     const client_id=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
     const body={...Object.fromEntries(new FormData(form)),text,parent:thread,reply_to:reply,client_id};
+    const [kind,,channel]=room.split(".");
+    if(kind==="channel"||kind==="group"){
+      const people=kind==="group"?data().groups[channel].members:topicPeople(P[projectId]).map(a=>a.id);
+      // Translate the composer's explicit @address syntax to stable participant IDs.
+      const tags=people.map(id=>{
+        const label=agentName(id).replace(/[.*+?^$()|[\]{}\\]/g,"\\$&");
+        return [id,text.search(new RegExp("(?<![\\w@])@"+label+"(?!\\w)","iu"))];
+      }).filter(([,i])=>i!==-1).sort((a,b)=>a[1]-b[1]);
+      body.targets=tags.map(([id])=>id);
+    }
     outgoing.set(client_id,{room,body,at:Date.now()/1000});
     drafts.delete(key());positions.delete(key());notify=false;reply="";
     area.value="";

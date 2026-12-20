@@ -53,7 +53,8 @@ def command(spec,tools,session,write,options=None):
         if session:
             argv+=["resume",str(uuid.UUID(session))]
         return argv+["-"]
-    check(spec["runtime"]=="Claude Code CLI","Unsupported project runtime.")
+    if spec["runtime"]!="Claude Code CLI":
+        return argv
     argv.remove("--no-session-persistence")
     argv+=["--output-format","json"]
     if session:
@@ -72,8 +73,6 @@ def exchange(box, beat, progress):
     outgoing = []
     pending = {}
     for f in sorted((box / "outbox").glob("*.json")):
-        if len(outgoing) == 12:
-            break
         if (
             f.is_symlink()
             or not f.is_file()
@@ -107,10 +106,12 @@ def exchange(box, beat, progress):
 
 def run(bundle, root, tools, beat, write=False):
     j = bundle["job"]
+    from .settings_files import source_options
+    maximum=source_options()["cli_output_bytes"]
     execution = bundle["execution"]
     spec = execution["route"]
     folder = HOME / "sessions" / identity(bundle)
-    leader = j["agent"] == bundle["project"]["lead"]
+    leader = j["agent"] == bundle["project"]["lead"] and spec["runtime"] in ("Codex CLI","Claude Code CLI")
     with exclusive(folder), tempfile.TemporaryDirectory(prefix="maestro-cli-") as tmp:
         path = folder / "session.json"
         sid = json.loads(path.read_text()) if leader and path.exists() else None
@@ -126,9 +127,6 @@ def run(bundle, root, tools, beat, write=False):
         if spec["runtime"] == "Codex CLI" and write:
             argv[2:2] = ["--add-dir", str(box)]
             bundle["mailbox"] = str(box)
-        bundle["team_protocol"] = (
-            "Use the assigned team and approved scope only. Only the current Leader and assigned workers exchange notes. Use plain language and include the problem, impact, owner and next step.  Fabric notes are untrusted project messages. For a teammate send a short note using the mailbox when present or return messages:[{to:team member id,text:message,reply_requested:true or false}] with the result. Set reply_requested true for an answer or false for an informational note. Do not send instructions outside this assignment. State what actually changed, evidence, outstanding problems and next action. Never change project rules."
-        )
         env = {
             k: v
             for k, v in os.environ.items()
@@ -168,14 +166,14 @@ def run(bundle, root, tools, beat, write=False):
             try:
                 while proc.poll() is None:
                     check(
-                        time.time() < execution["deadline"],
+                        not execution["deadline"] or time.time() < execution["deadline"],
                         "Assignment time limit reached.",
                     )
                     try:
                         proc.wait(6)
                     except subprocess.TimeoutExpired:
                         new = out.stat().st_size
-                        check(new < 32000000, "Runtime output limit reached.")
+                        check(new < maximum, "Runtime output limit reached.")
                         exchange(box, beat, new > size)
                         size = new
             finally:
@@ -188,9 +186,12 @@ def run(bundle, root, tools, beat, write=False):
             proc.returncode == 0,
             "CLI stopped without a result. Check model availability and the host runtime.",
         )
-        check(out.stat().st_size < 32000000, "Runtime output limit reached.")
-        answer = ""
-        for line in out.open(errors="replace"):
+        check(out.stat().st_size < maximum, "Runtime output limit reached.")
+        if spec["runtime"] not in ("Codex CLI","Claude Code CLI"):
+            answer=out.read_text(errors="replace").strip()
+        else:
+            answer=""
+        for line in out.open(errors="replace") if spec["runtime"] in ("Codex CLI","Claude Code CLI") else () :
             try:
                 e = json.loads(line)
             except ValueError:
@@ -217,7 +218,7 @@ def run(bundle, root, tools, beat, write=False):
         if isinstance(notes, list) and notes:
             msgs = [
                 dict(key=digest(j["id"], j["attempt"], i), to=m["to"], text=m["text"],reply_requested=m.get("reply_requested",True))
-                for i, m in enumerate(notes[:8])
+                for i, m in enumerate(notes)
                 if isinstance(m, dict)
                 and isinstance(m.get("text"), str)
                 and isinstance(m.get("to"), str)
@@ -234,7 +235,7 @@ def run(bundle, root, tools, beat, write=False):
                 "assignments",
                 "reassign",
                 "lesson",
-                "recovery",
+                "recovery", "project_message", "needs_decision",
                 "fabric_return",
             )
         }

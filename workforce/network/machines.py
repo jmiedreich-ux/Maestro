@@ -7,19 +7,6 @@ from model import check
 from . import delivery, development, governance as g, operations
 
 
-def blocked_report(text):
-    """Recover a single fenced failure after a CLI preface, never a success or actions."""
-    import worker
-    if text.startswith("Incomplete structured response.\n") and text.count("\x60" * 3) == 2:
-        try:
-            data = worker.parse_result(text[text.index("\x60" * 3):])
-            if data.get("ok") is False:
-                return data["result"]
-        except (ValueError, TypeError):
-            pass
-    return text
-
-
 def index(s):
     return s.setdefault("_machines", {})
 
@@ -339,7 +326,7 @@ def route(store, s, owner, request, artifact=None):
                 and (not g.protected(p) or not job.get("paths"))
                 and g.project_repo(p) == job["repository"]
                 and not operations.book(s)["paused"]
-                and job["deadline"] > time.time(),
+                and (not job["deadline"] or job["deadline"] > time.time()),
                 "Source access unavailable.",
             )
             return {
@@ -357,21 +344,15 @@ def route(store, s, owner, request, artifact=None):
             k: v
             for k, v in d.items()
             if k
-            in ("id", "lease", "result", "ok", "lesson", "checkpoint", "fabric_return", "recovery")
+            in ("id", "lease", "result", "ok", "lesson", "checkpoint", "fabric_return", "recovery", "project_message", "needs_decision", "assignments", "reassign", "rules")
         }
-        if d.get("ok") is False and isinstance(d.get("result"), str):
-            d["result"] = blocked_report(d["result"])
         if job.get("paths") and (d.get("ok") or artifact) and job["state"] == "running" and artifact is not False:
 
             check(
                 artifact and artifact["repo"] == job["repository"],
                 "No verified source return.",
             )
-            result, marker, note = d["result"].rpartition("\nProject message: ")
-            if not marker or "\n" in note.strip() or len(note) > 420:
-                result, marker, note = d["result"], "", ""
-            d.update(artifact=artifact, result=result[:29800] + "\nLocal commit "
-                     + artifact["commit"] + marker + note)
+            d["artifact"]=artifact
     return store.transition(s, aid, op, d)
 
 
@@ -422,12 +403,7 @@ def exchange(store, run, key, payload):
             import hashlib,json
             expected=hashlib.sha256(json.dumps(original,sort_keys=True).encode()).hexdigest()
             check(expected==data["unchanged"],"Unchanged source does not match the saved Git revision.")
-            result, marker, note=data["result"].rpartition("\nProject message: ")
-            if not marker:
-                result=data["result"]
-                note=""
-            confirmed=dict(data,result=result[:29500]+"\nVerified unchanged source "+revision+marker+note[:1200])
-            return call(dict(payload,data=confirmed),False)
+            return call(payload,False)
         for f, encoded in data["changes"].items():
             target = delivery.file_path(work, f, job["paths"])
             target.parent.mkdir(parents=True, exist_ok=True)

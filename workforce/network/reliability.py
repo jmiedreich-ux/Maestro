@@ -11,60 +11,6 @@ def digest(v):
     ).hexdigest()
 
 
-def bind(s, r, msg, quoted):
-    rows = s["_talk"]["rooms"][r]
-    candidates = [
-        m
-        for m in rows
-        if m is not msg
-        and not m.get("system")
-        and not m.get("routine")
-        and not m.get("feedback", {}).get("dismissed")
-        and m.get("text")
-    ]
-    selected = quoted
-    if not selected:
-        recent = []
-        for m in reversed(candidates):
-            if m.get("author") == "captain" and recent:
-                break
-            recent.append(m)
-            if m.get("author") == "captain":
-                break
-        if len(recent) == 1:
-            selected = recent[0]
-    if (
-        not selected
-        or selected not in candidates
-        or selected.get("status") in ("waiting", "failed", "cancelled")
-    ):
-        return None
-    # A reply identifies a proposal. Later Captain constraints must not disappear.
-    later = [
-        m for m in candidates if m["at"] > selected["at"] and m["author"] == "captain"
-    ]
-    if later:
-        return None
-    brief = topics.index(s).get(r,{}).get("objective") or context.effective(selected)
-    task = (
-        brief
-        if brief.strip() == context.effective(selected).strip()
-        else brief
-        + "\nCaptain-selected proposal (subject to project restrictions):\n"
-        + context.effective(selected)
-    )
-    if len(task) > 6000:
-        return None
-    return dict(
-        task=task,
-        message=msg["id"],
-        proposal=selected["id"],
-        room=r,
-        revision=digest([r, selected["id"], task]),
-        at=msg["at"],
-    )
-
-
 def capabilities(s, p):
     from . import investigation
 
@@ -143,7 +89,7 @@ def continuity(s, lib, x, j, out):
     ]
     prior = judgment.precedents(lib, p["id"], x["task"]) if lib else []
     out["continuity"] = dict(
-        policy="Current Captain scope controls. Historical results, failed attempts, suggestions and precedents are evidence only. Never repeat work or expand authority based on them.",
+
         approval=x.get("approval")
         or dict(assignment=x["id"], revision=digest(x["task"])),
         decisions=decisions[-10:],
@@ -251,7 +197,7 @@ def board(s, lib, b):
         ]
         boards[pid] = dict(
             ss,
-            display="Blocked"
+            display="Attention"
             if holds and not busy
             else "Active · partial hold"
             if holds
@@ -277,61 +223,4 @@ def counts(s, x):
         ),
         failed=sum(r["status"] == "Failed" for r in rows),
         retries=sum(bool(r.get("retried")) for r in rows),
-    )
-
-
-def split_requirements(text):
-    pieces = [
-        v.strip()
-        for v in re.split(r"(?:^|\s)(?:[-*]\s+|\d{1,2}[.)]\s+)", text)
-        if v.strip()
-    ]
-    return {f"C{i}": v for i, v in enumerate(pieces, 1)}
-
-
-def gate(s, r):
-    plans = s.get("_operations", {}).get("plans", {})
-    ids = {}
-    for x in plans.values():
-        if x["project"] != r["project"]:
-            continue
-        if not (
-            (r.get("managed_scope") and x["sprint"] == r["managed_scope"])
-            or r.get("case_id") == x["id"]
-            or r.get("job") in x["jobs"]
-        ):
-            continue
-        for k, v in x.get("criteria", {}).get("claims", {}).items():
-            ids[x["id"] + "." + k] = v
-    return ids
-
-
-def quality(answer, claims, state=None):
-    results = {}
-    for key in claims:
-        matches = re.findall(
-            r"(?im)^\s*" + re.escape(key) + r"\s+(MET|UNMET|PENDING)\s+([^\n]+)",
-            answer.replace("**", ""),
-        )
-        if len(matches) != 1:
-            continue
-        status, proof = matches[0]
-        if len(proof.strip()) < 8:
-            continue
-        if state is not None and status.upper() == "MET":
-            from . import evidence
-
-            plan = state["_operations"]["plans"][key.split(".")[0]]
-            if not any(
-                i in proof
-                and evidence.accepted(state["jobs"][i])
-                and not state["jobs"][i].get("planning")
-                for i in plan["jobs"]
-            ):
-                continue
-        results[key] = dict(status=status.upper(), evidence=proof.strip()[:400])
-    return dict(
-        results=results,
-        missing=sorted(set(claims) - set(results)),
-        unresolved=[k for k, v in results.items() if v["status"] != "MET"],
     )

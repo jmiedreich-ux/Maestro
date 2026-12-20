@@ -813,3 +813,17 @@ details[data-fold][open]>summary:before{transform:rotate(45deg)}
 #modal .bulk-chats input{width:19px;height:19px;flex:none;margin:0;accent-color:var(--purple)}
 #modal .bulk-chats small{display:block;font-size:12px;margin-top:3px;color:var(--muted)}
 #modal .bulk-chats strong{font-size:14px;font-weight:600}
+
+/* Workspace guidance and explicit controls */
+.rules-editor { overflow-wrap:anywhere; min-width:0; }
+.rules-editor [hidden] { display:none!important; }
+.rules-editor .rules-tabs { justify-content:flex-start; gap:.4rem; margin:.85rem 0; }
+.rules-tabs button[aria-pressed=true] { background:#6542bd; color:white; }
+.rules-editor h3 { margin:1.25rem 0 .35rem; font-size:1rem; }
+.rules-editor .check { margin:.45rem 0; min-height:2rem; }
+.rules-editor .sr-body { font-size:.96rem; line-height:1.5; }
+.rules-editor .rules-checks { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr)); gap:0 .7rem; }
+.rules-editor textarea[name=markdown] { min-height:42dvh; font:14px/1.5 ui-monospace,Consolas,monospace; resize:vertical; }
+.rules-editor select { min-width:0; max-width:100%; }
+.rules-editor small { display:block; margin:.45rem 0; overflow-wrap:anywhere; }
+@media(max-width:620px) { .rules-editor textarea[name=markdown] { font-size:16px; } .rules-editor .check { min-height:2.4rem; } }

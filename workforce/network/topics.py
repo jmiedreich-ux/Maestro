@@ -1,7 +1,6 @@
 """Shared, project-scoped work conversations. Private rooms never enter this index."""
 
 import json
-import re
 import time
 from model import check, field, uid
 from . import context as memory, specialists as sp
@@ -33,68 +32,11 @@ def capable(s, a):
     )
 
 
-def names(s, p, text):
-    def matches(a):
-        labels = [label(s, a)]
-        if a == "reviewer":
-            labels += ["Reviewer"]
-        return any(
-            re.search(r"(?i)(?<!\w)@" + re.escape(name) + r"(?!\w)", text)
-            for name in labels
-        )
-
-    return [a for a in roster(s, p) if matches(a)]
-
-
-def legacy_title(text):
-    line = re.sub(r"\s+", " ", text).strip()
-    line = re.sub(
-        r"(?i)^(?:@[\w.-]+[, ]+|please |can we |could you |let.s |we need to )+",
-        "",
-        line,
-    )
-    if len(line) > 64:
-        line = line[:64].rsplit(" ", 1)[0] + "…"
-    return line[:1].upper() + line[1:] or "Project discussion"
-
-
 def title(text):
-    line = legacy_title(text)
-    if len(line) <= 44 and not line.endswith("…"):
-        return line
-    if re.search(r"(?i)\b(acceptance|accepted)\b", text) and re.search(
-        r"(?i)\b(contradiction|contradictory|blocked|false approval)\b", text
-    ):
-        return "Acceptance review bug"
-    # Prefer a complete clause or a compact subject to a clipped sentence.
-    subject = re.split(
-        r"(?i)[,;:?!]|\s+(?:is|are|was|were|runs|does|cannot|fails|has|needs|should|could|when|because|although|but|with|that|which)\b",
-        line,
-    )[0]
-    subject = re.sub(r"(?i)^(?:the |a |an |captain,?\s+)", "", subject).strip(" .…")
-    if len(subject) < 6:
-        subject = line
-    words = subject.split()[:6]
-    while len(words) > 1 and (
-        len(" ".join(words)) > 44
-        or words[-1].lower() in ("of", "to", "the", "and", "for", "in", "on", "a", "an")
-    ):
-        words.pop()
-    result = " ".join(words).strip(" .…")
-    return (
-        result[:1].upper() + result[1:]
-        if 3 <= len(result) <= 44
-        else "Project discussion"
-    )
+    return memory.clip(" ".join(text.split()), 84)
 
 
 def display_title(item):
-    if (
-        not item.get("custom_title")
-        and item["title"].endswith("…")
-        and item["title"] == legacy_title(item["objective"])
-    ):
-        return title(item["objective"])
     return item["title"]
 
 
@@ -116,61 +58,18 @@ def create(s, p, text, agents, author="captain"):
     return r
 
 
-def words(text):
-    return memory.terms(text) - set(
-        "review project issue attention captain need needs please could should task update work blocker team question decision missing implementation fix requested change changes agent discuss".split()
-    )
-
-
-def route(s, p, actor, text, job=None, signal=""):
-    """Only material, evidence-backed events open rooms. Prefer durable links over text matching."""
+def route(s,p,actor,text,job=None,signal=""):
+    """Route by conversation or correlation ID only."""
     from . import conversations as c
-
-    pid = p["id"]
-    default = c.project_room(pid)
-    if job and job.get("room")==default:
-        return default
-    if job and job.get("room") in index(s):
-        known = index(s)[job["room"]]
-        if signal and known["state"] == "Completed":
-            known.update(state="Active", version=known["version"] + 1)
-        return job["room"]
-    if p["status"] != "active":
-        return default
-    tokens = words(text)
-    # The same incident may be reported by multiple agents in different wording.
-    best, score = None, 0
-    for r, item in index(s).items():
-        if item["project"] != pid:
-            continue
-        if signal and signal in item.get("signals", []):
-            best = r
-            break
-        basis = words(item["title"] + " " + item["objective"])
-        common = basis & tokens
-        rank = len(common) / max(1, min(len(basis), len(tokens)))
-        if (
-            len(common) >= 2 and rank >= 0.58 or len(common) >= 4 and rank >= 0.35
-        ) and rank > score:
-            best, score = r, rank
-    if not best:
-        if len(tokens) < 3 or len(text.strip()) < 24 or not signal:
-            return default
-        if not capable(s, actor):
-            actor = p["lead"]
-        best = create(s, p, text, [actor, p["lead"]], actor)
-    item = index(s)[best]
+    default=c.project_room(p["id"])
+    r=(job or {}).get("room")
+    if r==default or index(s).get(r,{}).get("project")==p["id"]:
+        return r
     if signal:
-        if signal not in item.setdefault("signals", []):
-            item["signals"].append(signal)
-        if item["state"] in ("Completed", "Deferred"):
-            item["state"] = "Active"
-        item["version"] += 1
-    if actor not in item["members"]:
-        item["members"].append(actor)
-    if job:
-        job["room"] = best
-    return best
+        for r,item in index(s).items():
+            if item["project"]==p["id"] and signal in item.get("signals",[]):
+                return r
+    return default
 
 
 def jobs(s, r):
@@ -255,12 +154,7 @@ def brief(s, r, until=None):
         open=[
             excerpt(m)
             for m in rows
-            if outstanding(m)
-            or (
-                "?" in m["text"]
-                and not m.get("resolved")
-                and m.get("status") not in ("answered", "cancelled")
-            )
+            if outstanding(m) or m.get("status") in ("waiting","answering")
         ][-8:],
         latest=[excerpt(m) for m in rows if not m.get("routine")][-3:],
         work=[
@@ -275,18 +169,9 @@ def brief(s, r, until=None):
     )
 
 
-def close_reason(s, r, working):
-    from . import closeout
-    p=s["projects"][index(s)[r]["project"]]
-    rows=s["_talk"]["rooms"].get(r,[])
-    if working or any(m.get("status") in ("waiting","answering") for m in rows):
-        return "Work or reply pending"
-    if any(closeout.decision(p,m) for m in rows):
-        return "Needs your decision"
-    if any(x.get("room")==r and x["state"]!="Completed"
-           for x in s.get("_operations",{}).get("plans",{}).values()):
-        return "Linked work still open"
-    return ""
+def close_reason(s,r,working):
+    # Closing a thread does not finish, reject or cancel any assignment.
+    return "Work or reply pending" if working else ""
 
 
 def operation(s, d):
@@ -358,9 +243,6 @@ def operation(s, d):
             state in ("Active", "Completed", "Waiting", "Deferred"), "Select a state."
         )
         if state == "Completed":
-            from . import operations
-            check(not any(x.get("room")==r and x["state"]!="Completed"
-                          for x in operations.book(s)["plans"].values()),"Finish linked work before closing this conversation.")
             check(
                 not overview(s, r, item)["working"],
                 "Wait for active work and replies to finish.",
@@ -392,14 +274,14 @@ def post(s, p, r, d, quoted, initial=None):
     item = index(s).get(r)
     check(not item or item["state"] != "Completed", "Reopen this conversation first.")
     text = field(d, "text", 3000)
-    targets = names(s, p, text)
+    targets=list(dict.fromkeys(d.get("targets",[])))
     if not targets:
         if initial:
             targets = initial
         elif d.get("target"):
             targets = [d["target"]]
         elif item or r==c.project_room(p["id"]):
-            targets = [p["lead"]]
+            targets=[p["lead"]]
         elif quoted and not quoted.get("system") and quoted["author"] != "captain":
             targets = [quoted["author"]]
         else:
@@ -408,10 +290,6 @@ def post(s, p, r, d, quoted, initial=None):
         all(a in roster(s, p) and capable(s, a) for a in targets),
         "Choose a current agent with a chat runtime.",
     )
-    check(
-        all(sum(m["target"] == a for _, m in c.pending(s)) < 12 for a in targets),
-        "An agent has too many pending replies.",
-    )
     msg = c.append(
         s, r, "captain", text, d.get("parent", ""), d.get("intent", "Discuss")
     )
@@ -419,22 +297,6 @@ def post(s, p, r, d, quoted, initial=None):
         msg["reply_to"] = quoted["id"]
         quoted["resolved"] = True
     if item:
-        if not quoted:
-            previous = next(
-                (
-                    m
-                    for m in reversed(c.book(s)["rooms"][r][:-1])
-                    if not m.get("routine") and m["parent"] == msg["parent"]
-                ),
-                None,
-            )
-            if (
-                previous
-                and previous["author"] in targets
-                and "?" in previous["text"]
-                and not previous.get("system")
-            ):
-                previous["resolved"] = True
         item["state"] = "Active"
         for a in targets:
             if a not in item["members"]:
@@ -448,35 +310,16 @@ def post(s, p, r, d, quoted, initial=None):
             status="waiting",
             queued=time.time(),
         )
-    if targets and targets[0]==p["lead"] and not quoted:
-        from .closeout import decision
-        prior=next((v for v in reversed(c.book(s)["rooms"][r][:-1])
-                    if v.get("parent")==msg["parent"] and decision(p,v)),None)
-        if prior and not c.quick_question(s,msg,r):
-            prior["resolved"]=True
-    if targets:
-        from . import leader_session
-        leader_session.signal(s,p,r,msg)
     return c.visible(msg)
 
 
-def requested(text):
-    """An explicit chat request or a direct address. Mentions in prose stay references."""
-    if re.match(r"(?i)^\s*\[note\]", text):
-        return False
-    return bool(re.match(r"(?i)^\s*(?:\[reply\]\s*|@)", text))
-
-
 def dispatch_reply(s, r, p, msg, target):
-    from . import conversations as c, leader_session
+    from . import leader_session
     if msg.get("status") or not target or target == msg["author"]:
         return
     msg.update(reply_requested=True, target=target, asked=[target])
     if (p and (p["status"] != "active" or target not in roster(s,p))) or not capable(s,target):
         msg.update(status="failed", failure="Participant unavailable for replies.")
-        return
-    if sum(other.get("target")==target for _,other in c.pending(s))>=12:
-        msg.update(status="failed",failure="Participant reply queue is full.")
         return
     item=index(s).get(r)
     if item and target not in item["members"]:
@@ -492,18 +335,14 @@ def after_reply(s, r, m, msg, p, work_update=False):
         if msg["author"] not in item["members"] and capable(s, msg["author"]):
             item["members"].append(msg["author"])
         item["version"] += 1
-        msg["attention"] = msg.get("attention", False) or bool(
-            re.search(r"(?i)@captain\b", msg["text"])
-        )
-        if msg["attention"]:
-            msg["mention"] = True
+        if msg.get("attention"):
+            msg["mention"]=True
     if m.get("remaining"):
         m.update(target=m["remaining"].pop(0), queued=time.time(), status="waiting")
         m.pop("lease", None)
-    if (work_update or m.get("author")=="captain" and not m.get("system")) and requested(msg["text"]):
-        other=[a for a in names(s,p,msg["text"]) if a!=msg["author"]]
-        if len(other)==1 and other[0] not in m.get("asked",[]) and other[0]!=m.get("target"):
-            dispatch_reply(s,r,p,msg,other[0])
+    recipient=msg.get("reply_agent")
+    if recipient in roster(s,p):
+        dispatch_reply(s,r,p,msg,recipient)
     if m.get("fabric_to")==msg["author"] and m.get("assignment"):
         from . import coordination
         coordination.return_reply(s,r,p,m,msg)
@@ -539,11 +378,11 @@ def claim_specialist(s, lib):
             m["status"] = "failed"
             continue
         cfg = sp.context(s, lib, a)
-        from . import workspaces
+        from . import workspaces, settings_files
         cfg["_workspace_spec"]=workspaces.describe(s,a,p["id"],room=r)
         m.update(
             status="answering",
-            deadline=time.time() + 480,
+            deadline=time.time() + settings_files.options()["review_seconds"],
             lease=uid(),
             revision=cfg["version"],
         )
@@ -553,7 +392,8 @@ def claim_specialist(s, lib):
             message=m["text"],
             speaker=label(s, m["author"]),
             audience="Private with Captain" if private else "Shared project",
-            may_consult=not private and m["author"] == "captain",
+            participants_by_id={} if private else {i:label(s,i) for i in roster(s,p) if capable(s,i)},
+            may_consult=not private,
             reply_requested=m.get("reply_requested",False),
             quoted=memory.effective(ref)[:900] if ref else "",
             history=memory.recall(s, rows, m),
@@ -590,6 +430,9 @@ def special_reply(s, d):
             reply = c.append(s, r, a, text[:3000], m["parent"])
             reply.update(reply_to=m["id"], mention=True)
             if r.startswith("channel."):
+                target=d.get("agent_data",{}).get("reply_agent")
+                if isinstance(target,str) and target in roster(s,p):
+                    reply["reply_agent"]=target
                 after_reply(s, r, m, reply, p)
             return True
     return False

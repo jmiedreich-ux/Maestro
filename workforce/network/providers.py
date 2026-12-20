@@ -326,6 +326,7 @@ def validate(policy, models, efforts, consent):
 
 
 def invoke(name, effort, prompt, source, images=(), runtime_options=None, workspace_spec=None):
+    from . import settings_files
     provider, model = name.split(" / ", 1)
     info = metadata(True)
     name = info["aliases"].get(name, name)
@@ -413,7 +414,7 @@ def invoke(name, effort, prompt, source, images=(), runtime_options=None, worksp
             input=payload.encode(),
             capture_output=True,
             cwd=cwd,
-            timeout=300,
+            timeout=settings_files.options()["review_seconds"],
         )
     check(res.returncode == 0, "Provider failed.")
     usage = {}

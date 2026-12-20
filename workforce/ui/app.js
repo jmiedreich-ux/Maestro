@@ -996,7 +996,7 @@ function action(op, id) {
         "Team member",
         P[j.project].team
           .map((x) => A[x])
-          .filter((x) => x.enabled && x.id !== j.agent && x.role!=="Director of Engineering Excellence"),
+          .filter((x) => x.enabled && x.id !== j.agent && !state.operations?.advisory_roles?.includes(x.role)),
       ),
       "Reassign",
       (d) => save(op, { ...d, id }),

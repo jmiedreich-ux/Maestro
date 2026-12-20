@@ -211,22 +211,9 @@ def availability(a):
     )
 
 
-MANUAL = """Read the live workspace below. Use only these operations. Use exact names or IDs.
-The Captain approves every change in the review screen. A draft never starts work.
-For setup, create unpaired agents first, then use their names in create_project.team.
-You are automatically the lead. A repository is a reference only. No cloning or pairing.
-On edit, omit unchanged fields. Supplying team replaces the entire team except the leader.
-Only manage projects you lead. Never assign the Director. A missing capability should be reported with staffing or training options. Use assign with the project Leader as agent. Route specialist work from the Leader assignment.
-A Leader can delegate and review approved work. There is no project delegation quota.
-Use runtime apply with an explicit approved model from the target machine, then start separately. Leave inventory agents alone.
-Use learn for reusable practice, workspace preference, or a project convention. Keep private
-project information within its own project. Never propose credentials, secrets or security changes.
-Example: {"summary":"Raise project priority","actions":[{"op":"edit_project","project":"Release","priority":"High"}]}
-Example: {"summary":"Remember review policy","actions":[{"op":"learn","scope":"project","project":"Release","text":"Review tests first."}]}"""
-
-
 def briefing(s, actor, project):
     """Fresh facts only. Never send the workspace, bindings or other conversations."""
+    from . import settings_files,specialists
     pid = project["id"] if project else ""
     leader(s, actor, pid)
     projects = (
@@ -265,13 +252,9 @@ def briefing(s, actor, project):
         for op in ("create_project", "create_agent", "runtime"):
             ops.pop(op)
     return dict(
-        workspace_specialists={
-            "dee": "Director of Engineering Excellence monitors project evidence and evaluates sprints. Advisory only, never assign.",
-            "librarian": "Catalogs evidence",
-            "reviewer": "Independent code and fidelity review. Request scoped text reviews through a Leader assignment.",
-        },
+        workspace_specialists=dict(specialists.ROLES),
         primary_leader=primary(s),
-        manual=MANUAL,
+        advisory_roles=settings_files.options()["advisory_roles"],
         operations=ops,
         leader=actor,
         scope=pid or "workspace",

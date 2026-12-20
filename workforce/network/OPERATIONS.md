@@ -1,5 +1,7 @@
 # Workforce Server operations
 
+For current controls, transport, sign-off, and Markdown editing, see [Decisions and delivery](AUTHORITY.md). The earlier orchestration reference below documents historical releases.
+
 ## Leader sessions from 0.9.0
 
 The project Leader owns engineering decisions. Assignments and team returns use the Leader CLI in the selected project and conversation. Session identity follows the Leader, project, conversation, runtime thread and model route across file revisions. The next turn gets current team, source, messages, reports and the assignment handoff. The Leader can delegate, work personally, ask for independent review, wait, continue or sign off. A developer returning incomplete results does not trigger another coding attempt. A pending human check goes back to the Leader through the conversation.
@@ -174,7 +176,7 @@ Delete chat moves an inactive conversation to Recently deleted across devices. R
 
 Project delegation credits and refill actions have been retired. Task counts remain usage records. Provider billing and account quotas, configured models, authorized source paths and concurrency settings still apply.
 
-Received means the server stored the message. Only standalone status questions use an independent Leader reply. A project DM includes current project assignments, delivery receipts and unresolved limitations. A workspace DM includes summaries of projects led by that Leader. Shared discussion uses the current conversation. Ambiguous, quoted or mixed instructions stay on the normal route. Quick Codex calls use read-only mode with shell, network, search, apps, hooks and delegation disabled. Quick Claude calls disable built-in tools and external MCP servers and retain configured spend caps. Unsupported runtimes stay on the normal route. The active model uses low effort if supported. The development session and its saved effort stay unchanged. Work instructions and sprint decisions continue through the existing Leader session.
+A receipt confirms the action actually saved. All project requests reach the addressed agent. Configured parallel chat uses a separate directory while an agent is working in the project checkout. No wording selects a special runtime or changes effort. The Leader can relay a message back to the matching work session.
 
 
 ### Sprint closeout
@@ -184,4 +186,4 @@ Successful delivery produces one card per affected project conversation. A faile
 On iPhone, open the Home Screen app and choose More → iPhone notifications. Permission is per device. Only new sprint completions and outstanding Leader decisions after subscription are eligible. Notifications show the project name and a link to the private conversation. Apple receives encrypted Web Push traffic. The Workforce Server stores device subscriptions separately from the chat and keeps the signing key in the private hub folder. Removing notifications in the same menu unsubscribes the phone.
 
 
-Use Select in a project's conversation list to close multiple named conversations. Select all includes eligible conversations in the current project. Work in progress, pending replies and outstanding Leader decisions are protected. If a selected conversation changes before submission, the entire request is rejected. Closed conversations retain their messages and work records.
+Use Select in a project's conversation list to close multiple named conversations. Select all includes eligible conversations in the current project. Running work and pending replies keep their conversations available. Closing a conversation does not cancel or complete its assignments. If a selected conversation changes before submission, the entire request is rejected. Closed conversations retain their messages and work records.

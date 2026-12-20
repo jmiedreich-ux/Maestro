@@ -1,6 +1,5 @@
 """Project delivery cards and Captain-facing conversation states."""
 import re
-import time
 from model import check
 
 def publish(s, cohort, receipt):
@@ -13,11 +12,14 @@ def publish(s, cohort, receipt):
     if not entry or not sid or not all(v.get("state")=="Completed" and v.get("receipt")==receipt for v in cohort):
         return
     number=entry.get("number",board["history"].index(entry)+1)
-    match=re.search(r"published (refs/heads/[^ ]+) · ([0-9a-f]{40})\b",receipt,re.I)
+    publication=cohort[0].get("publication",{})
+    commit=publication.get("revision","")
+    branch=publication.get("branch","")
+    published=publication.get("published") and re.fullmatch("[a-f0-9]{40}",commit)
     repo=re.sub(r"^https://github\.com/|\.git$","",project.get("repo") or "").strip("/")
     url=""
-    if match and re.fullmatch(r"[\w.-]+/[\w.-]+",repo):
-        url="https://github.com/"+repo+"/commit/"+match[2]
+    if published and re.fullmatch(r"[\w.-]+/[\w.-]+",repo):
+        url="https://github.com/"+repo + "/commit/"+commit
     default=c.project_room(pid)
     grouped={}
     for x in cohort:
@@ -44,9 +46,10 @@ def publish(s, cohort, receipt):
             if x.get("deferred_note") and x["deferred_note"] not in notes:
                 notes.append(x["deferred_note"])
         summary=" ".join(summaries)[:600] or ("I approved the completed work." if signed else "The sprint is complete.")
-        delivery=("Merged and published" if receipt.startswith("Merged") else "Published to GitHub") if match else ("Integrated locally" if receipt.startswith("Integrated") else "Review complete")
+        delivery=(("Merged and published" if publication.get("merged") else "Published to GitHub")
+                  if published else "Integrated locally" if commit else "Review complete")
         card=dict(id=sid,number=number,title=title,summary=summary,delivery=delivery,url=url,
-                  branch=match[1][11:] if match else "",commit=match[2] if match else "",signed=signed,
+                  branch=branch.removeprefix("refs/heads/"),commit=commit,signed=signed,
                   team=contributors,notes=notes,at=entry["at"],closed=False)
         text=f"Sprint {number} completed · {title}. {summary} {delivery}. "+("Deferred or limited: "+" ".join(notes) if notes else "")
         for m in rows:
@@ -87,7 +90,7 @@ def acknowledge(s,room,mid):
 def decision(p,m):
     return (m["author"]==p["lead"] and not m.get("system") and not m.get("resolved")
             and not m.get("feedback",{}).get("dismissed") and not m.get("cleared")
-            and (m.get("attention") or re.match(r"(?i)^@captain\b",m["text"].strip())))
+            and m.get("attention"))
 
 
 def signals(s):

@@ -1,6 +1,6 @@
 """Review the Network source tree separately from the deployed workspace."""
 
-import os, re, subprocess, tempfile, threading
+import os, subprocess, tempfile, threading
 from pathlib import Path
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
@@ -29,7 +29,7 @@ FILES = (
 ) + tuple(
     "network/" + f
     for f in """
-COMMUNICATIONS.md closeout.py iphone.py maestro-sw.js requirements.txt workspaces.py agent_files.py leader_session.py OPERATIONS.md machines.py crew.py development.py coordination.py project_chat.py knowledge.py capacity.py reliability.py compare_leader.py acceptance.py FIDELITY.md verify_evidence.py evidence.py investigation.py judgment.py operations.py handbooks.py governance.py delivery.py operations.js topics.py providers.py source_review.py specialists.py deferred.py agent_skills.py components.py enrichment.py LIBRARY.md library.py library.js stewards.py fabric_files.py machine.py console.py context.py control.py conversations.py dialogue.py github.js github_link.py
+AUTHORITY.md authority.py settings_files.py COMMUNICATIONS.md closeout.py iphone.py maestro-sw.js requirements.txt workspaces.py agent_files.py leader_session.py OPERATIONS.md machines.py crew.py development.py coordination.py project_chat.py knowledge.py capacity.py reliability.py compare_leader.py acceptance.py FIDELITY.md verify_evidence.py evidence.py investigation.py judgment.py operations.py handbooks.py governance.py delivery.py operations.js topics.py providers.py source_review.py specialists.py deferred.py agent_skills.py components.py enrichment.py LIBRARY.md library.py library.js stewards.py fabric_files.py machine.py console.py context.py control.py conversations.py dialogue.py github.js github_link.py
 network.js leadership.py login.css login.html login.js native/peer.cpp review.css review.js
 sign-out.html sign-out.js talk_api.py talk.css talk.js sprints.py SPRINTS.md
 """.split()
@@ -165,13 +165,7 @@ def validate(d):
         "Confirm repository ownership and push access.",
     )
     check(plan(d["restore"], d)["changes"], "No changes to publish.")
-    check(
-        d["message"].strip()
-        and not re.search(
-            r"(?i)\b(close[sd]?|fix(es|ed)?|resolve[sd]?)\s+.*#", d["message"]
-        ),
-        "Review issue closure separately.",
-    )
+    check(d["message"].strip(),"Enter a commit message.")
 
 
 def deliver(d, dry=False):

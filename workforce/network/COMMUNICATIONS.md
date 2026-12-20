@@ -29,15 +29,13 @@ Start with a message. The first message supplies an editable title and objective
 
 Open **Summary** to see the objective, marked decisions, open questions, linked assignments and recent excerpts. Edit participants or the objective there. Use the message menu to mark a decision or flag or resolve an item. Decisions recorded here stay within this conversation. Project-wide decisions remain separate. Reading clears unread counts. Resolving an item clears attention. Complete or defer conversations from Summary and reopen them from the corresponding section. Deferring a conversation does not pause an executing job.
 
-When the Leader establishes acceptance criteria, the conversation receives one short acknowledgment. If the plan omits a usable acknowledgment, the server supplies a standard confirmation on behalf of the Leader. Queued work waits until planning succeeds. Technical details stay in assignment history. Creating an assignment from a message in the same project preserves its conversation link and isolates its job session. The Leader can review shared conversation summaries in the private project catch-up. Agents receive the current conversation, relevant approved project decisions and applicable guidance. Private chats and unrelated discussion history remain separate.
-
-An agent can raise a concrete blocker or request a decision using #topic on the first line of a work result. A significant specialist finding can also initiate discussion. The server looks for a linked assignment, previous incident or strong keyword overlap in the same project before opening a conversation. This matching is heuristic. New discussions are unread. Routine progress stays with the assignment. DEE shares a short sprint conclusion and the full review stays in history.
+Agents publish shared updates through project_message. Assignment histories hold technical details. Linked work, recipient IDs and explicit reply flags direct communication. Free text never controls project permissions, launches a task, resolves a decision or assigns a verdict. See [Decisions and delivery](AUTHORITY.md).
 
 ## Work and decisions
 
-Type @ to see participants. In Project chat and groups, a question or direct request without a recipient goes to the Leader if present and eligible. Ordinary updates need no answer. Reply keeps the discussion in place and addresses the original participant. Start thread creates a separate discussion. Tap a message and choose Create assignment to review the project and objective before submitting.
+Type @ to choose a participant. Project follow-ups default to the Leader. In a group, explicitly address a participant or reply to one. The Leader can return a scoped work operation in a project conversation. Look for its saved receipt in the reply and assignment history.
 
-More shows unread replies and @Captain mentions on mobile. The desktop sidebar links to them. These in-app alerts open the original message. The browser saves chat drafts, last screen, filters, threads and reading positions locally by console and owner. Explicit sign-out clears saved state. Saved state is ignored after seven days of inactivity. Avoid sensitive drafts on shared devices.
+More shows unread replies and explicit Leader decisions on mobile. The desktop sidebar links to them. These in-app alerts open the original message. The browser saves chat drafts, last screen, filters, threads and reading positions locally by console and owner. Explicit sign-out clears saved state. Saved state is ignored after seven days of inactivity. Avoid sensitive drafts on shared devices.
 
 A participant answering a Captain in a project or group conversation can ask one other running teammate a specific question. Replies to that question cannot start another exchange. Assignment updates can also request one answer. A blocked assignment can request a brief response from its running Leader. Model replies can incur usage. Inventory workers cannot answer chat.
 
@@ -91,8 +89,7 @@ The sprint history retains the full review and related evidence. Acknowledging a
 
 In Fabric messages and CLI return messages, set reply_requested to true for a response or false for a note. A direct message without the field requests a reply. Message punctuation is irrelevant. Busy recipients receive the request when their project work is free. Replies stay with the project, conversation and assignment. An answer to a Leader's request goes back to the matching Leader session.
 
-In shared chat, start a directed request with @name or prefix it with [reply] and mention one teammate. A [note] prefix or an incidental mention in prose does not request a response. Private conversations never start a consultation. Automated answers do not trigger a chain of further chat replies.
-
+In shared chat the agent uses reply_agent to request a response. A recipient name in report text has no routing effect. Individual and bulk close preserve work history. A conversation can be reopened.
 
 ### Engineering Oversight
 

@@ -2,7 +2,6 @@
 
 from datetime import datetime, timezone
 import json
-import re
 from . import source_review
 
 HEADER = "Workforce execution evidence v1"
@@ -184,7 +183,7 @@ def packet(s, cohort):
                     dep["evidence"],
                 ]
             )
-        refs = re.findall(r"\b[0-9a-f]{12}\b", x["task"])
+        refs=x.get("reference_jobs",[])
         for key in dict.fromkeys(refs):
             j = s["jobs"].get(key)
             if (

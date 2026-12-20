@@ -1,21 +1,6 @@
 """Project discussion is a projection over retained messages and work records."""
 
-import re
 from model import check
-
-
-def conversational(text):
-    from .conversations import plain
-
-    return (
-        plain(text)
-        and "\n" not in text
-        and not text.endswith(("…", "..."))
-        and not re.search(
-            r"(?i)\b(?=[0-9a-f]{12,40}\b)(?=[0-9a-f]*[a-f])[0-9a-f]+\b|^(?:BLOCKED|ACCEPTED|LIMITED|ATTENTION|RESOLVED)\s*$|^(?:Traceback|Result rejected|[{\[])",
-            text,
-        )
-    )
 
 
 def discussion(m):
@@ -23,18 +8,6 @@ def discussion(m):
         return m
     if m.get("legacy_reply") or m.get("followup") or m.get("review"):
         return m
-    # An execution record is never a chat message. Specialist reviews have
-    # a separate Captain-facing opening line. Only show it in full.
-    if (
-        m.get("report_id")
-        and m["author"] != "captain"
-        and (m.get("attention") or m.get("sprint_outcome"))
-        and not m.get("feedback", {}).get("dismissed")
-    ):
-        first = m["text"].partition("\n")[2].partition("\n")[0].strip()
-        text = re.sub(r"(?i)^ATTENTION\s*·\s*", "", first)
-        if re.match(r"(?i)^@?Captain[, ]", text) and conversational(text):
-            return dict(m, system=False, text=text, report_id=None)
     return None
 
 
@@ -131,7 +104,8 @@ def history(s, pid, kind, key):
         plans = [x for x in plans if x["id"] == key]
         check(plans, "Unknown assignment.")
     elif kind == "sprint":
-        plans = [x for x in plans if key and x.get("sprint") == key]
+        plans = [x for x in plans if key and (x.get("sprint")==key or
+                 any(d["sprint"]==key for d in x.get("deferrals",[])))]
         check(plans, "Unknown sprint.")
     else:
         check(
@@ -139,7 +113,9 @@ def history(s, pid, kind, key):
         )
         plans = []
     ids = {x["id"] for x in plans}
-    jobs = {i for x in plans for i in x["jobs"]}
+    jobs = {i for x in plans for i in
+        (next(d["jobs"] for d in x["deferrals"] if d["sprint"]==key)
+         if kind=="sprint" and x.get("sprint")!=key else x["jobs"])}
     references = {
         m["report_id"]: dict(
             room=room, message=m["id"], version=m.get("feedback", {}).get("version", 0)
@@ -152,6 +128,12 @@ def history(s, pid, kind, key):
     rows = []
     for x in plans:
         rows.append(dict(at=x["created"], label="Assignment", text=x["task"]))
+        for saved in x.get("receipts",[]):
+            rows.append(dict(at=saved["at"],label="Leader action",text=saved["result"]))
+        for earlier in x.get("deferrals",[]):
+            rows.append(dict(at=earlier["at"],label=earlier["state"],text=earlier["reason"]))
+        if kind=="sprint" and x.get("sprint")!=key:
+            continue
         if x.get("reason"):
             rows.append(
                 dict(
@@ -229,15 +211,13 @@ def say(s, j, text, attention=False):
     x = s.get("_operations", {}).get("plans", {}).get(j.get("assignment"))
     p = s["projects"][j["project"]]
     r = j.get("room") or (x or {}).get("room") or c.project_room(p["id"])
-    if not r.startswith("channel." + p["id"] + ".") or not text or not c.plain(text):
+    if not r.startswith("channel." + p["id"] + ".") or not text:
         return
     rows = c.book(s)["rooms"].setdefault(r, [])
     if any(m.get("spoken_for") == [j["id"], j["attempt"]] for m in rows):
         return
-    if r in topics.index(s) and topics.index(s)[r]["state"] == "Completed":
-        if not attention:
-            return
-        topics.index(s)[r]["state"] = "Active"
+    if r in topics.index(s) and topics.index(s)[r]["state"]=="Completed":
+        topics.index(s)[r]["state"]="Active"
     msg = c.append(s, r, j["agent"], text)
     msg.update(
         spoken_for=[j["id"], j["attempt"]],
@@ -246,85 +226,3 @@ def say(s, j, text, attention=False):
         mention=attention,
     )
     topics.after_reply(s, r, {}, msg, p, work_update=True)
-
-
-GUIDE = """Keep the full technical record in your result. For a meaningful handoff, concrete finding, blocker, request for a decision or final outcome, end the result string with a separate line 'Project message: ' followed by one or two short first-person sentences for your teammates. Use at most 420 characters. Say what you did, what is missing and what you recommend next. Never refer to yourself by name or paste the review. Write naturally without headings, status codes, job IDs or logs. Ask @Captain a specific question only when necessary. Omit for routine transitions, planning and repeated information. Keep required verdicts first. Do not include private data."""
-
-
-PLAN_CHAT = """Before Purpose, include two short metadata lines separate from the three plan sections:
-Topic: <a specific plain-language title in 2 to 6 words, at most 44 characters>
-Acknowledgment: <one or two first-person sentences accepting responsibility and explaining your first concrete step in the approved scope, up to 280 characters>
-Write to the team. Do not include IDs, verdicts, mentions, logs or claims of completed work. Plan for the actual objective, not just writing a plan. These lines authorize no actions."""
-
-
-def acknowledge(s, j):
-    from . import topics
-
-    x = s["_operations"]["plans"][j["assignment"]]
-    p = s["projects"][x["project"]]
-    if (
-        j["agent"] != p["lead"]
-        or x.get("planning_job") != j["id"]
-        or x.get("acknowledged")
-        or not x.get("criteria")
-    ):
-        return
-    preamble = re.split(
-        r"(?im)^[ \t#>*-]*Purpose\s*:", j["result"].replace("**", ""), 1
-    )[0]
-    subject = re.search(r"(?im)^Topic:[ \t]*(.+)$", preamble)
-    item = topics.index(s).get(x.get("room"))
-    if (
-        item
-        and item.get("creator") != "captain"
-        and not item.get("custom_title")
-        and not item.get("leader_title")
-        and subject
-    ):
-        value = subject[1].strip()
-        if (
-            not any(
-                t.get("room") == x.get("room")
-                and t.get("criteria")
-                and t["id"] != x["id"]
-                for t in s["_operations"]["plans"].values()
-            )
-            and 2 <= len(value.split()) <= 6
-            and len(value) <= 44
-            and conversational(value)
-            and "@" not in value
-        ):
-            item.update(title=value, leader_title=True)
-    line = re.search(r"(?im)^Acknowledg(?:e)?ment:[ \t]*(.+)$", preamble)
-    text = line[1].strip() if line else ""
-    if (
-        not conversational(text)
-        or len(text) > 280
-        or "@" in text
-        or "?" in text
-        or not re.match(r"(?i)^I\b", text)
-    ):
-        text = "I’ve set the acceptance criteria for this assignment. I’ll coordinate the work and review the results."
-    say(s, j, text)
-    x["acknowledged"] = j["id"]
-
-
-def share(s, j):
-    result = j["result"].strip()
-    if not result or result.startswith(("#general ", "#topic ")):
-        return
-    explicit = re.search(r"(?im)^Project message:[ \t]*([^\n]+)\s*\Z", result)
-    final = j.get("review_of") or j.get("investigation") == "Reconcile"
-    if not explicit:
-        return
-    text = explicit[1].strip()
-    if not conversational(text):
-        return
-    attention = (
-        "@captain" in text.lower()
-        or bool(re.match(r"(?i)^(blocked|attention)\b", text))
-        or bool(
-            final and re.match(r"(?i)^[*# ]*(BLOCKED|ATTENTION|DECISION)\b", result)
-        )
-    )
-    say(s, j, text, attention)
