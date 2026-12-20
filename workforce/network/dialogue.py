@@ -14,7 +14,6 @@ def ask(turn, tools, *, read=False):
 
     from .context import fit
 
-    fit(context)
     cmd = engines.command(turn["route"], tools, turn.get("cli_options"))
     instruction = turn["instructions"]
     from . import workspaces
@@ -25,6 +24,7 @@ def ask(turn, tools, *, read=False):
     ):
         if turn.get("workspace_spec"):
             context["checkout"] = dict(revision=rev, folder=str(cwd))
+        fit(context,turn["chat_context_bytes"])
         payload = (
             instruction + "\n" + json.dumps(context, ensure_ascii=False)
         ).encode()

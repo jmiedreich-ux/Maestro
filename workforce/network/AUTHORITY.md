@@ -20,6 +20,8 @@ The Leader receives the addressed note and its report ID. Long internal notes ex
 
 System settings include an optional chat size limit in bytes. Zero leaves capacity to the transport and provider. If a configured limit is reached, the supporting report stays in history before other context is shortened. The Leader keeps the report ID and the addressed note. An oversized note carries an explicit partial flag. Marked project decisions remain intact. An envelope that cannot fit the configured limit fails visibly and can be retried.
 
+The server includes the resolved byte limit in each chat turn. From 0.13.4 the peer reuses it after adding checkout metadata or retrieving GitHub data. The dispatch record describes the successfully fitted server packet. Later additions local to the peer are outside that record.
+
 ## How to inspect and change the rules
 
 Open **Settings → Server operations → Rules & Markdown**. Choose a document, preview it, edit the Markdown and save. The editor shows the actual path. A stale revision fails without replacing the current file. Disk files are private and included in the workspace backup. Never commit live workspace documents.

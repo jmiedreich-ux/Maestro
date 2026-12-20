@@ -152,11 +152,12 @@ def source_options(body=None):
 
 
 def defaults():
-    from . import handbooks, knowledge
+    from . import handbooks, knowledge, context
     from . import judgment
 
     return dict(
         **{
+            "Context policy": context.POLICY,
             "Engineering judgment": judgment.GUIDE,
             "Second opinion": knowledge.SECOND,
             "Source check": SOURCE + encode(SOURCE_OPTIONS),

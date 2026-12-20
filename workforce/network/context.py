@@ -119,14 +119,12 @@ def project(s, p, query):
     )
 
 
-def fit(ctx):
-    """Cap serialized chat data by bytes, including optional GitHub reads."""
+def fit(ctx, cap):
+    """Use the byte limit issued with the turn, including after an optional GitHub read."""
 
     def size():
         return len(json.dumps(ctx, ensure_ascii=False).encode())
 
-    from .settings_files import options
-    cap=options()["chat_context_bytes"]
     if not cap or size() <= cap:
         return ctx
     ctx["partial"] = True

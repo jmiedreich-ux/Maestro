@@ -769,7 +769,7 @@ def claim(s, actor, out):
             project=project,
             **recalled,
             boundary=room,
-            context_policy=memory.POLICY,
+            context_policy=settings_files.read("Context policy"),
             workspace=dict(handbook=memory.clip(s.get("handbook", ""), 1800)),
             intent=m["intent"],
             speaker="Workspace"
@@ -800,7 +800,9 @@ def claim(s, actor, out):
         if actor==p["lead"]:
             out["conversation"]["context"]["team_runtime"]=[workspaces.runtime(s,i,p["id"]) for i in p["team"]]
     turn=out["conversation"]
-    turn["chat_seconds"]=settings_files.options()["chat_seconds"]
+    config=settings_files.options()
+    turn["chat_seconds"]=config["chat_seconds"]
+    turn["chat_context_bytes"]=config["chat_context_bytes"]
     turn["instructions"]=settings_files.read("Conversation")
     ctx=turn["context"]
     if kind=="group":
@@ -830,6 +832,13 @@ def claim(s, actor, out):
         turn["instructions"]+="\n"+settings_files.read("Workspace")
         m["leader_offer"] = True
         out["conversation"]["context"]["maestro"] = leadership.briefing(s, actor, p)
+
+
+def prepare_dispatch(s, actor, turn):
+    """Record only the context sent across the server boundary."""
+    ctx=turn["context"]
+    memory.fit(ctx,turn["chat_context_bytes"])
+    handbooks.record(s,actor,"Conversation",ctx)
 
 
 def answer(s, actor, d):
@@ -1406,11 +1415,10 @@ class Workspace(model.Store):
                     ctx["recent_work"]=[dict(task=t["task"][:400],result=t["result"][:1200])
                         for t in s["jobs"].values() if t["project"]==pid and t["agent"]==actor
                         and t.get("room")==ctx["boundary"] and t.get("result")][-2:]
-                handbooks.record(s, actor, "Conversation", ctx)
             if "conversation" in out:
                 turn=out["conversation"]
                 try:
-                    memory.fit(turn["context"])
+                    prepare_dispatch(s,actor,turn)
                 except ValueError:
                     for _,pending_message in pending(s):
                         if pending_message["id"]==turn["id"]:
@@ -1427,7 +1435,7 @@ class Workspace(model.Store):
                 else out["job"]["task"]
             )
             out["briefing"] = public_context(s, p, query)
-            out["context_policy"] = memory.POLICY
+            out["context_policy"] = settings_files.read("Context policy")
             if (
                 getattr(self, "library", None)
                 and out["identity"]["runtime"] != "Host inventory"
