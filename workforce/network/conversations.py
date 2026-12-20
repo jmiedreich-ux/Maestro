@@ -619,6 +619,36 @@ from . import agent_files, leader_session
 
 class Workspace(model.Store):
     def transition(self, s, actor, op, d):
+        report = d.pop("_session_catalog", None) if not actor else None
+        if report is None:
+            return self._transition(s, actor, op, d)
+
+        # The session host validates installed tools directly. Its report is for
+        # this request only. Never replace a worker heartbeat or a saved route.
+        catalog, checked_at = report
+        projected = []
+        for agent in s["agents"].values():
+            if not agent.get("local") or not agent.get("control"):
+                continue
+            control = agent["control"]
+            previous = dict(control)
+            control.update(catalog=catalog, tools={key: key for key in catalog})
+            if op == "state":
+                control["session_host"] = True
+            if op == "control":
+                control["seen"] = checked_at
+            projected.append((control, previous))
+        try:
+            return self._transition(s, actor, op, d)
+        finally:
+            for control, previous in projected:
+                for key in ("seen", "session_host", "catalog", "tools"):
+                    if key in previous:
+                        control[key] = previous[key]
+                    else:
+                        control.pop(key, None)
+
+    def _transition(self, s, actor, op, d):
         if actor and op in ("send","receive","ack"):
             raise ValueError("Use the session’s team tools for project messages.")
         if op.startswith("v2_"):
@@ -890,6 +920,14 @@ class Workspace(model.Store):
             return machines.exchange(self, super().run, key, d["payload"])
         if local and op == "sync":
             d = dict(d, catalog=specialists.providers.host_catalog(d["tools"]))
+        if "_session_catalog" in d:
+            d = {k: v for k, v in d.items() if k != "_session_catalog"}
+        if (key is None and getattr(getattr(self, "sessions", None), "native", False)
+                and (op in ("state", "control", "machine_developer")
+                     or op == "ops_action" and d.get("action") in ("policy", "runtime_settings"))):
+            tools = ["Codex CLI", "Claude Code CLI", "Qwen CLI"]
+            report = specialists.providers.host_catalog(tools)
+            d = dict(d, _session_catalog=(report, time.time()))
         out = super().run(op, d, key, local=local)
         if local and op == "finish":
             self.notify()

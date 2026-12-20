@@ -506,14 +506,14 @@ window.talk = (() => {
     const pref=deskPrefs();
     if(sideProject!==p.id){sideProject=p.id;sideSearch="";sideOffset=0;}
     const tab=(id,label)=>link(p.id+"/"+id,label);
-    const more=tabs.filter(([id])=>!["conversation","assignments","issues","files"].includes(id)).map(([id,label])=>tab(id,label)).join("");
+    const more=tabs.filter(([id])=>!["conversation","assignments","issues","files","settings"].includes(id)).map(([id,label])=>tab(id,label)).join("");
     const people=room.startsWith("dm.")?[person(room.split(".")[2])].filter(Boolean):
       (topicAt(room)?.members||data().groups?.[room.split(".")[2]]?.members||p.team).map(person).filter(Boolean);
     const infoPanel='<div class="ds-info" id="ds-info" hidden><div class="row"><h2>Details</h2>'+dbtn("info","Close details","x")+'</div><h3>'+esc(p.name)+'</h3>'+
       '<p>'+esc(topicAt(room)?.objective||(room.startsWith("channel.")?"Shared with the project":room.startsWith("dm.")?"Private conversation":"Private group"))+'</p>'+
       people.map(a=>'<a href="#team/'+esc(a.id)+'/overview">'+avatar(a)+esc(agentName(a.id))+'</a>').join("")+
       '<h3>Project</h3>'+more+'<div class="ds-manage">'+head+'</div></div>';
-    const tools='<div class="ds-tabs">'+link(p.id,"Conversations",true)+tab("assignments","Work")+(tabs.some(x=>x[0]==="issues")?tab("issues","Issues"):"")+tab("files","Files")+
+    const tools='<div class="ds-tabs">'+link(p.id,"Conversations",true)+tab("assignments","Work")+(tabs.some(x=>x[0]==="issues")?tab("issues","Issues"):"")+tab("files","Files")+tab("settings","Settings")+
       '<span class="grow"></span>'+dbtn("find","Search loaded messages","search")+dbtn("info","Conversation details","info","","aria-controls=ds-info")+'</div>';
     return '<div class="ds-layout" data-project="'+esc(p.id)+'" data-closed="'+pref.closed+'" style="--ds-width:'+Number(pref.width)+'px">'+
       '<div id="ds-side"><div class="ds-project"><label><strong>'+esc(p.name)+'</strong>'+glyph("down")+'<select aria-label="Switch project" id="ds-project">'+vals(P).filter(v=>v.status!=="archived"||v.id===p.id).map(v=>'<option value="'+esc(v.id)+'" '+(v===p?"selected":"")+'>'+esc(projectLabel(v))+'</option>').join("")+'</select></label>'+
@@ -639,6 +639,7 @@ window.talk = (() => {
       ["deferred","Deferred"+count(later().filter(x=>x.project===p.id&&x.attention).length)],
       ["architecture","Architecture"],
       ["files", "Files"],
+      ...(window.maestroSettings.desktop()?[["settings","Settings"]]:[]),
     ];
     const section=tabs.find(([key])=>key===tab)||tabs[0];
     const nav =
@@ -720,6 +721,7 @@ window.talk = (() => {
       case "deferred":body=deferredPage(p.id);break;
       case "architecture":
         body=window.experience.screen();break;
+      case "settings": body=window.maestroSettings.project(p);break;
       case "files":
         body = files(p);
         break;
@@ -1567,7 +1569,6 @@ window.talk = (() => {
     mobileRefresh();
     if($("#ds-list")){
       $("#ds-list").scrollTop=sideOffset;
-      $("#nav").insertAdjacentHTML("beforeend",'<a id="ds-settings" href="#settings">'+glyph("gear")+'Settings</a>');
       sizeComposer();
     }
   }
@@ -2070,7 +2071,7 @@ window.chatView = (() => {
     if(typeof e.data?.route==="string"&&(/^[a-f0-9]+(?:\/conversation\/(general|[a-f0-9]+)(?:\/focus\/[a-f0-9]+)?)?$/.test(e.data.route)||/^messages\/(?:group\/[a-f0-9]+|[a-z0-9_-]+\/(all|[a-f0-9]+))(?:\/focus\/[a-f0-9]+)?$/.test(e.data.route)))location.hash=e.data.route;
   });
   function more(){
-    const links=["library","home","machines","settings"].map(key=>find('#nav a[href="#'+key+'"]')?.outerHTML||"").join("");
+    const links=["library","home","machines","health"].map(key=>find('#nav a[href="#'+key+'"]')?.outerHTML||"").join("");
     const n=(state.talk.alerts?.length||0)+(window.maestroSession?.count()||0);
     sheet("More",iphoneButton()+(n?'<button data-talk="alerts">Needs you · '+n+'</button>':"")+'<div class="mc-links">'+links+'</div>'+primaryButton()+
       '<button data-mc="theme-mode">'+(doc.dataset.theme==="dark"?"Use light mode":"Use dark mode")+'</button><button data-mc="logout">Sign out</button>');

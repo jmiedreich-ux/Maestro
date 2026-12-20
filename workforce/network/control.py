@@ -503,7 +503,9 @@ def create_api(hub):
                     or not isinstance(d.get("version"), int)
                 ):
                     raise ValueError("Select available models and refresh settings.")
-                d = dict(enabled=list(dict.fromkeys(enabled)), version=d["version"])
+                # An offline provider must not erase previously approved versions.
+                selected = list(dict.fromkeys([*enabled, *info.get("savedUnavailable", [])]))
+                d = dict(enabled=selected, version=d["version"])
             else:
                 selected = [d.get("model")] if action == "settings" else d.get("models")
                 if (

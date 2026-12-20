@@ -250,10 +250,17 @@ def overview(s, lib):
     monitor = getattr(lib, "scheduler", None)
     services = getattr(lib, "services", None)
     status = services.status() if services else {}
+    system = settings_files.options()
+    try:
+        source = settings_files.source_options()
+    except (ValueError, OSError, IndexError):
+        source = None  # A malformed optional file must not take down the workspace.
     return dict(
         version=VERSION,
         services=status,
-        advisory_roles=settings_files.options()["advisory_roles"],
+        system=system,
+        source=source,
+        advisory_roles=system["advisory_roles"],
         leader_rules={pid:agent_files.rules(s,pid) for pid in s["projects"]},
         revision=b["version"],
         timers={} if services else b["timers"],

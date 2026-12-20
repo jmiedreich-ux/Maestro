@@ -35,7 +35,10 @@ let state,
   filter = "all",
   timer,
   epoch = 0;
-if(window.maestroNetwork)pages.settings=["Settings","plug"];
+if(window.maestroNetwork){
+  pages.settings=["Settings","layers"];
+  pages.health=["System Health","activity"];
+}
 if (window.maestroNetwork) pages.machines = ["Machines", "plug"];
 if(window.libraryDesk)pages.library=["Library","layers"];
 if (window.talk) pages.deferred=["Deferred","timer"];
@@ -90,7 +93,7 @@ const elapsed = (t) => {
         : Math.floor(n / 86400) + "d ago";
 };
 const busy = (a) => J.some((j) => j.agent === a.id && j.state === "running");
-const online = (a) => a.seen && state.now - a.seen < 35;
+const online = (a) => a.control?.session_host ? a.session_available && !a.needsModel : a.seen && state.now - a.seen < 35;
 function presence(a) {
   if (a.enabled && a.control?.mode === "stopped" && !busy(a))
     return pill("Stopped");
@@ -489,6 +492,7 @@ window.livePatch=livePatch;
 
 function paint() {
   window.talk?.boot();
+  window.maestroSettings?.checkRoute();
   window.talk?.remember();
   window.maestroNetwork?.account();
   window.githubDesk?.redirect();
@@ -510,8 +514,8 @@ function paint() {
     return '<a href="#'+id+'"'+(current===id?' class="active" aria-current="page"':'')+'>'+ico(icon)+(id==="messages"?"Chat":name)+'</a>';
   };
   if(window.maestroNetwork){
-    const primary=["home","messages","projects","team","approvals"].filter(id=>pages[id]);
-    const extra=["library","activity","memory","machines","settings"].filter(id=>pages[id]);
+    const primary=["home","messages","projects","team","approvals","health",...(window.maestroSettings.desktop()?["settings"]:[])].filter(id=>pages[id]);
+    const extra=["machines","library","activity","memory"].filter(id=>pages[id]);
     const openMore=$("#wf-more")?.open;
     livePatch($("#nav"),primary.map(navLink).join("")+
       '<details id="wf-more"'+(openMore?' open':'')+'><summary'+(extra.includes(current)?' class="wf-active"':'')+'>'+ico("chevron-right")+
@@ -534,7 +538,8 @@ function paint() {
     "Workspace " + ico("chevron-right") + "<b>" + pages[current][0] + "</b>";
 
   const screens = {
-    settings:()=>window.maestroNetwork.settings(),
+    settings:()=>window.maestroSettings.workspace(),
+    health:()=>window.maestroSettings.health(),
     machines: () => window.maestroNetwork.machines(),
     library: () => window.libraryDesk.screen(),
     github: () => window.githubDesk.screen(),
@@ -584,7 +589,7 @@ function paint() {
           '<div class="panel">' +
           feed(state.events) +
           "</div>",
-    memory: () =>
+    memory: () => window.maestroSettings?window.maestroSettings.handbook():
       title(
         "Handbook",
         "Shared with every agent at the start of each assignment.",
@@ -661,7 +666,7 @@ function runtimeSettings(a,compact=false) {
     id = a.id;
   const verified=!!window.maestroNetwork;
   const tools = Object.keys(c.tools || {}).filter(k=>!verified||c.catalog?.[k]?.version);
-  const recent = state.now - c.seen < 30;
+  const recent = c.session_host || state.now - c.seen < 30;
   const local = a.local;
   const host = local ? "This server" : a.machine || "No worker connected";
   const move = !local ? btn("attach", "Use this server", "plug", "", id) : "";
@@ -711,10 +716,14 @@ function runtimeSettings(a,compact=false) {
       move +
       btn("restoreAgent", "Restore local configuration") +
       "</details>";
+  if(c.session_host){
+    body=modelFields+'<small>New work uses these settings on the AI Box. The provider receives the assignment context.</small><div class="actions">'+
+      btn("saveRoute","Apply settings","","primary",id)+(c.mode==="running"?btn("stopAgent","Stop agent","","danger",id):btn("runRoute","Apply & start","play","",id))+'</div><div id="rtResult" role="status"></div>';
+  }
   if(compact){
     body=modelFields+"<small>Changes apply to future work. The provider receives the assignment context.</small>"+'<div class="actions">'+btn("saveRoute","Apply settings","","primary",id)+'</div><div id="rtResult" role="status"></div>';
   }
-  show(compact?"Model settings":"Runtime settings", body);
+  show(compact||c.session_host?"Model settings":"Runtime settings", body);
   const form = modal.querySelector("form");
   const provider = form.elements.runtime;
   function update(first) {
@@ -1109,10 +1118,11 @@ function action(op, id) {
       p ? "Save changes" : "Create project",
       async (d, data) => {
         let r = await save(op, { ...d, id, team: data.getAll("team") });
-        location.hash = r.id;
+        if(!location.hash.startsWith("#"+r.id+"/settings"))location.hash = r.id;
       },
     );
   }
+  if(op==="handbook"&&window.maestroSettings)return window.maestroSettings.editHandbook();
   if (op === "handbook")
     return show(
       "Edit handbook",

@@ -1,0 +1,112 @@
+.pf {
+  display:grid; grid-template-columns:212px minmax(0,1fr); align-items:start;
+  gap:clamp(20px,3vw,48px); max-width:1240px; margin:12px auto 36px 0;
+}
+.pf-nav {display:flex; flex-direction:column; gap:3px; position:sticky; top:22px; color:var(--ink)}
+.pf-nav h3 {font-size:11px; font-weight:700; letter-spacing:.085em; text-transform:uppercase; color:var(--muted); margin:8px 12px 10px}
+.pf-nav a+h3 {margin-top:25px}
+.pf-nav a,.pf-go {display:inline-flex; align-items:center; gap:10px; text-decoration:none; font-size:14px; font-weight:550}
+.pf-nav a {padding:12px; border-radius:10px; color:inherit}
+.pf-nav a:hover,.pf-go:hover {color:var(--purple); text-decoration:underline; text-underline-offset:3px}
+.pf-nav a[aria-current] {background:var(--light); color:var(--purple); font-weight:650}
+.pf-nav a .icon {height:18px; width:18px}
+.pf-content {min-width:0; container-type:inline-size; overflow-wrap:anywhere}
+.pf-content>h2,.pf-bar h2 {font-size:21px; font-weight:660; letter-spacing:-.025em; margin:5px 0 9px}
+.pf-content p,.pf-card p {color:var(--muted); line-height:1.55; margin:6px 0 14px; font-size:14px}
+.pf-content>p {max-width:74ch; margin-bottom:20px}
+.pf-card {min-width:0; border-radius:15px; background:var(--mc-card); border:1px solid var(--border); margin:0 0 18px; padding:4px 22px; overflow-wrap:anywhere}
+.pf-card .pf-bar {padding:15px 0 13px; margin:0}
+.pf-bar {display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; margin-bottom:12px}
+.pf-bar h3,.pf .host-observed h3 {font-size:16px; font-weight:650; margin:0; color:var(--ink)}
+.pf-bar button {display:inline-flex; align-items:center; gap:6px}
+.pf .link,.pf-card .link {font-size:14px; padding:6px 2px}
+.pf .pf-row,.pf-card .pf-row {display:flex; align-items:center; flex-wrap:wrap; padding:15px 0; gap:10px 18px; font-size:14px}
+.pf-row+.pf-row,.pf-card>.pf-bar+.pf-row,.pf-pair+.pf-row {border-top:1px solid var(--border)}
+.pf-row>div:first-of-type {flex:1 1 185px; min-width:0; white-space:pre-line}
+.pf-row b,.pf-pair b {font-weight:625; font-size:15px; line-height:1.4; color:var(--ink)}
+.pf-row small,.pf-editor small,.pf-form small {display:block; color:var(--muted); font-size:13px; line-height:1.52; margin:3px 0 0; max-width:68ch; overflow-wrap:anywhere}
+.pf-go {color:var(--purple); gap:4px; min-height:32px}
+.pf-go .icon {width:16px; height:16px}
+.pf-row .pf-value {text-align:right; max-width:42%}
+.pf-row .pf-value small {font-size:12px}
+.pf-row button[data-pref=policy] {min-width:58px; text-align:right}
+.pf .pf-note {padding:14px 16px; background:var(--mc-panel); border-radius:10px}
+.pf-icon {display:grid; place-items:center; width:36px; height:36px; border-radius:11px; background:var(--light); color:var(--purple)}
+.pf-icon .icon {width:19px; height:19px}
+.pf-picks,.pf-pair {display:grid; grid-template-columns:1fr 1fr; gap:24px; font-size:14px}
+.pf-picks {padding:17px 0; border-bottom:1px solid var(--border)}
+.pf-picks label {font-weight:600; margin:0; min-width:0}
+.pf-picks select {font-size:15px; font-weight:500; min-height:42px; width:100%; margin:8px 0 0; text-overflow:ellipsis}
+.pf-pair {padding:4px 0}
+.pf-pair>div+div {padding-left:24px; border-left:1px solid var(--border)}
+.pf-content .wf-models,.pf-content .wf-usage,.pf-content .wf-quotas {min-width:0; background:var(--mc-card); border-radius:12px}
+.pf-content .pf-commit {position:sticky; bottom:12px; padding:10px 14px; margin:14px 0; border-radius:12px; background:var(--mc-card); border:1px solid var(--border); box-shadow:0 3px 14px #1a13230a; justify-content:space-between}
+.pf-content .pf-commit small {color:var(--muted); margin:0}
+.pf-content .wf-model-sets {align-items:start}
+.pf-content .wf-model-sets .check {font-size:14px; min-height:34px; margin:0}
+.pf-card>.pf-prose:only-child {padding:18px 0}
+.pf-content .wf-models {padding:12px 18px; border:1px solid var(--border)}
+.pf-content .wf-models legend {padding:0 6px}
+.pf .host-observed {padding:18px 0; margin:0; border-top:1px solid var(--border)}
+.pf .host-observed>div {padding-top:10px}
+.pf .host-tree code {overflow-wrap:anywhere; white-space:normal}
+.pf-form {display:flex; flex-direction:column; gap:10px; margin:8px 0}
+.pf-form p {line-height:1.55; margin:0 0 6px}
+.pf-form label {margin:0}
+.pf-form .pf-choice {display:flex; flex-direction:row; gap:10px; align-items:center; padding:12px; border:1px solid var(--border); border-radius:10px; overflow-wrap:anywhere}
+.pf-form .pf-choice:has(input:checked) {border-color:var(--purple); background:var(--light)}
+.pf-form input[type=radio] {width:16px; height:16px; accent-color:var(--purple); flex:none; margin:0}
+.pf-form fieldset {border:0; padding:4px 2px; margin:0; min-width:0}
+.pf-form fieldset:disabled {display:none}
+.pf-form .check {min-height:32px; overflow-wrap:anywhere}
+#modal:has(.pf-editor) {width:min(850px,94vw); max-height:95dvh; padding:22px 26px; overflow:auto}
+#modal:has(.pf-editor textarea) {width:min(1140px,96vw)}
+#modal .pf-editor>small {max-width:85ch; margin:8px 0 16px; font-size:14px}
+.pf-editor [role=group] {background:var(--mc-panel); padding:3px; border-radius:10px; display:flex; gap:3px}
+.pf-editor [data-pane] {background:transparent; border:1px solid transparent; color:var(--muted); font-size:14px; padding:7px 12px; border-radius:8px}
+#modal .pf-editor button[data-pane][aria-pressed=true] {background:var(--mc-card); color:var(--purple); border-color:var(--border); box-shadow:0 1px 2px #15151c14}
+.pf-panes {display:flex; gap:16px}
+.pf-reader {background:var(--mc-page); color:var(--ink); padding:18px 24px; border:1px solid var(--border); border-radius:12px; overflow:auto; max-height:60dvh; overscroll-behavior:contain}
+.pf-reader+.pf-bar {margin:16px 0 0}
+#modal .pf-panes>* {flex:1 1 0; margin:0; min-width:0; height:clamp(200px,55dvh,660px)}
+#modal .pf-panes>[hidden] {display:none}
+#modal .pf-panes textarea {padding:16px; resize:none; font:14px/1.65 Consolas,monospace; background:var(--mc-page); color:var(--ink); tab-size:2; border-radius:12px}
+.pf-prose {max-width:80ch; margin:0 auto; padding:4px 0 14px; overflow-wrap:anywhere; line-height:1.65; color:var(--ink); font-size:15px; white-space:normal}
+.pf-prose :is(h2,h3,h4) {font-weight:660; line-height:1.3; margin:1.4em 0 .45em; letter-spacing:-.015em}
+.pf-prose h2 {font-size:1.4em}
+.pf-prose h3 {font-size:1.17em}
+.pf-prose h4 {font-size:1.05em}
+.pf-prose :first-child {margin-top:0}
+.pf-prose p,.pf-card .pf-prose p,.pf-prose li {color:inherit; font-size:inherit; line-height:inherit; margin:.5em 0}
+.pf-prose ul,.pf-prose ol {padding-left:1.4em; margin:.5em 0 1em}
+.pf-prose code,.pf-prose pre {font: .91em/1.6 Consolas,monospace; color:inherit; background:var(--mc-panel); border-radius:5px; padding:.12em .28em; white-space:pre-wrap}
+.pf-prose pre {padding:14px; overflow:auto}
+.pf-prose blockquote {padding:6px 16px; border-left:3px solid var(--purple); color:var(--muted); margin:12px 0}
+.pf-prose table {border-collapse:collapse; width:100%; font-size:.94em}
+.pf-prose th,.pf-prose td {text-align:left; border:1px solid var(--border); padding:8px; white-space:normal}
+.pf-prose th {background:var(--mc-panel)}
+body:has(.ds-layout) #nav>a[href="#health"] {white-space:normal}
+@container (max-width:600px){
+  .pf-pair,.pf-picks,.pf-content .wf-model-sets,.pf-content .wf-quotas {grid-template-columns:minmax(0,1fr); gap:12px}
+  .pf-pair>div+div {padding-left:0; border:0}
+  .pf-icon {display:none}
+  .pf-card {padding:4px 15px}
+  .pf-row .pf-value {max-width:100%; text-align:left}
+}
+@media (max-width:1050px) {
+  .pf {display:block}
+  .pf-nav {position:static; flex-direction:row; flex-wrap:wrap; margin:4px 0 18px}
+  .pf-nav h3,.pf-nav h3:nth-of-type(2)~a {display:none}
+  .pf-nav a {padding:10px; font-size:14px; gap:5px}
+}
+@media (max-width:800px) {
+  .pf-nav a {font-size:13px; min-height:42px; padding:7px}
+  .pf-nav a .icon {display:none}
+  .pf .pf-row {gap:8px}
+  .pf .pf-row>div:first-of-type {flex-basis:138px}
+  .pf .pf-row b {font-size:14px}
+  #modal:has(.pf-editor) {padding:16px}
+  #modal .pf-panes>* {height:44dvh}
+  #modal .pf-reader {padding:14px}
+  .pf-editor button[data-pane=both] {display:none}
+}

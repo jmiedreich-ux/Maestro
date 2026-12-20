@@ -4,15 +4,15 @@ window.maestroNetwork = (() => {
   const catalog=()=>window.maestroNetwork.request("GET","specialists/catalog");
   let providerInfo,loadingCatalog=false,modelError="";
   const chosenModels=new Set();
-  function settings(){
+  function settings(usage=false){
     if(!providerInfo&&!modelError&&!loadingCatalog){
       loadingCatalog=true;
       catalog().then(data=>{
         providerInfo=data;chosenModels.clear();data.enabled.forEach(m=>chosenModels.add(m));
-      }).catch(e=>modelError=e.message).finally(()=>{loadingCatalog=false;if(route==="settings")paint();});
+      }).catch(e=>modelError=e.message).finally(()=>{loadingCatalog=false;if(route==="settings"||route==="health")paint();});
     }
-    const head=title("Settings","Workforce, models and permissions",'<a href="#machines">Machines</a>'+'<button type="button" data-catalog="refresh">Refresh</button>')+window.workforceOps.operations();
-    if(!providerInfo)return head+(modelError?empty(esc(modelError)):window.githubDesk.loading());
+    const head='<div class="pf-bar"><h2>'+(usage?"Cloud usage":"Available models")+'</h2><button type="button" data-catalog="refresh">'+ico("refresh-cw")+' Refresh</button></div>';
+    if(!providerInfo)return head+(modelError?empty(esc(modelError)):'<p role="status">Checking connected providers…</p>');
     const d=providerInfo;
     const groups=["llama.cpp","Ollama","Codex","Claude"].map(name=>{
       const choices=d.models.map((m,i)=>provider(m)===name?check("allowed",m.split(" / ").pop(),String(i),chosenModels.has(m)):"").join("");
@@ -32,15 +32,19 @@ window.maestroNetwork = (() => {
       '<small>Updated '+esc(new Date(d.at*1000).toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"}))+'</small>');
     const activity=Object.entries(d.usage).map(([m,x])=>'<div class="line"><div><b>'+esc(m)+'</b><small>'+x.requests+(x.requests===1?' request · ':' requests · ')+x.failed+' failed · '+x.tokens.toLocaleString()+' reported tokens'+(x.measured===x.requests?'':' · '+x.measured+' measured')+'</small></div></div>').join("");
     const total=Object.values(d.usage).reduce((n,x)=>n+x.requests,0);
-    return head+'<div class="wf-settings">'+quota+
+    if(usage)return head+'<div class="wf-settings">'+quota+
       '<section class="panel pad wf-usage"><h3>Maestro cloud activity · '+total+(total===1?' request':' requests')+'</h3>'+
-      (activity||"<p>No cloud requests recorded for specialists or skill tests yet.</p>")+'<small>Includes quick Leader replies. Other chats and assignments are excluded. The limits above cover each connected account.</small></section>'+
-      panel("Available models",'<div class="pad"><p>Choose models for all agents, skill tests and temporary overrides. Each machine must also support the selected version.</p><div class="wf-model-sets">'+groups+'</div><button type="button" class="primary" data-catalog="save">Save availability</button></div>')+'</div>';
+      (activity||"<p>No cloud requests recorded for specialists or skill tests yet.</p>")+'<small>Includes quick Leader replies. Other chats and assignments are excluded. The limits above cover each connected account.</small></section></div>';
+    const unavailable=d.savedUnavailable||[];
+    const saved=unavailable.length?'<p class="pf-note">Still approved but currently unavailable · '+unavailable.map(esc).join(", ")+'</p>':"";
+    return head+'<div class="wf-settings"><p>Choose which versions agents may use. Assign a model and effort on each agent’s profile. Their machine must also support it. Removing a version can stop new work for agents using it.</p>'+saved+'<div class="wf-model-sets">'+groups+'</div><div class="actions pf-commit"><small data-model-count>'+chosenModels.size+' selected</small><button type="button" class="primary" data-catalog="save">Save availability</button></div></div>';
   }
   document.addEventListener("change",e=>{
     if(e.target.matches(".wf-settings [name=allowed]")&&providerInfo){
       const model=providerInfo.models[Number(e.target.value)];
       if(e.target.checked)chosenModels.add(model);else chosenModels.delete(model);
+      const count=document.querySelector("[data-model-count]");
+      if(count)count.textContent=chosenModels.size+" selected · Unsaved";
     }
   });
   document.addEventListener("click",async e=>{
@@ -48,6 +52,8 @@ window.maestroNetwork = (() => {
     if(!b)return;
     b.disabled=true;
     try{
+      if(b.dataset.catalog==="refresh"&&providerInfo&&providerInfo.models.some(m=>chosenModels.has(m)!==providerInfo.enabled.includes(m))&&
+        !confirm("Refresh models and discard unsaved selections?"))return;
       if(b.dataset.catalog==="save"){
         await request("POST","specialists/availability",{enabled:[...chosenModels],version:providerInfo.version});
         await refresh(true);toast("Model availability saved.");
@@ -135,11 +141,7 @@ window.maestroNetwork = (() => {
   });
   document.addEventListener("click",e=>{
     const b=e.target.closest("[data-leader-rules]");if(!b)return;
-    const project=b.dataset.leaderRules,r=state.operations.leader_rules[project];
-    show("Leader Rules",'<label>'+esc(P[project].name)+'<textarea rows="9" name="text" maxlength="8000" placeholder="Optional Markdown instructions">'+esc(r.text)+'</textarea></label><small>Clear the text to remove the rules.</small>',"Save",async d=>{
-      await request("POST","operations",{action:"leader_rules",project,leader:r.leader,version:r.version,text:d.text||""});
-      modal.close();await refresh(true);toast("Leader Rules saved.");
-    });
+    window.maestroSettings.openFile("project."+b.dataset.leaderRules,true).catch(err=>toast(err.message));
   });
   const tabs=["Overview","Chat","Context","Skills","Knowledge","Activity","Settings"];
   const special=(a,op,label)=>'<button type="button" data-special="'+op+'" data-role="'+esc(a.id)+'">'+esc(label)+'</button>';
@@ -291,7 +293,7 @@ window.maestroNetwork = (() => {
         body=box("Leader Rules",'<label>Project<select id="leader-project" data-lead="'+esc(a.id)+'">'+
           choices.map(v=>'<option value="'+esc(v.id)+'" '+(v===p?'selected':'')+'>'+esc(v.name)+'</option>').join("")+
           '</select></label><p>Optional instructions for '+esc(a.name)+' in this project. Changes apply on the next turn.</p>'+
-          (rules?.text?'<div class="text">'+esc(rules.text)+'</div>':'<small>No Leader Rules set.</small>')+
+          (rules?.text?window.maestroSettings.prose(rules.text):'<small>No Leader Rules set.</small>')+
           (p.status==="archived"?"":actions('<button class="primary" data-leader-rules="'+esc(p.id)+'">'+(rules?.text?"Edit rules":"Add rules")+'</button>')));
         break;
       }
@@ -316,29 +318,27 @@ window.maestroNetwork = (() => {
         break;
       case "Context":body=window.workforceOps.context(a,projects);break;
       case "Knowledge":
-        body=box(local?"Standing guidance":"Individual memory",text(a.memory||"No saved guidance yet.")+
+        body=box(local?"Standing guidance":"Individual memory",window.maestroSettings.prose(a.memory||"No saved guidance yet.")+
           (!local&&a.suggestion?text(a.suggestion)+btn("profile","Review suggestion","","link",a.id):""))+
-          box("Workspace handbook",text(state.handbook||"No handbook saved.")+actions('<a class="link" href="#library">Open Library</a>'));
+          box("Workspace handbook",window.maestroSettings.prose(state.handbook||"No handbook saved.")+actions('<a class="link" href="#memory">View handbook</a>'));
         break;
       case "Activity":
         body=local?box("Activity history",actions(compare)+history(a,a.history)):
           panel("Work history",jobRows(J.filter(j=>j.agent===a.id)),experience)+sessions(a);
         break;
       case "Settings":{
-        const host=state.machines?.find(h=>h.cli_agents?.includes(a.id));
-        const linkToRuntime=host&&host.tools.includes(agentCLI(a))?'<a class="wf-back" href="'+cliLink(host,a.id,agentCLI(a))+'">Runtime settings · '+esc(host.name)+' ›</a>':"";
-        body+=linkToRuntime;
         if(a.needsModel)body+='<p role="status">Work is paused until you choose an approved model for this agent.</p>';
         if(phone()&&!local){
-          const editable=a.runtime!=="Host inventory"&&Object.keys(a.control?.catalog||{}).length&&state.now-a.control.seen<30;
+          const editable=a.runtime!=="Host inventory"&&Object.keys(a.control?.catalog||{}).length&&(a.control.session_host||state.now-a.control.seen<30);
           body+=box("Model and runtime",text(a.needsModel?"Choose a model":a.runtime==="Host inventory"?"Host inventory runs without a language model.":engineName(a))+
             (editable?actions(btn("mobileModel","Model settings","","",a.id)):"")+
             "<small>Pairing and access controls are available on desktop.</small>");
           break;
         }
-        body+=box("Runtime",(a.id==="dee"?text(["Engineering Oversight",a.model,a.reasoning].filter(Boolean).join(" · "))+text(["Sprint Review",a.sprint_model||a.model,a.sprint_model?a.sprint_reasoning:a.reasoning].filter(Boolean).join(" · ")):text(local?[a.runtime,a.model,a.reasoning,a.effort].filter(Boolean).join(" · "):[engineName(a),a.machine,a.os,a.seen?elapsed(a.seen):"No heartbeat yet",a.service].filter(Boolean).join(" · ")))+
-          actions(local?special(a,"settings","Model & guidance"):btn("runtime","Model settings","plug","",a.id)+
-            (a.local||a.control?.route?"":btn("switch","Switch model","refresh-cw","",a.id))+btn("connect","Connect worker","plug","",a.id)));
+        body+=box(a.runtime==="Host inventory"?"Inventory":"Model & effort",(a.id==="dee"?text(["Engineering Oversight",a.model,a.reasoning].filter(Boolean).join(" · "))+text(["Sprint Review",a.sprint_model||a.model,a.sprint_model?a.sprint_reasoning:a.reasoning].filter(Boolean).join(" · ")):text(local?[a.runtime,a.model,a.reasoning,a.effort].filter(Boolean).join(" · "):[engineName(a),a.machine,a.os,a.control?.session_host?"Server session":a.seen?elapsed(a.seen):"No heartbeat yet",a.service].filter(Boolean).join(" · ")))+
+          actions(local?special(a,"settings","Model & guidance"):(a.runtime==="Host inventory"?"":btn("runtime","Model settings","plug","",a.id))+
+            (a.local||a.control?.route?"":btn("switch","Switch model","refresh-cw","",a.id))+(a.local?"":btn("connect","Connect worker","plug","",a.id))));
+        body+=window.maestroSettings.agent(a);
         if(a.id==="librarian")body+=box("Knowledge escalation",text(a.escalation_model?[a.escalation_model,a.escalation_effort,a.daily_limit+" calls per 24 hours",a.cooldown+" min between calls"].join(" · "):"Off · local only")+text((a.opinion_history||[]).length+" calls in the last 24 hours")+(a.opinion_history||[]).slice(0,5).map(v=>text([new Date(v.at*1000).toLocaleString(),v.model,v.category,v.status].join(" · "))).join(""));
         if(local)body+=box("Access",text("Advisory reviews and consultations. No publishing access."));
         else body+=box("Profile and access",text("Agent ID · "+a.id)+actions(btn("profile","Edit profile","pencil","",a.id)+
@@ -490,8 +490,8 @@ window.maestroNetwork = (() => {
     const agents=agentsFor(h);
     const a=agents.find(v=>v.id===scope),id=a?.id||"";
     const tools=availableCLIs(h);
-    const k=tools.find(tool=>cliSlug(tool)===key)||tools[0];
-    if(!k)return null;
+    const k=tools.find(tool=>cliSlug(tool)===key);
+    if(!k||(!a&&scope!=="defaults"))return null;
     const cfg=h.runtime_settings;
     const base=cfg.defaults[k]||{}, own=id?cfg.agents[id]?.[k]||{}:base;
     return {h,agents,a,id,k,tools,cfg,base,own};
@@ -512,16 +512,16 @@ window.maestroNetwork = (() => {
       const rows=fields.map(f=>{
         const [key,label]=f,custom=Object.hasOwn(own,key);
         return '<div class="cr-line"><span>'+label+'</span><span class="cr-value '+(custom?'cr-own':'')+'">'+esc(cliLabel(f,custom?own[key]:base[key],k,{...base,...own}))+
-          (id?'<small>'+(custom?"Override":"Inherited")+'</small>':'')+'</span></div>';
+          '<small>'+esc(custom?(id?own[key]==="native"?"Agent · use tool default":"Agent override":"Machine default"):id&&Object.hasOwn(base,key)?"From "+h.name:"Built-in default")+'</small></span></div>';
       }).join("");
       const block='<section class="panel cr-card"><div class="cr-head"><h3>'+heading+'</h3><button type="button" class="link" data-cli-edit="'+index+'" aria-label="Edit '+heading+'">Edit</button></div>'+rows+'</section>';
-      return heading==="Advanced"?'<details data-stable="runtime-advanced" class="cr-more"><summary>Advanced settings</summary>'+block+'</details>':block;
+      return block;
     }).join("");
     const agentLink=v=>cliLink(h,v?.id||"",v&&tools.includes(agentCLI(v))?agentCLI(v):k);
     const side=(v)=>{
       const who=v?.id||"",n=cliCount(cfg,who),active=id===who;
       return '<a class="cr-person" '+(active?'aria-current="page"':'')+' href="'+agentLink(v)+'">'+(v?avatar(v):'<span class="cr-machine">'+ico("layers")+'</span>')+
-        '<span>'+esc(v?agentName(v):"Machine defaults")+'<small>'+esc(n?n+" custom "+(n===1?"setting":"settings"):who?"Uses machine defaults":"Uses defaults")+'</small></span></a>';
+        '<span>'+esc(v?agentName(v):"Machine defaults")+'<small>'+esc(n?n+" custom "+(n===1?"setting":"settings")+" across tools":who?"Uses machine defaults":"Uses defaults")+'</small></span></a>';
     };
     const models=a&&A[id]?'<a class="cr-model" href="'+href(a,"settings")+'"><span>Model & effort</span><b>'+esc([a.model,a.level].filter(Boolean).join(" · ")||"Choose model")+' ›</b></a>':"";
     return '<div class="cr"><a class="wf-back" href="#machines">‹ Machines</a><div class="cr-top"><h1>Runtime settings</h1>'+pill(h.ready?"Online":"Offline",h.ready?"good":"")+'</div><p class="cr-sub">'+esc(h.name+" · "+h.os+" · "+h.hostname)+'</p>'+
@@ -529,7 +529,7 @@ window.maestroNetwork = (() => {
       '<label class="cr-pick">Settings for<select id="cr-scope">'+[null,...agents].map(v=>'<option value="'+agentLink(v)+'" '+((v?.id||"")===id?"selected":"")+'>'+esc(v?agentName(v):"Machine defaults")+'</option>').join("")+'</select></label>'+
       '<div class="cr-tools">'+tools.map(v=>'<a '+(k===v?'aria-current="page"':'')+' href="'+cliLink(h,id,v)+'">'+cliName(v)+'</a>').join("")+'</div>'+
       '<div class="cr-byline"><b>'+esc(a?agentName(a):h.name)+'</b><small>'+esc(cliName(k)+" "+(h.catalog[k]?.version||""))+'</small></div>'+
-      '<p class="cr-explain">'+(a?"Overrides apply only to this agent.":"Applies to agents on this machine unless they override a setting.")+' CLI default follows the installed tool. Unattended prompts can stop a command.</p>'+
+      '<p class="cr-explain">'+(a?"This agent starts with "+esc(h.name)+" settings. Choose Inherit to follow future machine changes. Choose a specific value to keep it for this agent.":"Changes apply to new runs on this machine. An agent’s own choices take priority.")+' CLI default lets the installed tool decide.</p>'+
       (a&&a.runtime===k?models:"")+groupRows+
       (Object.keys(own).length?'<button type="button" class="link cr-reset" data-cli-reset>'+esc(id?"Use machine defaults":"Restore defaults")+' for '+cliName(k)+'</button>':"")+
       '</div></div></div>';
@@ -551,7 +551,7 @@ window.maestroNetwork = (() => {
       const [key,label,choices,help]=f;
       const value=own[key]||"";
       const first=id?"Inherit · "+cliLabel(f,base[key],k,{...base,...own}):"Default · "+cliDefault(k,key,base);
-      const opts={"":first,...(id?{native:cliDefault(k,key,{...base,...own})}:{}),...(typeof choices==="object"?choices:{custom:"Set value"})};
+      const opts={"":first,...(id?{native:"Skip machine · "+cliDefault(k,key,{...base,...own})}:{}),...(typeof choices==="object"?choices:{custom:"Set value"})};
       // Qwen's explicit default and an empty CLI setting both ask for approval.
       if(k===qwenCLI&&id)delete opts[value==="native"?"default":"native"];
       if(k===qwenCLI&&!id&&value!=="default")delete opts.default;
@@ -576,7 +576,7 @@ window.maestroNetwork = (() => {
   });
 
 
-  let hostSnapshot, hostRead;
+  let hostSnapshot,hostRead,hostError="";
   const toolNames={git:"Git",python:"Python",node:"Node.js",dotnet:".NET",codex:"Codex",claude:"Claude Code",qwen:"Qwen Code"};
   function diskSize(bytes){
     if(!Number.isFinite(bytes)||bytes<0)return "Size unavailable";
@@ -600,28 +600,30 @@ window.maestroNetwork = (() => {
       '<code>'+esc(t.folder)+'</code>'+(t.dirty?pill("Uncommitted changes","warn"):"")+'</div>'+
       (t.closed?'<button type="button" class="link" data-tree-remove="'+esc(t.session)+'">Remove</button>':"")+'</div>'
     ).join("");
-    const section=(label,body)=>'<details class="host-observed" data-stable="'+label+'"><summary>'+label+
-      '</summary><div aria-live="polite">'+(hostSnapshot?body:'<small>Checking this machine…</small>')+'</div></details>';
+    const section=(label,body)=>'<section class="host-observed"><h3>'+label+
+      '</h3><div aria-live="polite">'+(hostSnapshot?body:'<small>'+esc(hostError||"Checking this machine…")+'</small>')+'</div></section>';
     return section("Detected tools",tools)+section("Retained worktrees",trees||"<small>No retained worktrees.</small>");
   }
   async function readHost(){
     if(hostRead)return hostRead;
+    hostError="";
     hostRead=request("GET","runtime/host").then(data=>{
       hostSnapshot=data;
       const node=document.querySelector("#host-observations");
       if(node)window.livePatch(node,hostDetails());
       return data;
     }).catch(err=>{
-      hostSnapshot=null;
-      for(const node of document.querySelectorAll(".host-observed>div"))
-        node.innerHTML='<small>'+esc(err.message)+'</small><button type="button" class="link" data-host-retry>Retry</button>';
+      hostSnapshot=null;hostError=err.message;
+      const node=document.querySelector("#host-observations");
+      if(node)window.livePatch(node,hostDetails());
       throw err;
     }).finally(()=>{hostRead=null;});
     return hostRead;
   }
-  document.addEventListener("toggle",e=>{
-    if(e.target.matches(".host-observed[open]"))readHost().catch(()=>{});
-  },true);
+  function observations(){
+    if(!hostSnapshot&&!hostRead&&!hostError)readHost().catch(()=>{});
+    return '<div class="pf-bar"><h3>Workforce Server machine</h3><button type="button" data-host-retry>'+ico("refresh-cw")+' Refresh tools</button></div><div id="host-observations">'+hostDetails()+'</div>';
+  }
   document.addEventListener("click",async e=>{
     if(e.target.closest("[data-host-retry]"))return readHost().catch(()=>{});
     const button=e.target.closest("[data-tree-remove]");
@@ -657,11 +659,11 @@ window.maestroNetwork = (() => {
       return '<section class="panel pad host-card"><div class="row"><h2>'+esc(h.name)+'</h2>'+pill(h.ready?"Ready":h.online?"Connected":"Offline",h.ready?"good":"")+'</div><small>'+esc(h.os+" · "+h.hostname+" · "+(h.id==="server"?"Server ":"Runtime ")+h.version)+'</small>'+
         '<p>'+esc(capabilities.join(" · "))+'</p><small>'+esc((h.tools||[]).join(" · ")||"Waiting for development tools")+'</small><h3>Agents · '+list.length+'</h3>'+
         list.map(a=>'<a class="host-line" href="'+href(a)+'">'+avatar(a)+'<span>'+esc(a.name)+'<small>'+esc(a.role)+'</small></span></a>').join("")+
-        (h.id==="server"?'<div id="host-observations">'+hostDetails()+'</div>':"")+
+        (h.id==="server"?'<a href="#health/machines">Tools and retained worktrees ›</a>':"")+
         '<div class="cr-actions">'+(h.ready?btn("newDev","Add developer","plus","primary",h.id):'<small>Connect this machine to add developers.</small>')+
         (h.tools?.some(k=>cliGroups[k])?'<a href="'+cliLink(h)+'">Runtime settings ›</a>':"")+'</div></section>';
     }).join("");
-    return title("Machines","Manage developers and their workspaces.",btn("inviteMachine","Add machine","plus"))+'<div class="host-grid">'+cards+'</div><details class="panel pad"><summary>Network access</summary>'+accessList()+'</details>';
+    return title("Machines","Manage developers and their workspaces.",btn("inviteMachine","Add machine","plus"))+'<div class="host-grid">'+cards+'</div><section class="panel pad"><h2>Network access</h2>'+accessList()+'</section>';
   }
   function developer(id){
     const hosts=(state.machines||[]).filter(x=>x.ready);
@@ -872,5 +874,5 @@ window.maestroNetwork = (() => {
       if ($("#inviteCode")) modal.replaceChildren();
     });
   });
-  return {settings,workforce,profile, request, api, action, assign, machines, account };
+  return {settings,observations,cliLink,agentCLI,availableCLIs,cliCount,workforce,profile, request, api, action, assign, machines, account };
 })();

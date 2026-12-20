@@ -837,6 +837,9 @@ def run(s, lib, op, d):
         allowed = book.get("allowed", info["local"])
         resolved = {info.get("aliases", {}).get(m, m) for m in allowed}
         info["enabled"] = [m for m in info["models"] if m in resolved]
+        info["savedUnavailable"] = [
+            m for m in allowed if info.get("aliases", {}).get(m, m) not in info["models"]
+        ]
         info["knowledge_levels"] = {
             m: [
                 level

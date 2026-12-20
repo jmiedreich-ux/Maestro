@@ -24,9 +24,9 @@ The JSON block below controls the next request. Edit the values or use the contr
 - **read_only_projects** lists project IDs that cannot receive source changes. Project and Leader instructions remain available to agents verbatim.
 - **advisory_roles** are excluded from execution assignments. Independent reviews and chat remain available.
 - **assignments_per_project** limits simultaneous assignments inside a project. Zero removes this limit. Each agent has one working directory per project.
-- **automatic_ownership** syncs recorded component owners from the architecture map. Existing owners are preserved.
+- **automatic_ownership** belongs to the previous scheduler. V2.5 leaves ownership decisions with the Leader.
 - **review_seconds** sets the timeout for independent specialist reviews and skill tests. It does not limit live conversations.
-- Project source grants, approved model lists and machine settings still apply. See Effective settings for actual values and transport boundaries.
+- Project source grants, approved model lists and machine settings still apply. Open the current settings report to see their values.
 
 """
 
@@ -45,6 +45,7 @@ def encode(options):
 # Remove only product-supplied lines. Keep the owner's surrounding Markdown.
 _RETIRED = {"chat_seconds", "chat_context_bytes", "allow_parallel_chat"}
 _OLD_GUIDANCE = {
+    "- **automatic_ownership** syncs recorded component owners from the architecture map. Existing owners are preserved.\n": "- **automatic_ownership** is a saved preference for the previous scheduler. V2.5 does not run it.\n",
     "- **allow_parallel_chat** lets a busy agent answer outside its occupied checkout. This does not permit a second writer.\n": "",
     "- **chat_context_bytes** limits serialized chat context in UTF-8 bytes. Zero uses the model and transport limits. The supporting DEE report is omitted before the addressed note or project decisions. The complete record remains in history.\n": "",
     "- **chat_seconds** and **review_seconds** set response timeouts in seconds. See Execution limits for work sessions.\n": "- **review_seconds** sets the timeout for independent specialist reviews and skill tests. It does not limit live conversations.\n",
@@ -99,7 +100,7 @@ def execution(s, pid):
     return (
         "# "
         + scope
-        + " execution limits\n\nThese are explicit overrides. Omitted values inherit the workspace settings. Zero removes the additional limit on work minutes, projects, assignments or parallel workers. See Effective settings for the resolved values.\n\n"
+        + " assignment settings\n\nOnly explicit choices are listed. A project inherits other values from the workspace. Zero removes an assignment capacity limit. The previous scheduler’s minutes and prefer_local values do not control live conversations.\n\n"
         + encode({k: v for k, v in cfg.items() if k in operations.DEFAULTS})
     )
 
@@ -205,98 +206,66 @@ For a sprint evaluation reconcile independent reports and state what remains unk
 
 
 def effective(s):
-    from . import operations as ops, machines
+    """A point-in-time summary. Resolve the same policy and CLI values as a new run."""
+    from . import machines, operations as ops, specialists
 
+    system = options()
+    policy = ops.book(s)["policies"]
     lines = [
-        "# Effective settings",
+        "# Current settings",
+        "Workforce Server " + ops.VERSION + " · Created when you open this report.",
+        "Project work settings and machine tool settings are separate. Agent instructions add context without granting permissions.",
         "## Workspace",
-        "Changes to this report come from the controls in Settings, Machines and Workforce.",
-        "Server version " + ops.VERSION,
-        "Dispatch paused · " + str(ops.book(s)["paused"]),
-        "Engineering review interval in hours · "
-        + str(ops.book(s).get("review_hours", 0)),
-        "## Model and execution limits",
+        "- Assignments per project · " + str(system["assignments_per_project"] or "No limit"),
+        "- Review timeout · " + str(system["review_seconds"]) + " seconds",
+        "- Advisory roles · " + (", ".join(system["advisory_roles"]) or "None"),
+        "- Leader commands · " + (", ".join(system["leader_actions"]) or "None"),
     ]
-    for pid, name in [("", "Workspace")] + [
-        (k, p["name"]) for k, p in s["projects"].items()
-    ]:
-        cfg = ops.limits(s, pid)
-        lines += ["### " + name + " " + pid] + [
-            "- **" + k + "** " + str(cfg[k]) for k in ops.DEFAULTS
-        ]
-        if pid:
-            lines += [
-                "- Source access · "
-                + (
-                    "Read only"
-                    if pid in options()["read_only_projects"]
-                    else "Approved paths"
-                ),
-                "- Project instructions · " + s["projects"][pid].get("rules", ""),
-            ]
-    lines += ["## Approved models"] + [
-        "- " + v for v in s.get("_specialists", {}).get("allowed", [])
-    ]
-    lines += ["## Runtime settings by machine"]
-    for host, opts in ops.book(s).get("runtime", {}).items():
-        lines += ["- " + host + " · " + json.dumps(opts, ensure_ascii=False)]
-    lines += ["## Active agent settings"]
-    for aid, a in s["agents"].items():
-        lines += [
-            "### " + a["name"],
-            "- Role · " + a["role"],
-            "- Concurrent projects · " + str(a.get("parallel", 1)),
-            "- Model · "
-            + str(a.get("runtime"))
-            + " / "
-            + str(a.get("model"))
-            + " / "
-            + str(a.get("level", "")),
-            "- Runtime overrides · "
-            + json.dumps(
-                machines.settings_for(s, aid, a["runtime"]), ensure_ascii=False
-            ),
-        ]
-    from . import specialists
+    labels = dict(projects="Projects per agent", parallel="Workers per assignment",
+                  assignments="Concurrent assignments", routing="Temporary models",
+                  allowed="Task models", escalate="Provider changes", effort="Maximum effort")
 
-    lines += ["## Workspace reviewers"]
-    for k, name in specialists.NAMES.items():
-        cfg = specialists.profile(s, k)
-        lines += ["### " + name] + [
-            "- " + key + " · " + str(cfg[key])
-            for key in (
-                "model",
-                "reasoning",
-                "sprint_model",
-                "sprint_reasoning",
-                "daily_limit",
-                "cooldown",
-                "escalation_model",
-                "escalation_effort",
-            )
-            if key in cfg
-        ]
-    lines += [
-        "## Transport and access",
-        "- The isolated skill test and optional Librarian second opinion accept text only. They use a temporary directory with tools disabled. Normal work uses machine defaults and agent overrides.",
-        "- Source transport uses non-sensitive, relative file names up to 216 characters. Windows snapshots support 6000 files and 24 MB total, with a 135 KB encoded patch. The paired bridge carries requests up to 194 KB and responses up to 40 MB.",
-        "- Server timers check work every 15 seconds, synchronize recorded ownership every five minutes when enabled, and run context verification and backups daily. Review scheduling is in Server operations.",
-        "- A bridge mailbox file has a 4096-byte limit. Runtime relay carries 8000 characters in batches of 12.",
-        "- Each tracked checkout file supports up to 16 MB. Source patches carry UTF-8 text. Hidden, binary, private and deleted files are excluded. Isolated verification has no network and uses 512 MiB scratch, 4 GiB address space, 100 CPU seconds, 512 open files and 4 MiB output files.",
-        "- An agent runs one job per project at a time. Profile capacity is one to eight concurrent projects. Assignment concurrency and run time are configurable in Execution limits.",
-        "- A validated source patch passes file integrity, path and repository checks before Git integration. Structural checks include Python, JavaScript, JSON, shell and XML syntax where applicable. A repository verification hook is honored when present.",
-        "- Private setup and publishing proposals have a 24 KB request limit, require Captain approval and are checked again before application. Agent actions never grant new access.",
-        "- The Source check file controls local session output and verification. Local knowledge requests retry once on incomplete responses. A Librarian escalation sends only the structured conflict summary, up to 700 characters, through the configured provider.",
-        "- Markdown supports 32000 characters per document and 8000 for project Leader Rules. The settings editor checks the file revision before saving.",
-        "- Closing is available after active work and pending replies have returned.",
-        "- An authenticated workspace owner controls settings. Agent operations use the active lease, recipient, project, membership and assignment scope. Private messages stay separate.",
-        "- Fabric addresses recipients by ID. A message carries up to 3000 characters. The mailbox shows the latest 24. Internal DEE notes are stored in full and expand in chat above 3000 characters. Secret detection protects transfers.",
-        "- Specialist review timeout in seconds · " + str(options()["review_seconds"]),
-        "- A job objective carries up to 6000 characters and a result up to 32000. Checkpoints carry up to 4000.",
-        "- Source changes require approved paths and an authorized machine. Conflicting writes share a lock. Git delivery checks the exact revision, target and publication grant.",
-        "- Model selection requires an approved version supported by the host. CLI, provider and operating system permissions still apply. Settings for machines and agents are available under Machines.",
-        "- Retrying a request uses its receipt. Closing a thread preserves evidence and work history. A pending reply or running job keeps the thread available until it returns.",
-    ]
+    def display(value):
+        if isinstance(value, bool):
+            return "On" if value else "Off"
+        if isinstance(value, list):
+            return ", ".join(value) or "None"
+        return str(value or ("No limit" if value == 0 else "Default"))
+
+    for pid in ["", *s["projects"]]:
+        if pid:
+            p = s["projects"][pid]
+            lines.extend(["## " + p["name"], "Leader · " + s["agents"][p["lead"]]["name"],
+                          "Source access · " + ("Read only" if pid in system["read_only_projects"]
+                                                else "Project permissions")])
+        values = ops.limits(s, pid)
+        for key, label in labels.items():
+            origin = ("Project override" if pid and key in policy.get(pid, {}) else
+                      "Workspace" if key in policy.get("", {}) else "Built-in default")
+            lines.append("- **" + label + "** · " + display(values[key]) + " · " + origin)
+    lines += ["## Approved models"] + ["- " + m for m in s.get("_specialists", {}).get("allowed", [])]
+    lines += ["## Agents and tools",
+              "A machine supplies tool defaults. An agent can replace individual values. Omitted options use the tool or session default."]
+    hosts = machines.hosts(s)
+    for aid in [*s["agents"], *specialists.NAMES]:
+        agent = s["agents"].get(aid) or specialists.profile(s, aid)
+        name = specialists.NAMES.get(aid) or agent["name"]
+        lines.append("### " + name)
+        for key in ("role", "model", "level", "reasoning", "sprint_model", "sprint_reasoning",
+                    "escalation_model", "escalation_effort", "daily_limit", "cooldown"):
+            if agent.get(key) is not None and agent[key] != "":
+                lines.append("- " + key.replace("_", " ").capitalize() + " · " + str(agent[key]))
+        host = next((h for h in hosts if aid in h["cli_agents"]), None)
+        if not host:
+            continue
+        cfg = host["runtime_settings"]
+        lines.append("- Machine · " + host["name"])
+        own = cfg["agents"].get(aid, {})
+        for tool in sorted(set(cfg["defaults"]) | set(own)):
+            settings = machines.resolved(cfg, aid, tool)
+            for key in sorted(set(settings) | set(own.get(tool, {}))):
+                origin = "Agent override" if key in own.get(tool, {}) else "Machine"
+                lines.append("- " + tool + " · " + key + " · " + str(settings.get(key, "Built-in default")) + " · " + origin)
     return "\n\n".join(lines) + "\n"
 
 

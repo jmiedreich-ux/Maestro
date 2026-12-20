@@ -2,7 +2,16 @@
 
 ## Workforce Server 2.5
 
-Service status checks the session journal, team tools, reminders, phone alerts, architecture monitor, daily backups and context checks. When local Library services are enabled it also checks Library reviews and requested specialist work. Back up now completes after the database copies pass integrity checks and the agent documents are copied.
+System Health → Services checks the session journal, team tools, reminders, phone alerts, architecture monitor, daily backups and context checks. When local Library services are enabled it also checks Library reviews and requested specialist work. Back up now completes after the database copies pass integrity checks and the agent documents are copied.
+
+## Finding a setting
+
+On desktop, Settings → Overview shows the selected project and agent. Selecting a different pair only changes the view. System Health has separate pages for services, machine diagnostics and cloud usage. Workspace settings stay off the phone.
+
+- Settings → Work & reviews sets workspace defaults. In a project, Settings → Work overrides changes one value at a time. Inherit removes just that choice. Source access, the team brief and optional Leader Rules live with the project.
+- Workforce → agent → Settings holds the model, effort and role guide. Machines → Runtime settings controls how tools start. An agent override replaces just that tool option on that machine. Inherit follows future machine changes.
+- Settings → Documents explains who reads each Markdown file. A missing guide starts with a template. Role changes replace the role guide. Leader Rules belong to the Leader and project together. Workspace and source controls edit the settings block, preserving surrounding notes. The current report and assignment files are generated. Use the named controls to change them.
+- Read a guide in formatted view. Edit Markdown opens the source and a live preview. If another save changed the file, keep your edits and reopen the current version before merging them.
 
 The Leader coordinates assignments, review and delivery through sessions. Library and component reviews, skill tests and explicitly requested reports run separately. Their results cannot start a job or hold a sprint. The server does not run the earlier dispatch scheduler, watchdog, ownership reassignment or automatic publication queue.
 
@@ -30,7 +39,7 @@ Settings → Available models controls workspace agents, specialists, skill test
 
 Project and workspace execution limits can narrow temporary choices further. Overrides require a valid permanent selection and are checked again at dispatch. Changing available models does not rewrite saved profiles or override lists.
 
-## 0. Service and orchestration
+## Earlier scheduler deployments (before 2.5)
 
 The private Network user service starts the Hub, local Runtime Clients, Library and architecture monitor. It does not need cron or an open SSH connection. Office SQLite serializes state transitions. Runtime tasks, review dependencies, timers, work limits and due events persist. A scheduler checks due events approximately every three seconds, checks progress every 15 seconds, refreshes ownership every five minutes and queues daily context checks and SQLite backups. External Git and backup work runs outside the database transaction on the scheduler thread. Long operations can delay its next tick. Inspect failed receipts before retrying. The two database snapshots are individually verified. Take a stopped-service copy for a coordinated restore. Monitor available disk for backups and Git caches.
 
