@@ -31,7 +31,7 @@ def validate(sub):
 
 
 class Alerts:
-    def __init__(self,home,stop):
+    def __init__(self,home,stop,*,background=True):
         self.home=Path(home)
         self.path=self.home/"iphone.db"
         self.stop=stop
@@ -41,7 +41,8 @@ class Alerts:
             db.execute("create table if not exists sent(url text,mid text,at real,primary key(url,mid))")
         os.chmod(self.path,0o600)
         self.worker=threading.Thread(target=self.loop,daemon=True,name="iPhone alerts")
-        self.worker.start()
+        if background:
+            self.worker.start()
 
     @contextlib.contextmanager
     def db(self):

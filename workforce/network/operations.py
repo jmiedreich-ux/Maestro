@@ -408,8 +408,9 @@ def mount(api, hub):
             result = hub.store.run("ops_action", d)
         except (TypeError, KeyError, IndexError):
             raise ValueError("Check the operation fields.")
-        if d.get("action") == "engineer":
+        if d.get("action") == "engineer" and hub.agents:
             hub.agents.launch()
-        hub.library.scheduler.wake.set()
+        if getattr(hub.library, "scheduler", None):
+            hub.library.scheduler.wake.set()
         hub.changed()
         return result

@@ -150,6 +150,46 @@ def private_copy(args, home):
     return room, store
 
 
+async def check_host(executable):
+    """Prove the selected model can actually invoke Git without contacting a model."""
+    from .standin import Fixture
+    with Fixture() as box:
+        def script(body):
+            if len(box.requests) == 1:
+                tools = next((i["tools"] for i in body["input"] if i["type"] == "additional_tools"), [])
+                if not any(t.get("name") == "functions" and any(
+                        x["name"] == "exec" for x in t["tools"]) for t in tools):
+                    return "Missing command interface."
+                return dict(type="custom_tool_call", id="ctc_1", call_id="call_local",
+                            namespace="functions", name="exec",
+                            input='text(await tools.exec_command({cmd:"git rev-parse --is-inside-work-tree"}))')
+            return "Command finished."
+
+        box.server.script = script
+        from ..base import SessionSpec
+        agent = Codex(str(executable), box.root / "logs", box.env)
+        try:
+            await agent.open(SessionSpec("check", "local", "private", cwd=box.cwd, model=MODEL, effort=EFFORT))
+            await agent.send("Check the local Git checkout.", "local")
+            async for event in agent.events():
+                if event.type in ("turn.completed", "turn.stopped", "turn.failed"):
+                    break
+            if len(box.requests) == 2:
+                item = box.requests[-1]["input"][-1]
+                if item.get("call_id") == "call_local":
+                    for part in item["output"]:
+                        try:
+                            result = json.loads(part["text"])
+                        except (ValueError, KeyError):
+                            continue
+                        if result.get("exit_code") == 0 and result.get("output", "").strip() == "true":
+                            print("PASS offline Git execution through the selected model's command host")
+                            return
+            raise RuntimeError("CLI command host unavailable. Verify the complete Codex package.")
+        finally:
+            await agent.close()
+
+
 class Metrics:
     def __init__(self):
         self.first = self.total = self.tokens = None
@@ -358,6 +398,8 @@ def summary(rows, schedule):
     print(json.dumps(stats, indent=2))
     if not a["tokens"] or not b["tokens"]:
         raise ValueError("Timing or input token evidence incomplete")
+    if not a["passed"] and not b["passed"]:
+        raise RuntimeError("Neither arm completed any task. No usable comparison.")
     marks = dict(passed=b["passed"] >= a["passed"], interventions=b["interventions"] <= a["interventions"],
                  first=b["first"] <= a["first"] + 1, total=b["total"] <= a["total"] * 1.10,
                  tokens=abs(b["tokens"] - a["tokens"]) * 20 <= a["tokens"])
@@ -380,6 +422,7 @@ async def main():
     if args.run and not args.results:
         parser.error("Use --results to save measurements")
     os.umask(0o077)
+    await asyncio.wait_for(check_host(args.codex), 45)
     check_cases(args)
     rows = read_results(args.results)
     pending = args.results.with_name(args.results.name + ".pending") if args.results else None

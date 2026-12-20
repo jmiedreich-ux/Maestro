@@ -146,7 +146,7 @@ class Runtime:
             if previous and not session:
                 self.manager.db.execute("""UPDATE deliveries SET status='failed'
                     WHERE session IN (SELECT id FROM bindings WHERE agent=? AND room=? AND closed IS NULL)
-                    AND id=? AND status='queued'""", (aid, room, mid))
+                    AND id=? AND status IN ('queued', 'sending', 'sent')""", (aid, room, mid))
                 await self.status(room, [mid], "failed", "The session could not resume. Check the agent settings.")
                 continue
             if not previous or (retry and previous[0] == "failed"):
@@ -247,7 +247,13 @@ class Runtime:
                             path = archive.name
                         note = f"Earlier conversation: {path}\n\n"
                     text = note + "\n\n".join(previous[-20:] + [labelled("the owner", time.time(), text)])
-                await session.deliver(text, mid, retry=retry)
+                accepted = await session.deliver(text, mid, retry=retry)
+                if not accepted and retry:
+                    queued = self.manager.db.execute(
+                        "SELECT 1 FROM deliveries WHERE session=? AND id=? AND status='queued'",
+                        (session.id, mid)).fetchone()
+                    if not queued and mid not in session.active:
+                        await self.status(room, [mid], "failed", "Check the last result before trying again.")
             except Exception as exc:
                 LOG.exception("Delivery failed")
                 await self.status(room, [mid], "failed", str(exc)[:320])

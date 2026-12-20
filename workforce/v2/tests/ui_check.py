@@ -9,7 +9,46 @@ from playwright.async_api import async_playwright, expect
 
 from .browser_path import run
 from .scenarios import scenario
-from .standin import Fixture
+from .standin import Fixture, blocks, command, reply
+
+
+def browser_scenario(body):
+    # Pace a real command so the browser can interact with the expanding row.
+    if blocks(body, "user")[-1] == "Stream 50000 lines" and reply(body) != "Command returned.":
+        return command(body, "for i in $(seq 0 49); do seq $((i*1000+1)) $((i*1000+1000)); sleep 0.06; done")
+    return scenario(body)
+
+
+async def long_output(page, area, status):
+    await area.fill("Stream 50000 lines")
+    await page.locator("#tc-form [type=submit]").click()
+    active = page.locator("#tc-log .v2-running").filter(has_text="seq 0 49")
+    await expect(active).to_be_visible(timeout=15000)
+    key = await active.get_attribute("data-stable")
+    bubble = page.locator(f'#tc-log article[data-stable="{key}"]')
+    step = bubble.locator(".v2-step").filter(has_text="seq 0 49")
+    await step.locator("summary").click()
+    output = step.locator("pre")
+    await expect(output).to_be_visible()
+    draft = "Still typing while the command runs"
+    await area.fill(draft, timeout=1500)
+    await expect(area).to_have_value(draft)
+    await expect(status).to_contain_text("Working", timeout=1000)
+    await expect(bubble).to_have_attribute("data-msg", re.compile(".+"), timeout=30000)
+    expected = "".join(f"{n}\n" for n in range(1, 50001))
+    tail = await output.text_content()
+    assert tail == expected[-65536:], ("unexpected output tail length", len(tail))
+    async with page.expect_response(lambda r: "/output/" in r.url and r.request.method == "GET") as fetched:
+        await step.locator("[data-v2-output]").click()
+    assert (await fetched.value).ok
+    await expect(step.locator("[data-v2-output]")).to_have_count(0, timeout=15000)
+    full = await output.text_content()
+    assert full == expected, ("unexpected full output length", len(full))
+    await expect(area).to_have_value(draft)
+    await step.locator("summary").click()
+    await expect(output).to_be_hidden()
+    assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    print("PASS Chromium", page.viewport_size["width"], "50000 lines, live typing, 64 KiB tail and full fetch")
 
 
 async def browser_check(origin, room, secret):
@@ -60,6 +99,7 @@ async def browser_check(origin, room, secret):
                 await expect(command.locator("summary")).to_contain_text("Passed", timeout=15000)
                 await command.locator("summary").click()
                 await expect(command.locator("pre")).to_contain_text("second")
+                await long_output(page, area, status)
                 assert not errors, errors
                 await context.close()
                 print("PASS Chromium", width, "live command, draft, completion, history and layout")
@@ -69,5 +109,5 @@ async def browser_check(origin, room, secret):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp, Fixture() as fixture:
-        fixture.server.script = scenario
+        fixture.server.script = browser_scenario
         asyncio.run(run(Path(tmp), Path(sys.argv[1]), fixture, browser_check))

@@ -130,6 +130,42 @@ async def run(root, source, fixture, browser_check=None):
             assert len(fixture.requests) == count+1
             assert blocks(fixture.requests[-1],"user")[-1] == text
             print("PASS accepted message recovered once after a host restart")
+            # Interrupt delivery after the provider has received the command.
+            # A disabled participant must not rerun the command on recovery.
+            interrupted = hub.store.run("post", dict(room=room, text="Check delivery after restart."))
+            mid = interrupted["id"]
+            hub.store.run("v2_input", dict(room=room, id=mid))
+            session = hub.sessions.manager.rooms[actor, room]
+            # Suspend the link and stop the provider after dispatch but before
+            # a reply enters the hub. Keep the actual host delivery receipt.
+            for task in tuple(hub.sessions.tasks):
+                task.cancel()
+            await asyncio.gather(*hub.sessions.tasks, return_exceptions=True)
+            await session.deliver(interrupted["text"], mid)
+            await session.detach()
+            session.transition("Asleep")
+            await hub.sessions.close()
+            with closing(sqlite3.connect(office)) as db:
+                state = json.loads(db.execute("select data from state").fetchone()[0])
+                state["agents"][actor]["enabled"] = False
+                db.execute("update state set data=?", (json.dumps(state),))
+                db.commit()
+            hub.sessions = hub.store.sessions = Runtime(hub, factory)
+            count = len(fixture.requests)
+            await hub.sessions.start(network)
+            assert hub.store.run("history", dict(room=room))["messages"][-1]["status"] == "failed"
+            assert len(fixture.requests) == count
+            with closing(sqlite3.connect(office)) as db:
+                state = json.loads(db.execute("select data from state").fetchone()[0])
+                state["agents"][actor]["enabled"] = True
+                db.execute("update state set data=?", (json.dumps(state),))
+                db.commit()
+            await call("POST", "/conversations/"+room+"/messages/"+mid+"/retry")
+            async with asyncio.timeout(20):
+                while hub.store.run("history", dict(room=room))["messages"][-1].get("reply_to") != mid:
+                    await asyncio.sleep(.15)
+            assert len(fixture.requests) == count+1
+            print("PASS unavailable session stays stopped until explicit owner retry")
     finally:
         for task in tasks:
             task.cancel()

@@ -124,7 +124,7 @@ class Hub:
         self.store = Workspace(self.home / "office.db")
         self.library = library.Library(self.home)
         self.store.library = self.library
-        self.agents = LocalAgents(self.store)
+        self.agents = LocalAgents(self.store) if background else None
         self.online = {}
         from v2.runtime import Runtime
         self.sessions = self.store.sessions = Runtime(self, factory)
@@ -136,7 +136,7 @@ class Hub:
             self.library.start(self.store.notify)
         self.monitor_stop = threading.Event()
         from .iphone import Alerts
-        self.iphone=Alerts(self.home,self.monitor_stop)
+        self.iphone=Alerts(self.home,self.monitor_stop,background=background)
         self.monitor = threading.Thread(
             target=library.enrichment.track_baselines,
             args=(self, self.monitor_stop),
@@ -153,7 +153,8 @@ class Hub:
         if getattr(self.library, "scheduler", None):
             self.library.scheduler.close()
         self.library.close()
-        self.agents.close()
+        if self.agents:
+            self.agents.close()
 
     async def handle(self, pid, request):
         peer = self.registry.get(pid)
@@ -506,7 +507,7 @@ def create_api(hub):
     @api.post("/machines/developers", status_code=201)
     def add_developer(d: Developer):
         result = run("machine_developer", **d.model_dump())
-        if d.host == "server":
+        if d.host == "server" and hub.agents:
             hub.agents.launch()
         return result
 
@@ -522,7 +523,8 @@ def create_api(hub):
     def attach(agent: str):
         run("attach", id=agent)
         hub.registry.unassign(agent)
-        hub.agents.launch()
+        if hub.agents:
+            hub.agents.launch()
         return {}
 
     @api.post("/agents/{agent}/runtime", status_code=202)

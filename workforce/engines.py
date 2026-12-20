@@ -16,6 +16,9 @@ def discover():
         Path.home() / ".local" / "bin",
         *[Path(p) for p in os.get_exec_path() if os.path.isabs(p)],
     ]
+    pinned = os.environ.get("MAESTRO_CLI_BIN")
+    if pinned and os.path.isabs(pinned):
+        directories.insert(0, Path(pinned))
     paths = os.pathsep.join(str(f) for f in directories)
     result = {}
     for label, tool in TOOLS.items():
