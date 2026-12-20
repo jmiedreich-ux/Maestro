@@ -100,6 +100,25 @@ def packet(s, x, j, out):
     out["operating_context"]["duties"] = out["agent_files"]["Role.md"]
     out["identity"]["skills"] = out["agent_files"]["Skills.md"]
     out["fabric_notes"] = coordination.mailbox(s, x, j["agent"])
+    if not j.get("paths") and x["paths"] and j.get("leader_task"):
+        from . import governance as g
+
+        member = s["agents"][j["agent"]]
+        if (
+            member.get("local")
+            and member["role"] in ("Developer", "MCL Engineer")
+            and j["agent"] in p["team"]
+        ):
+            snapshots = artifacts(s, x)
+            check(
+                all(a["repo"] == g.project_repo(p) for a in snapshots),
+                "Repository changed.",
+            )
+            if snapshots:
+                out["execution"]["review_sources"] = snapshots
+                out["source_access"] = (
+                    "Read-only assignment snapshots at the recorded commits."
+                )
     if not lead or j.get("leader_work"):
         if j.get("leader_work"):
             out.pop("leader_instructions", None)

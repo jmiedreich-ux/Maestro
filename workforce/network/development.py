@@ -260,6 +260,9 @@ def develop(bundle, tools, beat):
                 "Work in progress retained. Do not mix edits and delegation.",
             )
             return answer
+        # An inspection may legitimately return findings without a patch.
+        if j.get("leader_task") and inventory(root) == original:
+            return answer
         if not answer.get("ok", True):
             return answer
         beat()
