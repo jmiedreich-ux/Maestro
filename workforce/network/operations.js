@@ -103,6 +103,20 @@ window.workforceOps=(()=>{
     open(view);
   }
   function operations(){
+    const services=ops().services;
+    if(services?.health){
+      const checks=Object.entries(services.health), failed=checks.filter(([,ok])=>!ok);
+      const ready=checks.length>0&&!failed.length;
+      const detail=lines(checks.map(([label,ok])=>esc(label)+" · "+(ok?"Running":"Needs attention")))+
+        (!services.library_enabled?note("Library reviews and skill tests are off on this server."):"")+
+        note("Last verified backup · "+date(services.last_backup))+
+        note("Last scheduled context check · "+date(services.last_audit));
+      return panel("Server operations",'<div class="pad op-box">'+
+        '<div class="op-row"><b>Workforce Server '+esc(ops().version)+'</b>'+pill(ready?"Running":"Check services",ready?"good":"warn")+'</div>'+
+        (ready?"":text(failed.map(([label])=>label).join(", ")||"Waiting for service status"))+
+        '<div class="actions">'+button("backup","Back up now")+button("documents","Rules & Markdown")+'</div>'+
+        summary("Service status",detail)+'</div>');
+    }
     const o=ops(),ready=Object.values(o.health||{}).every(Boolean)&&o.last&&!o.error;
     const detail=lines(Object.entries(o.health||{}).map(([k,v])=>esc(k)+" · "+(v?"Running":"Stopped")))+
       note("Last scheduler check · "+date(o.last))+
@@ -295,7 +309,7 @@ window.workforceOps=(()=>{
       if(act==="move")return call({action:act,id,project:p.id,when:el.textContent==="Start now"?"Now":el.textContent});
       await call({action:act,project:p?.id||""});
       if(act==="verify")toast("Context sources checked.");
-      if(act==="backup")toast("Backup queued.");
+      if(act==="backup")toast(o.services?.health?"Backup verified.":"Backup queued.");
     }catch(err){toast(err.message);}
   });
   return {operations,context,board};

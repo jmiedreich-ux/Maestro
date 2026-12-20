@@ -170,8 +170,9 @@ def _review(role, source, cfg=None, kind="Library", knowledge_attempt=None):
 
 
 class Team:
-    def __init__(self, library, notify):
+    def __init__(self, library, notify, *, advisory=False):
         self.library = library
+        self.advisory = advisory
         self.notify = notify
         self.wake = threading.Event()
         self.stop = threading.Event()
@@ -186,9 +187,10 @@ class Team:
             threading.Thread(
                 target=self.loop, args=(lane,), daemon=True, name="Maestro " + lane
             )
-            for lane in ("review", "review", "knowledge")
+            for lane in (("requests",) if advisory else ("review", "review", "knowledge"))
         ]
         self.counts = {}
+        self.errors = set()
         self.guard = threading.Lock()
         for worker in self.workers:
             worker.start()
@@ -230,8 +232,9 @@ class Team:
                 if lane == "library":
                     self.discover(specialists, providers, store)
                 request = None
-                task = self.library.claim() if lane == "library" else None
+                task = self.library.claim(advisory=self.advisory) if lane == "library" else None
                 if lane == "library" and not task:
+                    self.errors.discard(lane)
                     self.wake.wait(20)
                     self.wake.clear()
                     continue
@@ -284,6 +287,7 @@ class Team:
                             request[k] for k in ("role", "source", "cfg", "kind")
                         ]
                 if not task and not request:
+                    self.errors.discard(lane)
                     self.wake.wait(12)
                     self.wake.clear()
                     continue
@@ -524,8 +528,10 @@ class Team:
                             dict(job=job, evidence=agent_data, model=selected),
                         )
                     self.library.complete(rid, answer)
+                self.errors.discard(lane)
                 self.notify()
                 self.wake.set()
             except Exception:
+                self.errors.add(lane)
                 logging.exception("Local specialist queue interrupted")
                 self.stop.wait(10)

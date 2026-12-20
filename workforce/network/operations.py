@@ -248,23 +248,26 @@ def overview(s, lib):
 
     team = getattr(lib, "team", None)
     monitor = getattr(lib, "scheduler", None)
+    services = getattr(lib, "services", None)
+    status = services.status() if services else {}
     return dict(
         version=VERSION,
+        services=status,
         advisory_roles=settings_files.options()["advisory_roles"],
         leader_rules={pid:agent_files.rules(s,pid) for pid in s["projects"]},
         revision=b["version"],
-        timers=b["timers"],
-        last=getattr(monitor, "last", 0),
+        timers={} if services else b["timers"],
+        last=max(status["last_audit"], status["last_backup"]) if services else getattr(monitor, "last", 0),
         error=getattr(monitor, "error", ""),
-        paused=b["paused"],
+        paused=False if services else b["paused"],
         review_hours=b.get("review_hours", 0),
-        health=dict(
+        health=status["health"] if services else dict(
             scheduler=bool(monitor and monitor.thread.is_alive()),
             specialists=bool(team and team.thread.is_alive()),
             architecture=bool(getattr(lib, "monitor", None) and lib.monitor.is_alive()),
         ),
         pools=team.metrics() if team and hasattr(team, "metrics") else {},
-        queue=dict(Counter(x["kind"] for x in b["events"])),
+        queue={} if services else dict(Counter(x["kind"] for x in b["events"])),
         events=b["history"][-20:][::-1],
         policies=b["policies"],
         defaults=DEFAULTS,
@@ -309,6 +312,9 @@ def overview(s, lib):
 def transition(s, lib, op, d):
     from . import governance as g, handbooks
 
+    if op == "ops_audit":
+        book(s)["audit"] = handbooks.audit(s, lib)
+        return {}
     if op == "ops_tick":
         return tick(s, lib)
     if op == "ops_final":
@@ -404,6 +410,11 @@ def mount(api, hub):
 
     @api.post("/operations")
     def action(d: dict):
+        services = getattr(hub.library, "services", None)
+        if services and d.get("action") == "backup":
+            return services.backup()
+        if services and d.get("action") in ("pause", "schedule"):
+            raise ValueError("Refresh Maestro. The Leader manages work in conversation.")
         try:
             result = hub.store.run("ops_action", d)
         except (TypeError, KeyError, IndexError):

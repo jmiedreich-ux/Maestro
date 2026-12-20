@@ -20,16 +20,8 @@ LOG = logging.getLogger("maestro.sessions")
 
 
 async def maintain(hub):
-    from network.operations import backup
-    while True:
-        try:
-            await asyncio.to_thread(backup, hub)
-            hub.sessions.manager.files.expire()
-        except Exception:
-            LOG.exception("Workspace backup or cleanup failed")
-            await asyncio.sleep(3600)
-        else:
-            await asyncio.sleep(86400)
+    from .support import Services
+    await Services(hub).run()
 
 
 def available(a):
@@ -252,7 +244,8 @@ class Runtime:
             self.active[sid]=dict(type="turn.started",room=room,session=sid,agent=aid,turn=turn,
                                   data=dict(message_ids=ids))
         await asyncio.to_thread(self.hub.store.run,"v2_due",dict(startup=True))
-        self.spawn(self.reminders())
+        self.reminder_failed = self.link_failed = False
+        self.reminder_task = self.spawn(self.reminders())
         for sid, in self.manager.db.execute("SELECT id FROM bindings").fetchall():
             pending = list(self.manager.pending(sid))
             if pending:
@@ -260,7 +253,7 @@ class Runtime:
                 if sid in ack:
                     self.manager.acknowledge(sid, ack[sid])
         await self.store.expire_requests("local")
-        self.spawn(self.listen())
+        self.journal = self.spawn(self.listen())
         specs = {}
         rows = self.manager.db.execute("SELECT * FROM bindings WHERE closed IS NULL").fetchall()
         for row in rows:
@@ -311,7 +304,9 @@ class Runtime:
                 if await asyncio.to_thread(self.hub.store.run,"v2_due",{}):
                     self.hub.changed()
                     await self.wake()
+                self.reminder_failed = False
             except Exception:
+                self.reminder_failed = True
                 LOG.exception("Deferred reminder delivery failed")
 
     async def resume_queued(self, session, room, mid):
@@ -325,10 +320,16 @@ class Runtime:
 
     async def listen(self):
         from .link import local
+        async def delivered(peer, batch):
+            result = await self.events(peer, batch)
+            self.link_failed = False
+            return result
+
         while True:
             try:
-                await local(self.manager, self.events)
+                await local(self.manager, delivered)
             except Exception:
+                self.link_failed = True
                 LOG.exception("Reconnecting the session journal")
             await asyncio.sleep(1)
 
@@ -381,6 +382,7 @@ class Runtime:
             if not t.cancelled() and t.exception():
                 LOG.error("Session task stopped: %s", type(t.exception()).__name__)
         task.add_done_callback(done)
+        return task
 
     async def close(self):
         for task in list(self.tasks):

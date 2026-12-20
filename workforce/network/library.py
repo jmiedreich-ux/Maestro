@@ -47,9 +47,9 @@ class Library:
             db.execute("UPDATE mcl_reviews SET status='Queued' WHERE status='Running'")
             self.expire(db)
 
-    def start(self, notify):
+    def start(self, notify, *, advisory=False):
         if (self.root / "local.enabled").is_file():
-            self.team = stewards.Team(self, notify)
+            self.team = stewards.Team(self, notify, advisory=advisory)
 
     def close(self):
         if self.team:
@@ -586,7 +586,7 @@ class Library:
                 result.append((name, mime, base64.b64encode(raw).decode("ascii")))
         return result
 
-    def claim(self):
+    def claim(self, *, advisory=False):
         with self.tx(True) as db:
             self.expire(db)
             request = db.execute(
@@ -598,7 +598,7 @@ class Library:
                     (request["id"],),
                 )
                 return "mcl/" + request["id"], stewards.DIRECTOR, request["packet"]
-            job = db.execute(
+            job = None if advisory else db.execute(
                 "SELECT * FROM work_checks WHERE status='Queued' ORDER BY at LIMIT 1"
             ).fetchone()
             if job:

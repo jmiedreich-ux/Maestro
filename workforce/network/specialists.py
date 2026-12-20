@@ -937,6 +937,7 @@ def run(s, lib, op, d):
         agent_files.sync_profile(s,k,["memory"])
         return {}
     if op == "special_ask":
+        previous = {r["id"] for r in records(s)}
         check(
             active(lib) and isinstance(k, str) and k in ROLES,
             "Local specialist unavailable.",
@@ -964,6 +965,10 @@ def run(s, lib, op, d):
             sprint(s, p, field(d, "text", 2400, True), base=base, head=head, agent=k)
         else:
             add(s, k, p, "Consultation", field(d, "text", 2400))
+        if getattr(lib, "services", None):
+            for row in records(s):
+                if row["id"] not in previous:
+                    row["requested_advice"] = True
         return {}
     if op == "special_capture":
         x = require_entry({r["id"]: r for r in records(s)}, d["id"])
@@ -996,13 +1001,16 @@ def run(s, lib, op, d):
         head=(job.get("artifact") or job.get("checkpoint_artifact") or {}).get("commit")
         return dict(repo=p["repo"], head=head) if p.get("repo") and head else {}
     if op == "special_claim":
+        advisory = bool(getattr(lib, "services", None))
         knowledge_lane = d.get("knowledge", False)
-        if not knowledge_lane:
+        if not knowledge_lane and not advisory:
             knowledge_sweep(s, lib)
             monitor(s, d["changes"])
             published(s, d.get("head", ""))
         for x in records(s):
-            if (
+            if advisory and not x.get("requested_advice"):
+                continue
+            if not advisory and (
                 knowledge.advisory(x) and x["kind"] in knowledge.KINDS
             ) != knowledge_lane:
                 continue
@@ -1175,6 +1183,10 @@ def run(s, lib, op, d):
                 )
                 for r in deps
             ]
+        # V2 stores requested reports in the specialist's history. Only a
+        # session participant can initiate follow-up work.
+        if getattr(lib, "services", None):
+            return {}
         if x["kind"] == "Assignment fidelity":
             with lib.tx(True) as db:
                 db.execute(

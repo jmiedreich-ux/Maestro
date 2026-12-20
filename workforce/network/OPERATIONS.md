@@ -1,5 +1,11 @@
 # Workforce Server operations
 
+## Workforce Server 2.5
+
+Service status checks the session journal, team tools, reminders, phone alerts, architecture monitor, daily backups and context checks. When local Library services are enabled it also checks Library reviews and requested specialist work. Back up now completes after the database copies pass integrity checks and the agent documents are copied.
+
+The Leader coordinates assignments, review and delivery through sessions. Library and component reviews, skill tests and explicitly requested reports run separately. Their results cannot start a job or hold a sprint. The server does not run the earlier dispatch scheduler, watchdog, ownership reassignment or automatic publication queue.
+
 For current controls, transport, sign-off, and Markdown editing, see [Decisions and delivery](AUTHORITY.md). The earlier orchestration reference below documents historical releases.
 
 ## Leader sessions from 0.9.0

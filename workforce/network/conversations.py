@@ -688,7 +688,7 @@ class Workspace(model.Store):
                         result["kind"],
                         dict(result["cfg"], source=result["source"]),
                     )
-            if op == "special_result":
+            if op == "special_result" and not getattr(self.library, "services", None):
                 for x in operations.book(s)["plans"].values():
                     if x["state"] in ("Active", "Reviewing"):
                         operations.enqueue(s, "Reconcile", x["id"])
@@ -713,7 +713,7 @@ class Workspace(model.Store):
             if item["state"] == "queued" and not item.get("assignment"):
                 governance.adopt(s, item)
         progress(s)
-        if specialists.active(getattr(self, "library", None)):
+        if specialists.active(getattr(self, "library", None)) and not getattr(self.library.team, "advisory", False):
             if op in ("decision", "milestone", "edit") and not actor:
                 pid = d.get("project") or d.get("id")
                 p = s["projects"].get(pid)
