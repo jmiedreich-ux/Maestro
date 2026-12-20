@@ -34,6 +34,8 @@ def tidy(s, r, action, mid=""):
             return {}
         kind, p, key = c.scope(s, r)
         rows = data["rooms"].get(r, [])
+        from . import conversation_view as inbox
+        check(not any(inbox.pending(m) for m in rows), "Review open requests first.")
         check(r not in trash and (kind in ("dm","group") or r in topics.index(s)), "General stays available.")
         check((rows[-1]["id"] if rows else "") == mid, "New activity. Open this chat again before deleting.")
         check(not any(m.get("status") in ("waiting","answering") for m in rows), "Wait for pending replies.")
@@ -55,7 +57,7 @@ def tidy(s, r, action, mid=""):
         m = next((m for m in rows if m["id"] == mid and discussion(m)), None)
         check(
             m
-            and (m.get("attention") or m.get("review") or "?" in discussion(m)["text"]),
+            and not m.get("request") and (m.get("attention") or m.get("review")),
             "Choose a request.",
         )
         m.update(resolved=True, seen=True)
@@ -66,7 +68,6 @@ def tidy(s, r, action, mid=""):
         return {}
     check(action == "clear", "Unknown chat action.")
     visible = displayed(rows)
-    answered = {m.get("reply_to") for m in visible if m["author"] == "captain"}
     keep = {
         m["parent"] or m["id"]
         for m in visible
@@ -74,12 +75,7 @@ def tidy(s, r, action, mid=""):
         or topics.outstanding(m)
         or m.get("status") in ("waiting", "answering")
         or (m.get("review") and not m.get("resolved"))
-        or (
-            m["author"] != "captain"
-            and "?" in m["text"]
-            and not m.get("resolved")
-            and m["id"] not in answered
-        )
+        or m.get("request", {}).get("state") in ("open", "earlier")
     }
     count = 0
     for m in rows:
@@ -205,7 +201,7 @@ def history(s, pid, kind, key):
     return dict(rows=sorted(rows, key=lambda x: x["at"], reverse=True))
 
 
-def say(s, j, text, attention=False):
+def say(s, j, text, attention=False, decision=None):
     from . import conversations as c, topics
 
     x = s.get("_operations", {}).get("plans", {}).get(j.get("assignment"))
@@ -225,4 +221,6 @@ def say(s, j, text, attention=False):
         attention=attention,
         mention=attention,
     )
+    from . import conversation_view
+    conversation_view.leader_message(s, r, msg, decision or {})
     topics.after_reply(s, r, {}, msg, p, work_update=True)

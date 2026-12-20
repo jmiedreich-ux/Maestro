@@ -1,6 +1,7 @@
 """Project delivery cards and Captain-facing conversation states."""
 import re
 from model import check
+from . import conversation_view as inbox
 
 def publish(s, cohort, receipt):
     from . import conversations as c, topics
@@ -52,9 +53,6 @@ def publish(s, cohort, receipt):
                   branch=branch.removeprefix("refs/heads/"),commit=commit,signed=signed,
                   team=contributors,notes=notes,at=entry["at"],closed=False)
         text=f"Sprint {number} completed · {title}. {summary} {delivery}. "+("Deferred or limited: "+" ".join(notes) if notes else "")
-        for m in rows:
-            if m.get("assignment") in {v["id"] for v in items} and m.get("attention"):
-                m["resolved"]=True
         post=c.append(s,room,lead,text[:3000])
         post.update(completion=card,assignment=items[0]["id"],attention=False,mention=False)
         if topic:
@@ -75,11 +73,10 @@ def acknowledge(s,room,mid):
     if topic:
         check(not any(x.get("room")==room and x["state"]!="Completed" for x in operations.book(s)["plans"].values()),"Finish related work first.")
         check(not topics.overview(s,room,topic)["working"],"Wait for the team to finish replying.")
-        check(not any(decision(p,m) and m["at"]>msg["at"] for m in rows),"Respond to the Leader first.")
+        check(not any(inbox.pending(m) for m in rows),"Respond to the Leader first.")
         check(not any(m.get("completion") and m["at"]>msg["at"] for m in rows),"Open the latest completion.")
         topic.update(state="Completed",version=topic["version"]+1)
         for m in rows:
-            m.update(seen=True,resolved=True)
             if m.get("completion"):
                 m["completion"]["closed"]=True
     msg.update(seen=True,resolved=True)
@@ -88,9 +85,7 @@ def acknowledge(s,room,mid):
 
 
 def decision(p,m):
-    return (m["author"]==p["lead"] and not m.get("system") and not m.get("resolved")
-            and not m.get("feedback",{}).get("dismissed") and not m.get("cleared")
-            and m.get("attention"))
+    return m.get("request", {}).get("state") == "open" and not m.get("cleared")
 
 
 def signals(s):
@@ -108,12 +103,11 @@ def signals(s):
         work=[v for v in plans.values() if v["project"]==pid and (v.get("room") or "channel."+pid+".general")==room]
         active=any(v["state"] in ("Active","Reviewing","Reviewed","Integrating","Publishing") for v in work)
         card=next((m for m in reversed(rows) if m.get("completion") and not m.get("cleared")),None)
-        ask=next((m for m in reversed(rows) if decision(p,m) and (not card or m["at"]>card["at"])
-                  and plans.get(m.get("assignment"),{}).get("state")!="Completed"),None)
-        if info.get("state")=="Completed":
+        asks = [m for m in rows if decision(p, m)]
+        if asks:
+            label,m="Needs you",asks[-1]
+        elif info.get("state")=="Completed":
             label,m="Closed",card
-        elif ask:
-            label,m="Needs you",ask
         elif active and card and any(v["state"] in ("Active","Reviewing","Integrating","Publishing") and v.get("started",v["created"])>card["at"] for v in work):
             label,m="Working",None
         elif card and not card["completion"]["closed"]:
@@ -124,6 +118,6 @@ def signals(s):
             label,m="Closed",card
         else:
             continue
-        result[room]=dict(label=label,id=m["id"] if m else "",at=m["at"] if m else 0,
+        result[room]=dict(label=label, requests=len(asks),id=m["id"] if m else "",at=m["at"] if m else 0,
                           parent=m.get("parent","") if m else "",project=pid)
     return result

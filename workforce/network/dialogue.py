@@ -54,7 +54,7 @@ def ask(turn, tools, *, read=False):
             github_link.enrich(context, data["github_read"])
             return ask(turn, tools, read=True)
         metadata = {
-            k: data[k] for k in ("action", "needs_decision", "reply_agent") if k in data
+            k: data[k] for k in ("action", "needs_decision", "decision_id", "decision_changed", "decision_state", "reply_agent") if k in data
         }
         if "maestro" in context:
             proposal = data.get("proposal")

@@ -1,0 +1,89 @@
+"""Replay actual project discussion on a disposable in-memory copy.
+
+Run from workforce with python -m network.verify_conversation_view PATH_TO_OFFICE_DB.
+No writes to the office, provider calls, messages or agent dispatch.
+"""
+import json
+import sqlite3
+import sys
+from contextlib import closing
+from copy import deepcopy
+from pathlib import Path
+
+from . import conversations as chat, conversation_view as inbox, closeout, project_chat
+
+
+def verify(s):
+    workspace = chat.book(s)
+    prompts = [(r, m) for r, rows in workspace["rooms"].items()
+               if r.startswith("channel.") for m in rows
+               if m.get("attention") and not m.get("cleared") and not m.get("system")
+               and m["author"] == s["projects"][r.split(".")[1]]["lead"]]
+    if not prompts:
+        raise ValueError("A real Leader question is required to exercise this path.")
+    r, original = prompts[-1]
+    pid = r.split(".")[1]
+    records = workspace["rooms"][r]
+    baseline = deepcopy((s["jobs"], s["_operations"]))
+    flags = {m["id"] for room,m in prompts if not m.get("resolved") and not m.get("request")
+             and not m.get("feedback", {}).get("dismissed")
+             and s["projects"][room.split(".")[1]]["status"]!="archived"}
+    summary = chat.summary(s)
+    assert flags <= {q["message"] for q in summary["requests"] if q["state"]=="earlier"}
+    assert not flags.intersection(x["id"] for x in summary["alerts"])
+    assert [x["id"] for x in inbox.project(s, r, records)] == [x["id"] for x in project_chat.displayed(records)]
+    before = deepcopy(workspace["rooms"])
+    # Capture a page boundary before the last actual message arrived.
+    tail = records[-2]["id"]
+    mark = dict(action="read", scope="room", room=r, project=pid,
+                tails={r:tail}, operation=chat.uid())
+    a = inbox.operate(s, mark)
+    assert inbox.operate(s, mark) == a
+    assert records[-1] == before[r][-1]
+    assert all(workspace["rooms"][k]==v for k,v in before.items() if k!=r)
+    assert summary["requests"] == chat.summary(s)["requests"]
+    undo = inbox.operate(s, dict(action="undo", operation=mark["operation"]))
+    assert undo["changed"] == a["changed"] and workspace["rooms"] == before
+    print("Read boundary, scope, retry, undo and legacy flags passed.")
+    # Replay a real question and the same reply arriving as an update.
+    item = deepcopy(original)
+    item.pop("request", None)
+    item.update(id=chat.uid(), seen=False, resolved=False)
+    records.append(item)
+    inbox.leader_message(s, r, item, {})
+    first = chat.summary(s)
+    ident = item["id"]
+    assert any(q["id"]==ident for q in first["alerts"])
+    assert closeout.signals(s)[r]["label"]=="Needs you"
+    later = deepcopy(item)
+    later.pop("request")
+    later["id"] = chat.uid()
+    records.append(later)
+    inbox.leader_message(s,r,later,dict(decision_id=ident))
+    second = chat.summary(s)
+    assert first["rooms"][r]["unread"] == second["rooms"][r]["unread"]
+    assert later["request"]["alert"] == ident and later["request"]["version"]==2
+    assert len([q for q in second["requests"] if q["id"] == ident]) == 1
+    close = dict(action="close",scope="room",room=r,project=pid,selected={ident:1},operation=chat.uid())
+    assert inbox.operate(s, close)["skipped"]==1
+    close.update(selected={ident:2},operation=chat.uid())
+    assert inbox.operate(s, close)["changed"]==1
+    replay = deepcopy(original)
+    replay.pop("request", None)
+    replay.update(id=chat.uid(), seen=False, resolved=False)
+    records.append(replay)
+    inbox.leader_message(s,r,replay,dict(decision_id=ident))
+    assert not replay.get("request") and not inbox.pending(later)
+    assert inbox.operate(s, dict(action="undo",operation=close["operation"]))["changed"]==1
+    assert inbox.pending(later) and not later["request"]["alert"]
+    inbox.disposition(s,r,original["author"],dict(decision_id=ident,decision_state="answered"))
+    assert not inbox.pending(later)
+    assert (s["jobs"],s["_operations"])==baseline
+    print("Leader request, single alert, versioned updates, stale closure, undo and answer passed.")
+
+
+if __name__ == "__main__":
+    uri = Path(sys.argv[1]).resolve().as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as db:
+        state = json.loads(db.execute("SELECT data FROM state").fetchone()[0])
+    verify(state)

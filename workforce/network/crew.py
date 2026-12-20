@@ -235,7 +235,7 @@ def run(bundle, root, tools, beat, write=False):
                 "assignments",
                 "reassign",
                 "lesson",
-                "recovery", "project_message", "needs_decision",
+                "recovery", "project_message", "needs_decision", "decision_id", "decision_changed", "decision_state",
                 "fabric_return",
             )
         }

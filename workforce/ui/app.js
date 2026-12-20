@@ -125,13 +125,15 @@ const badge = (j) =>
 function projectRow(p) {
   const unread=window.talk?.updates(p.id)||0;
   const cue=window.talk?.projectCue(p.id);
+  const asks=(state.talk?.requests||[]).filter(q=>q.project===p.id&&q.state==="open");
+  const review=asks.length>1?' data-talk="read-requests" data-value="'+esc(p.id)+'"':"";
   const target=cue?window.talk.chatPath(cue[0]):p.id;
   const plans=Object.values(state.operations?.plans||{}).filter(x=>x.project===p.id);
   const due=(state.talk?.deferred||[]).filter(x=>x.project===p.id&&x.attention).length;
   const n = vals(P).indexOf(p),
     jobs = J.filter((j) => j.project === p.id),
     pending = jobs.filter((j) => j.state === "queued").length;
-  return `<a class="line" href="#${esc(target)}">${square(["layers", "timer", "panels-top-left", "box", "orbit"][n % 5], n % 5)}<div class="grow"><h3 class="project-chat-title"><span class="truncate">${esc(p.name)}</span>${unread?'<span class="tc-count" aria-label="'+unread+' unread messages">'+unread+'</span>':""}</h3><small class="truncate">${esc(A[p.lead].name)} leads · ${due?due+" deferred due · ":""}${window.talk?plans.length+(plans.length===1?" assignment":" assignments"):jobs.length+" assignments"}</small></div><div class="stack">${p.team
+  return `<a class="line" ${review} href="#${esc(target)}">${square(["layers", "timer", "panels-top-left", "box", "orbit"][n % 5], n % 5)}<div class="grow"><h3 class="project-chat-title"><span class="truncate">${esc(p.name)}</span>${unread?'<span class="tc-count" aria-label="'+unread+' unread messages">'+unread+'</span>':""}</h3><small class="truncate">${esc(A[p.lead].name)} leads · ${due?due+" deferred due · ":""}${window.talk?plans.length+(plans.length===1?" assignment":" assignments"):jobs.length+" assignments"}</small></div><div class="stack">${p.team
     .slice(0, 4)
     .map((x) => avatar(A[x]))
     .join(
@@ -516,7 +518,7 @@ function paint() {
       'More</summary>'+extra.map(navLink).join("")+'</details>');
   }else $("#nav").innerHTML=Object.keys(pages).map(navLink).join("");
   window.leaderDesk?.nav();
-  const projectNews=window.talk?window.talk.dueCount()+vals(P).reduce((n,p)=>n+window.talk.updates(p.id),0):0;
+  const projectNews=window.talk?vals(P).reduce((n,p)=>n+window.talk.updates(p.id),0):0;
   if(projectNews)$('#nav a[href="#projects"]')?.insertAdjacentHTML("beforeend",'<span class="tc-count">'+projectNews+'</span>');
   livePatch($("#rail"),
     '<div class="kicker">Shortcuts</div>' +
@@ -548,6 +550,7 @@ function paint() {
         btn("project", "New project", "plus", "primary"),
       ) +
       tabs(["all", "active", "paused", "archived"]) +
+      (window.talk?'<div class="read-projects">'+window.talk.reading.cmd("read","Mark all projects as read","projects","link")+'</div>':"") +
       '<div class="panel">' +
       (vals(P)
         .filter((p) => filter === "all" || p.status === filter)

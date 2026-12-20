@@ -171,6 +171,8 @@ def packet(s, x, j, out):
         and (r.get("job") in x["jobs"] or r.get("leader_scope") == x["id"])
     ][-6:]
     room = x.get("room") or c.project_room(p["id"])
+    from . import conversation_view
+    out["leader_instructions"] += conversation_view.instructions(s, room)
     out["project_discussion"] = [
         dict(author=m["author"], text=m["text"], status=m.get("status"))
         for m in c.project_chat.displayed(c.book(s)["rooms"].get(room, []))[-16:]
@@ -189,7 +191,7 @@ def packet(s, x, j, out):
 
 
 
-def public(s, j, text, attention):
+def public(s, j, text, attention, decision=None):
     from . import conversations as c, topics
 
     p = s["projects"][j["project"]]
@@ -203,6 +205,8 @@ def public(s, j, text, attention):
         attention=attention,
         mention=attention,
     )
+    from . import conversation_view
+    conversation_view.leader_message(s, room, msg, decision or {})
     topics.after_reply(s, room, {}, msg, p, work_update=True)
 
 
@@ -236,6 +240,9 @@ def attach(s, x, j, children, d):
         )
         return
     check(j.get("leader_turn"), "Wrong project Leader.")
+    from . import conversation_view, conversations
+    if not (d.get("needs_decision") or isinstance(request, dict) and request.get("question")):
+        conversation_view.disposition(s, x.get("room") or conversations.project_room(x["project"]), j["agent"], d)
     requested = list(d.get("assignments") or []) if d.get("ok") else []
     check(len(requested) == len(children), "Unmatched delegation.")
     for child, req in zip(children, requested):
@@ -266,7 +273,7 @@ def attach(s, x, j, children, d):
     question = decision.get("question")
     x["needs_decision"]=bool(isinstance(question,str) and question.strip() or d.get("needs_decision") is True)
     if isinstance(question, str) and question.strip():
-        public(s,j,question,True)
+        public(s,j,question,True, {**decision, **d})
     busy = children or any(v["state"] in ("queued", "running") for v in jobs(s,x))
     if busy and action not in ("review","work","continue"):
         return

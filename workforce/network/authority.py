@@ -217,6 +217,9 @@ def apply(s, p, r, m, actor, request):
         check(op == "close", "Unknown project action.")
         result = "Conversation closed."
     if close or op == "close":
+        from . import conversation_view
+        check(not any(conversation_view.pending(v) for v in s["_talk"]["rooms"][r]),
+              "This conversation still has a Captain request.")
         check(
             not any(j["state"] in ("running", "queued") for j in topics.jobs(s, r)),
             "Active work still uses this conversation.",
@@ -243,7 +246,6 @@ def apply(s, p, r, m, actor, request):
     if close or op == "close":
         item.update(state="Completed", version=item["version"] + 1)
         for row in s["_talk"]["rooms"][r]:
-            row.update(resolved=True, seen=True)
             if row.get("completion"):
                 row["completion"]["closed"] = True
     m["work_receipt"] = receipt

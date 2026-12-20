@@ -344,7 +344,7 @@ def route(store, s, owner, request, artifact=None):
             k: v
             for k, v in d.items()
             if k
-            in ("id", "lease", "result", "ok", "lesson", "checkpoint", "fabric_return", "recovery", "project_message", "needs_decision", "assignments", "reassign", "rules")
+            in ("id", "lease", "result", "ok", "lesson", "checkpoint", "fabric_return", "recovery", "project_message", "needs_decision", "decision_id", "decision_changed", "decision_state", "assignments", "reassign", "rules")
         }
         if job.get("paths") and (d.get("ok") or artifact) and job["state"] == "running" and artifact is not False:
 

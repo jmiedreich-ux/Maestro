@@ -9,7 +9,7 @@ import threading
 import time
 from pathlib import Path
 from model import check
-from .closeout import signals
+from .conversation_view import requests as leader_requests
 
 def encode(data):
     return base64.urlsafe_b64encode(data).decode().rstrip("=")
@@ -96,18 +96,19 @@ class Alerts:
         class Direct(Session):
             def post(self,*args,**kwargs):
                 return super().post(*args,**kwargs,allow_redirects=False)
-        for room,v in signals(state).items():
-            if v["label"] not in ("Completed","Needs you") or time.time()-v["at"]>86400:
+        for v in leader_requests(state):
+            room = v["room"]
+            if v["state"] != "open" or not v["alert"] or time.time()-v["alerted"]>86400:
                 continue
             pid=v["project"]
             project=state["projects"][pid]
-            payload=dict(title="Sprint completed" if v["label"]=="Completed" else "Decision needed",
-                         body=project["name"],route=pid+"/conversation/"+room.split(".")[2]+"/focus/"+v["id"],id=v["id"])
+            payload=dict(title="Decision needed",
+                         body=project["name"],route=pid+"/conversation/"+room.split(".")[2]+"/focus/"+v["message"],id=v["id"])
             for url,sub,since in devices:
-                if since>v["at"] or self.stop.is_set():
+                if since>v["alerted"] or self.stop.is_set():
                     continue
                 with self.db() as db:
-                    if db.execute("select 1 from sent where url=? and mid=?",(url,v["id"])).fetchone():
+                    if db.execute("select 1 from sent where url=? and mid=?",(url,v["alert"])).fetchone():
                         continue
                     if not db.execute("select 1 from devices where url=?",(url,)).fetchone():
                         continue
@@ -123,5 +124,5 @@ class Alerts:
                         db.execute("delete from devices where url=?",(url,))
                         db.execute("delete from sent where url=?",(url,))
                     elif 200<=status<300:
-                        db.execute("insert or ignore into sent values(?,?,?)",(url,v["id"],time.time()))
+                        db.execute("insert or ignore into sent values(?,?,?)",(url,v["alert"],time.time()))
                         db.execute("delete from sent where at<?",(time.time()-172800,))

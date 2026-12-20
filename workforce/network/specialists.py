@@ -1296,7 +1296,7 @@ def oversight(s,p,x,*,forward=False):
         for member in ("dee",lead):
             if member not in item["members"]:
                 item["members"].append(member)
-        item.update(state="Active",version=item["version"]+1)
+        item.update(version=item["version"]+1)
     msg=c.append(s,dest,"dee",note)
     msg.update(oversight=x["id"],mention=False,attention=False)
     x["handoff"]=dict(key=key,room=dest,message=msg["id"],leader=lead)

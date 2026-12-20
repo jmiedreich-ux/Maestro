@@ -28,7 +28,7 @@ CHANNELS = (
     "decisions",
     "standup",
 )
-from . import authority, settings_files
+from . import authority, settings_files, conversation_view as inbox
 
 
 def scope(s, room, write=False):
@@ -174,23 +174,26 @@ def routine_ids(rows):
 def summary(s):
     from . import closeout
     data = book(s)
+    inbox.migrate(s)
     # Every project has one shared room, even before its first message.
     rooms = {project_room(pid): dict(last=0, unread=0) for pid in s["projects"]}
     for room, rows in data["rooms"].items():
         if not rows:
             continue
         raw = rows
-        if room.startswith("channel."):
-            rows = project_chat.displayed(raw)
-        unseen = [m for m in rows if not m["seen"]]
-        latest = rows[-1] if rows else None
+        rows = inbox.project(s, room, raw)
+        main = [m for m in rows if not inbox.quiet(m)]
+        unseen = [m for m in main if not m["seen"]]
+        latest = main[-1] if main else None
         rooms[room] = dict(
             leader_turns={m["id"]:s["jobs"][m["leader_job"]]["state"] for m in rows
                           if m.get("leader_job") in s["jobs"] and s["jobs"][m["leader_job"]]["state"] in ("queued","running")},
             tail=raw[-1]["id"],
+            view_revision=data.get("view_revision", 0),
+            team_unread=sum(not m["seen"] and inbox.quiet(m) for m in rows),
             preview=memory.clip(memory.effective(latest), 110) if latest else "",
             speaker=latest["author"] if latest else "",
-            last=rows[-1]["at"] if rows else 0,
+            last=latest["at"] if latest else 0,
             version=topics.index(s).get(room, {}).get("version", 0),
             feedback=sum(m.get("feedback", {}).get("version", 0) for m in rows),
             cleared=sum(bool(m.get("cleared")) for m in raw),
@@ -203,28 +206,9 @@ def summary(s):
             ),
         )
     return dict(
-        alerts=sorted(
-            [
-                dict(
-                    room=r,
-                    id=m["id"],
-                    author=m["author"],
-                    parent=m["parent"],
-                    at=m["at"],
-                )
-                for r, rows in data["rooms"].items()
-                for m in rows
-                if not m["seen"]
-                and m["mention"]
-                and (
-                    not r.startswith("channel.")
-                    or project_chat.discussion(m)
-                    and not m.get("cleared")
-                )
-            ],
-            key=lambda x: x["at"],
-            reverse=True,
-        )[:30],
+        alerts=[dict(q, id=q["message"]) for q in inbox.requests(s)
+                if q["state"] == "open" and q["alert"]],
+        requests=list(inbox.requests(s, include_closed=True)),
         deferred=deferred.summary(s),
         trash={r:v["title"] for r,v in data.get("trash",{}).items()},
         signals=closeout.signals(s),rooms=rooms,
@@ -340,6 +324,7 @@ def owner(s, op, d):
         )
         shared = kind in ("channel", "group")
         if op == "history":
+            rows = inbox.project(s, room, rows)
             end = len(rows)
             if d.get("before"):
                 end = next(
@@ -353,7 +338,7 @@ def owner(s, op, d):
                     view in (None, "discussion", "activity"),
                     "Choose project discussion",
                 )
-                routine = routine_ids(rows)
+                routine = routine_ids(data["rooms"][room])
                 selected = (
                     project_chat.displayed(selected) if view != "activity" else []
                 )
@@ -376,6 +361,7 @@ def owner(s, op, d):
             for m in rows:
                 if m["id"] in ids:
                     m["seen"] = True
+                    m.pop("read_by", None)
             return {}
         if op in ("resend", "cancelReply"):
             m = require_entry({x["id"]: x for x in rows}, d["id"])
@@ -810,6 +796,8 @@ def claim(s, actor, out):
     if kind=="channel":
         ctx["participants_by_id"]={a:topics.label(s,a) for a in topics.roster(s,p) if topics.capable(s,a)}
         authority.offer(s,p,room,m,actor,ctx)
+        if actor == p["lead"]:
+            turn["instructions"] += inbox.instructions(s, room)
     if agent["role"]=="Leader" and (not p or actor==p["lead"]):
         ctx["live_projects"]=live_facts(s,room,actor,p)
         if p:
@@ -904,6 +892,7 @@ def answer(s, actor, d):
         if receipt and (d["action"].get("close") or receipt["op"]=="close"):
             msg.update(resolved=True,seen=True,attention=False,mention=False)
             msg.pop("reply_agent",None)
+        inbox.leader_message(s, room, msg, d, m)
         topics.after_reply(s,room,m,msg,p)
     elif kind=="group":
         if recipient in book(s)["groups"][key]["members"]:
@@ -1002,6 +991,16 @@ from . import agent_files, leader_session
 class Workspace(model.Store):
     def transition(self, s, actor, op, d):
         s.setdefault("_specialists", {})
+        inbox.migrate(s)
+        if op in ("inbox", "recap_snapshot"):
+            if actor:
+                raise PermissionError
+            if op == "recap_snapshot":
+                from . import recap
+                return recap.snapshot(s, d)
+            result = inbox.operate(s, d)
+            book(s)["view_revision"] = book(s).get("view_revision", 0) + 1
+            return result
         if op in ("machine_call", "machine_register", "machine_developer"):
             from . import machines
 
@@ -1121,11 +1120,7 @@ class Workspace(model.Store):
         if not actor and op == "report_feedback":
             return report_feedback(s, d)
         if not actor and op == "defer":
-            result = deferred.change(s, d)
-            if d["action"] == "save" and d.get("room") in topics.index(s):
-                deferred.source(s, d["room"], d["message"])["resolved"] = True
-                topics.index(s)[d["room"]]["version"] += 1
-            return result
+            return deferred.change(s, d)
         if not actor and op == "entry":
             m = deferred.source(s, d["room"], d["message"])
             return dict(
@@ -1238,7 +1233,7 @@ class Workspace(model.Store):
             )
             msg = deferred.source(s, r, d["message"])
             s["jobs"][out["id"]]["room"] = r
-            msg.update(resolved=True, linked_job=out["id"])
+            msg.update(linked_job=out["id"])
             topics.index(s)[r]["version"] += 1
         if actor and op == "finish":
             origin = s["jobs"][d["id"]].get("room")
@@ -1565,7 +1560,7 @@ class Workspace(model.Store):
             if (isinstance(d.get("project_message"),str) and d["project_message"].strip()
                     and len(d["project_message"])<=3000):
                 project_chat.say(s,j,field(d,"project_message",3000),
-                    d.get("needs_decision") is True and s["projects"][j["project"]]["lead"]==actor)
+                    d.get("needs_decision") is True and s["projects"][j["project"]]["lead"]==actor, d)
         return out
 
     def run(self, op, d, key=None, *, local=None):

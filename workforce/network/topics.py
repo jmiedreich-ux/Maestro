@@ -3,7 +3,7 @@
 import json
 import time
 from model import check, field, uid
-from . import context as memory, specialists as sp
+from . import context as memory, specialists as sp, conversation_view as inbox
 
 
 def index(s):
@@ -89,7 +89,7 @@ def overview(s, r, item):
 
     rows = displayed(s["_talk"]["rooms"].get(r, []))
     linked = jobs(s, r)
-    alerts = [m for m in rows if outstanding(m)]
+    alerts = [m for m in rows if m.get("request", {}).get("state") == "open"]
     working = [
         label(s, m["target"])
         + (" is responding" if m["status"] == "answering" else " · reply queued")
@@ -111,7 +111,7 @@ def overview(s, r, item):
     status = (
         state
         if state in ("Completed", "Deferred")
-        else "Needs attention"
+        else "Needs you"
         if alerts
         else "Working"
         if working
@@ -170,7 +170,11 @@ def brief(s, r, until=None):
 
 
 def close_reason(s,r,working):
-    # Closing a thread does not finish, reject or cancel any assignment.
+    if any(inbox.pending(m) for m in s["_talk"]["rooms"].get(r, [])):
+        return "Review open requests first"
+    if any(x.get("room") == r and x["state"] != "Completed"
+           for x in s.get("_operations", {}).get("plans", {}).values()):
+        return "Work still uses this conversation"
     return "Work or reply pending" if working else ""
 
 
@@ -207,7 +211,7 @@ def operation(s, d):
         source = c.deferred.source(s,r,d["message"]) if d.get("message") else None
         x = g.chat_plan(s,p,r,field(d,"text",6000),d["state"],d.get("paths",[]))
         if source and x["jobs"]:
-            source.update(resolved=True, linked_job=x["jobs"][0])
+            source.update(linked_job=x["jobs"][0])
         if item:
             item.update(state="Active",version=item["version"]+1)
         return dict(room=r,assignment=x["id"])
@@ -243,12 +247,9 @@ def operation(s, d):
             state in ("Active", "Completed", "Waiting", "Deferred"), "Select a state."
         )
         if state == "Completed":
-            check(
-                not overview(s, r, item)["working"],
-                "Wait for active work and replies to finish.",
-            )
-            for m in c.book(s)["rooms"].get(r,[]):
-                m.update(resolved=True, seen=True)
+            reason = overview(s, r, item)["close_reason"]
+            check(not reason, reason)
+            for m in c.book(s)["rooms"].get(r, []):
                 if m.get("completion"):
                     m["completion"]["closed"]=True
         item["state"] = state
@@ -257,13 +258,9 @@ def operation(s, d):
         check(m, "Message unavailable.")
         if action == "decision":
             m["decision"] = not m.get("decision")
-            if m["decision"]:
-                m["resolved"] = True
         else:
-            check(action in ("resolve", "flag"), "Select a message action.")
-            m.update(
-                resolved=action == "resolve", attention=action == "flag", seen=True
-            )
+            check(action == "resolve" and not m.get("request"), "Use Review requests.")
+            m.update(resolved=True, attention=False)
     item["version"] += 1
     return dict(room=r)
 
@@ -280,10 +277,10 @@ def post(s, p, r, d, quoted, initial=None):
             targets = initial
         elif d.get("target"):
             targets = [d["target"]]
+        elif quoted and not quoted.get("system") and quoted["author"] != "captain":
+            targets = [p["lead"] if inbox.pending(quoted) else quoted["author"]]
         elif item or r==c.project_room(p["id"]):
             targets=[p["lead"]]
-        elif quoted and not quoted.get("system") and quoted["author"] != "captain":
-            targets = [quoted["author"]]
         else:
             targets = []
     check(
@@ -295,7 +292,7 @@ def post(s, p, r, d, quoted, initial=None):
     )
     if quoted:
         msg["reply_to"] = quoted["id"]
-        quoted["resolved"] = True
+        # A follow-up question is not an answer or approval.
     if item:
         item["state"] = "Active"
         for a in targets:
@@ -428,7 +425,7 @@ def special_reply(s, d):
                 return True
             m["status"] = "answered"
             reply = c.append(s, r, a, text[:3000], m["parent"])
-            reply.update(reply_to=m["id"], mention=True)
+            reply.update(reply_to=m["id"], mention=m["author"]=="captain" or not r.startswith("channel."))
             if r.startswith("channel."):
                 target=d.get("agent_data",{}).get("reply_agent")
                 if isinstance(target,str) and target in roster(s,p):

@@ -67,6 +67,28 @@ class Post(BaseModel):
     intent: Literal["Discuss", "Suggest"] = "Discuss"
 
 
+class Inbox(BaseModel):
+    action: Literal["read", "undo", "close", "reopen", "follow", "record"]
+    scope: Literal["room", "project", "projects", "private"] = "room"
+    room: str = ""
+    project: str = ""
+    operation: str = Field("", max_length=64)
+    tails: dict[str, str] = Field(default_factory=dict)
+    selected: dict[str, int] = Field(default_factory=dict)
+    message: str = ""
+    follow: bool = False
+    record: bool = True
+
+
+class Summary(BaseModel):
+    scope: Literal["room", "project"]
+    room: str = ""
+    project: str = ""
+    window: Literal["day", "week", "since", "unread"]
+    since: float = 0
+    operation: str = Field(min_length=12, max_length=64)
+
+
 class Read(BaseModel):
     ids: list[str] = Field(max_length=1000)
 
@@ -99,6 +121,25 @@ class File(BaseModel):
 def mount(api, store):
     def change(op, **d):
         return store.run(op, d)
+
+    from .recap import Summaries
+    summaries = Summaries(store)
+
+    @api.post("/conversations/inbox")
+    def inbox(d: Inbox):
+        return change("inbox", **d.model_dump())
+
+    @api.post("/conversations/summaries")
+    def summarize(d: Summary):
+        return summaries.start(d.model_dump())
+
+    @api.get("/conversations/summaries/{key}")
+    def summary(key: str):
+        return summaries.read(key)
+
+    @api.delete("/conversations/summaries/{key}")
+    def cancel_summary(key: str):
+        return summaries.read(key, cancel=True)
 
     @api.post("/projects/{project}/catchup/{leader}", status_code=201)
     def catchup(project: str, leader: str):
