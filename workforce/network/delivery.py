@@ -174,7 +174,7 @@ def run(cfg, root, bundle, beat):
     config = dict(
         cfg,
         **spec,
-        command=engines.command(spec, tools),
+        command=engines.command(spec, tools, bundle.get("cli_options")),
         timeout=max(1, execution["deadline"] - time.time()),
     )
     from . import development, crew

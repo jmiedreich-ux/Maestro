@@ -325,7 +325,7 @@ def validate(policy, models, efforts, consent):
             )
 
 
-def invoke(name, effort, prompt, source, images=()):
+def invoke(name, effort, prompt, source, images=(), runtime_options=None):
     provider, model = name.split(" / ", 1)
     info = metadata(True)
     name = info["aliases"].get(name, name)
@@ -337,7 +337,19 @@ def invoke(name, effort, prompt, source, images=()):
         name in levels and (not effort or effort in levels[name]), "Model unavailable."
     )
     tools = engines.discover()
-    if provider == "Codex":
+    if runtime_options is not None:
+        tool="Codex CLI" if provider=="Codex" else "Claude Code CLI"
+        flags=engines.native_flags(tool,runtime_options.get(tool,{}))
+        if provider=="Codex":
+            cmd=[tools[tool],"exec","--skip-git-repo-check","--ephemeral","--json",*flags,"--model",model]
+            if effort:
+                cmd+=["-c","model_reasoning_effort="+json.dumps(effort)]
+            cmd+=["-"]
+        else:
+            cmd=[tools[tool],"-p","--no-session-persistence","--output-format","json",*flags,"--model",model]
+            if effort:
+                cmd+=["--effort",effort]
+    elif provider == "Codex":
         cmd = [
             tools["Codex CLI"],
             "exec",

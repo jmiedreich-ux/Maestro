@@ -1605,6 +1605,10 @@ class Workspace(model.Store):
             if out.get("mode") == "running":
                 deferred.deliver(s, actor)
             claim(s, actor, out)
+            if "conversation" in out:
+                from . import machines
+                turn=out["conversation"]
+                turn["cli_options"]=machines.settings_for(s,actor,turn["route"]["runtime"])
             if "conversation" in out and getattr(self, "library", None):
                 ctx = out["conversation"]["context"]
                 ctx["operations"] = handbooks.core(s, actor)
@@ -1763,6 +1767,11 @@ class Workspace(model.Store):
                 sorted(rows, key=lambda x: x["at"]), out["job"]["task"], 6
             )
             governance.claim(s, out)
+            if "execution" in out:
+                from . import machines
+                runtime=out["execution"]["route"]["runtime"]
+                out["cli_options"]=machines.settings_for(s,actor,runtime)
+                out["job"]["cli_options"]=out["cli_options"]
             from . import reliability
 
             managed = operations.book(s)["plans"].get(out["job"].get("assignment"))

@@ -71,6 +71,8 @@ def context(s, lib, k):
         ]
     from . import handbooks, agent_files
     files = agent_files.context(s,k)
+    from . import machines
+    cfg["_runtime_options"]={tool:machines.settings_for(s,k,tool) for tool in ("Codex CLI","Claude Code CLI")}
     cfg["memory"] = files["Memory.md"]
     return dict(
         cfg, agent_files=files,

@@ -40,7 +40,120 @@ def validate(route):
     return dict(runtime=runtime, model=model, level=level)
 
 
-def command(route, tools):
+# Empty options deliberately leave CLI permission and tool policy to the host.
+OPTIONS = {
+    "Codex CLI": {
+        "sandbox": ("read-only", "workspace-write"),
+        "approval": ("on-request", "never", "review"),
+        "network": ("on", "off"),
+        "search": ("disabled", "cached", "live"),
+        "agents": ("on", "off"),
+        "shell": ("on", "off"),
+        "apps": ("on", "off"),
+        "hooks": ("on", "off"),
+        "summary": ("auto", "concise", "detailed", "none"),
+        "profile": "profile",
+    },
+    "Claude Code CLI": {
+        "prompts": ("none",),
+        "permission": ("manual", "auto", "acceptEdits", "plan", "dontAsk"),
+        "tools": ("default", "inspect", "none"),
+        "settings": ("user", "user,project", "user,project,local", "none"),
+        "mcp": ("off",),
+        "skills": ("off",),
+        "browser": ("off",),
+        "budget": "budget",
+    },
+}
+
+
+def validate_options(runtime, options):
+    if not isinstance(options, dict) or runtime not in OPTIONS:
+        raise ValueError("Choose a supported runtime.")
+    for k, v in options.items():
+        allowed = OPTIONS[runtime].get(k)
+        if not isinstance(v, str) or not allowed:
+            raise ValueError("Unknown runtime option.")
+        if allowed == "profile":
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", v):
+                raise ValueError("Enter a local profile name without paths or flags.")
+        elif allowed == "budget":
+            if not re.fullmatch(r"[0-9]{1,6}(?:[.][0-9]{1,2})?", v) or float(v) <= 0:
+                raise ValueError("Enter a positive USD budget with up to two decimals.")
+        elif v not in allowed:
+            raise ValueError("Unsupported value for " + k + ".")
+    if options.get("sandbox") == "read-only" and (
+        options.get("approval") == "review" or options.get("network") == "on"
+    ):
+        raise ValueError(
+            "Read-only mode conflicts with workspace networking or automatic review."
+        )
+    return dict(options)
+
+
+def native_flags(runtime, options):
+    o = validate_options(runtime, options)
+    args = []
+    if runtime == "Codex CLI":
+        if "profile" in o:
+            args += ["--profile", o["profile"]]
+        if o.get("approval") == "review":
+            args += ["--approve-for-me"]
+        else:
+            if "sandbox" in o:
+                args += ["--sandbox", o["sandbox"]]
+            if "approval" in o:
+                args += ["-c", 'approval_policy="' + o["approval"] + '"']
+        for k, setting in (
+            ("search", "web_search"),
+            ("summary", "model_reasoning_summary"),
+        ):
+            if k in o:
+                args += ["-c", setting + '="' + o[k] + '"']
+        if "network" in o:
+            args += [
+                "-c",
+                "sandbox_workspace_write.network_access="
+                + str(o["network"] == "on").lower(),
+            ]
+        for k, feature in (
+            ("agents", "multi_agent"),
+            ("agents", "multi_agent_v2"),
+            ("shell", "shell_tool"),
+            ("apps", "apps"),
+            ("hooks", "hooks"),
+        ):
+            if k in o:
+                args += ["--enable" if o[k] == "on" else "--disable", feature]
+    else:
+        if o.get("prompts") == "none":
+            args += ["--permission-prompts", "none"]
+        if "permission" in o:
+            args += ["--permission-mode", o["permission"]]
+        if "settings" in o:
+            args += [
+                "--setting-sources",
+                "" if o["settings"] == "none" else o["settings"],
+            ]
+        if "tools" in o:
+            args += [
+                "--tools",
+                {"default": "default", "none": "", "inspect": "Read,Glob,Grep"}[
+                    o["tools"]
+                ],
+            ]
+        if o.get("mcp") == "off":
+            args += ["--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}']
+        if o.get("skills") == "off":
+            args += ["--disable-slash-commands"]
+        if o.get("browser") == "off":
+            args += ["--no-chrome"]
+        if "budget" in o:
+            args += ["--max-budget-usd", o["budget"]]
+    return args
+
+
+def command(route, tools, options=None):
     spec = validate(route)
     name = spec["runtime"]
     if name not in tools:
@@ -51,23 +164,17 @@ def command(route, tools):
         cmd += [
             "exec",
             "--skip-git-repo-check",
-            "--sandbox",
-            "read-only",
             "--ephemeral",
+            *native_flags(name, options or {}),
         ]
         if effort:
             cmd += ["-c", f'model_reasoning_effort="{effort}"']
     elif name == "Claude Code CLI":
-        cmd += ["-p", "--tools", "", "--no-session-persistence"]
+        cmd += ["-p", "--no-session-persistence", *native_flags(name, options or {})]
         if effort:
             cmd += ["--effort", effort]
     else:
-        cmd += [
-            "--approval-mode",
-            "plan",
-            "-p",
-            "Respond to the request supplied on stdin.",
-        ]
+        cmd += ["-p", "Respond to the request supplied on stdin."]
     if spec["model"]:
         cmd += ["--model", spec["model"]]
     if name == "Codex CLI":

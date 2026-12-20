@@ -6,7 +6,7 @@ from pathlib import Path
 from model import check, uid, approved_catalog
 from . import specialists as sp, agent_files
 
-VERSION = "0.9.0"
+VERSION = "0.9.1"
 DEFAULTS = dict(
     corrections=3,
     failures=2,
@@ -337,6 +337,9 @@ def transition(s, lib, op, d):
         act = d.get("action")
         pid = d.get("project", "")
         check(not pid or pid in s["projects"], "Unknown project.")
+        if act=="runtime_settings":
+            from . import machines
+            return machines.runtime_save(s,d)
         if act == "leader_rules":
             check(pid in s["projects"], "Choose a project.")
             return agent_files.save(s,pid,d)

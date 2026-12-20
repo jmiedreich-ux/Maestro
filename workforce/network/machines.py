@@ -41,6 +41,57 @@ def register(s, agent, name):
     return {"id": agent}
 
 
+def runtime_state(s,host):
+    return operations.book(s).get("runtime",{}).get(host,dict(revision=0,defaults={},agents={}))
+
+
+def resolved(config,aid,runtime):
+    options=dict(config["defaults"].get(runtime,{}))
+    options.update(config["agents"].get(aid,{}).get(runtime,{}))
+    return engines.validate_options(runtime,{k:v for k,v in options.items() if v!="native"})
+
+
+def settings_for(s,aid,runtime):
+    if runtime not in engines.OPTIONS:
+        return {}
+    agent=s["agents"].get(aid,{})
+    host="server" if agent.get("local") or aid in ("dee","librarian","reviewer") else agent.get("host_id")
+    return resolved(runtime_state(s,host),aid,runtime) if host else {}
+
+
+def runtime_save(s,d):
+    import copy
+    host=d.get("host")
+    row=next((h for h in hosts(s) if h["id"]==host),None)
+    check(row and row["ready"],"Reconnect the machine before changing its settings.")
+    aid=d.get("agent","")
+    provider=d.get("provider")
+    check(isinstance(aid,str) and (not aid or aid in row["cli_agents"]),"Choose a CLI agent on this machine.")
+    check(isinstance(provider,str) and provider in row["tools"] and provider in engines.OPTIONS,
+          "CLI unavailable on this machine.")
+    cfg=copy.deepcopy(runtime_state(s,host))
+    check(d.get("revision")==cfg["revision"],"Settings changed elsewhere. Refresh before saving.")
+    values=d.get("options")
+    check(isinstance(values,dict) and set(values)<=set(engines.OPTIONS[provider]),"Unknown runtime options.")
+    check(aid or "native" not in values.values(),"Remove a machine setting to use the CLI default.")
+    target=cfg["agents"].setdefault(aid,{}) if aid else cfg["defaults"]
+    if values:
+        target[provider]=values
+    else:
+        target.pop(provider,None)
+        if aid and not target:
+            cfg["agents"].pop(aid,None)
+    for agent in ["",*row["cli_agents"]]:
+        try:
+            resolved(cfg,agent,provider)
+        except ValueError as exc:
+            raise ValueError((s["agents"].get(agent,{}).get("name") or agent or "Machine")+ " · "+str(exc)) from exc
+    cfg["revision"]+=1
+    operations.book(s).setdefault("runtime",{})[host]=cfg
+    operations.log(s,"Runtime settings",row["name"]+" · "+provider+" · "+(aid or "defaults"))
+    return cfg
+
+
 def hosts(s):
     agents = s["agents"]
     local = [a for a in agents.values() if a.get("local")]
@@ -102,6 +153,10 @@ def hosts(s):
         row["catalog"] = model.approved_catalog(s, row["catalog"] or {})
         row["tools"] = list(row["catalog"])
         row["ready"] = row["ready"] and bool(row["tools"])
+        row["runtime_settings"]=runtime_state(s,row["id"])
+        row["cli_agents"]=[aid for aid in row["agents"] if agents[aid].get("runtime") in engines.OPTIONS]
+        if row["id"]=="server":
+            row["cli_agents"]+=["dee","reviewer","librarian"]
         row["busy"] = sum(
             j["state"] == "running" and j["agent"] in row["agents"]
             for j in s["jobs"].values()

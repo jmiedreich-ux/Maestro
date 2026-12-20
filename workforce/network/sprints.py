@@ -20,6 +20,7 @@ FILES = (
     "ui/style.css",
     "model.py",
     "worker.py",
+    "engines.py",
     "relay.py",
     "releases.py",
     "release.json",

@@ -143,3 +143,13 @@ Reply directly to the Leader's question in the project conversation. The reply i
 An agent can request a pull with a structured recovery action named pull and a revision chosen from git_access.private_revisions or head. Its runtime fetches through the project's Git transport and opens an isolated read-only checkout. Private commits stay on the AI Box and travel to a paired Windows runtime through Fabric. Project identity and current membership are rechecked. No credentials are passed to agents. Editing uses a separate authorized worktree.
 
 The Leader coordinates integration and handles conflicts. An explicit merge requires a target branch and the exact list of current task tips. Every assignment included in the operation must have matching Leader sign-off. The Git transport verifies ancestry, refuses a changed target or a conflicting patch, and uses a non-forced atomic push of the integrated revision to the sprint and default branches. GitHub branch protections still apply. An ordinary complete action does not update the default branch. Repository errors and conflicts return to the Leader for resolution. Respect narrower project instructions, including branch-only delivery.
+
+## Native CLI settings in 0.9.1
+
+Machines → Runtime settings selects the machine and CLI. Machine defaults apply to new CLI runs. Individual settings on an agent can inherit, explicitly use the CLI default, or override one option. Reset removes only the selected scope and provider. Agent profiles retain their model and effort choices. Host inventory and local inference do not use CLI settings.
+
+CLI default omits the corresponding launch option. The host CLI, installed configuration and operating system decide permissions. An unattended command can still be denied. Auto and Automatic review are provider-specific choices. Neither grants unconditional access. This page does not forward interactive prompts to a phone.
+
+Codex settings cover the sandbox, approvals, workspace network, web search, subagents, shell, apps, hooks, profile and reasoning summaries. Claude Code settings cover permission mode, tool set, settings sources, MCP, skills, browser integration, unanswered prompts and API budget. Only use installed profiles and options supported by the selected model. Isolation for skill comparisons and host capability discovery remains separate.
+
+The server stores per-machine and per-agent values in workspace operations. Both adapters validate a typed set of options. Model, effort, credentials, project write paths, session identifiers and transport arguments are separate. An options change can start a fresh CLI session. Project handoffs and agent files remain available. User settings do not change running commands.

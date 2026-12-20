@@ -14,6 +14,8 @@ def digest(*values):
 
 def identity(bundle):
     j = bundle["job"]
+    if bundle.get("cli_options"):
+        return digest("runtime-options",identity(dict(bundle,cli_options={})),bundle["cli_options"])
     if j.get("leader_turn"):
         return digest("leader", j["project"], j.get("room"), j["agent"],
                       bundle["session"]["thread"], bundle["execution"]["route"])
@@ -43,36 +45,19 @@ def saved(path, value):
     Path(tmp.name).replace(path)
 
 
-def command(spec, tools, session, write):
-    # Reuse host validation and the chosen effort/model. Never run interactive
-    # permission prompts, unbounded tool modes or a "most recent" session.
-    argv = engines.command(spec, tools)
-    if spec["runtime"] == "Codex CLI":
+def command(spec,tools,session,write,options=None):
+    argv=engines.command(spec,tools,options)
+    if spec["runtime"]=="Codex CLI":
         argv.remove("--ephemeral")
-        argv[argv.index("read-only")] = "workspace-write" if write else "read-only"
-        argv[-1:] = [
-            "--json",
-            "-c",
-            'approval_policy="never"',
-            "-c",
-            "sandbox_workspace_write.network_access=false",
-            "-c",
-            "features.multi_agent=false",
-        ]
+        argv[-1:]=["--json"]
         if session:
-            argv.extend(["resume", str(uuid.UUID(session))])
-        return argv + ["-"]
-    check(spec["runtime"] == "Claude Code CLI", "Unsupported project runtime.")
+            argv+=["resume",str(uuid.UUID(session))]
+        return argv+["-"]
+    check(spec["runtime"]=="Claude Code CLI","Unsupported project runtime.")
     argv.remove("--no-session-persistence")
-    argv += [
-        "--output-format",
-        "json",
-        "--permission-mode",
-        "acceptEdits" if write else "dontAsk",
-    ]
-    argv[argv.index("--tools") + 1] = "Read,Glob,Grep,Edit,Write" if write else "Read,Glob,Grep"
+    argv+=["--output-format","json"]
     if session:
-        argv += ["--resume", str(uuid.UUID(session))]
+        argv+=["--resume",str(uuid.UUID(session))]
     return argv
 
 
@@ -129,7 +114,7 @@ def run(bundle, root, tools, beat, write=False):
     with exclusive(folder), tempfile.TemporaryDirectory(prefix="maestro-cli-") as tmp:
         path = folder / "session.json"
         sid = json.loads(path.read_text()) if leader and path.exists() else None
-        argv = command(spec, tools, sid, write)
+        argv = command(spec, tools, sid, write, bundle.get("cli_options"))
         if leader and sid:
             bundle["session_boundary"] = (
                 "Current command permissions and approval supersede older turns. Use the current working directory only. Never return to an earlier working directory."

@@ -324,8 +324,11 @@ window.maestroNetwork = (() => {
         body=local?box("Activity history",actions(compare)+history(a,a.history)):
           panel("Work history",jobRows(J.filter(j=>j.agent===a.id)),experience)+sessions(a);
         break;
-      case "Settings":
-        if(a.needsModel)body='<p role="status">Work is paused until you choose an approved model for this agent.</p>';
+      case "Settings":{
+        const host=state.machines?.find(h=>h.cli_agents?.includes(a.id));
+        const linkToRuntime=host?'<a class="wf-back" href="'+cliLink(host,a.id,host.tools.includes(a.runtime)?a.runtime:codexCLI)+'">Runtime settings · '+esc(host.name)+' ›</a>':"";
+        body+=linkToRuntime;
+        if(a.needsModel)body+='<p role="status">Work is paused until you choose an approved model for this agent.</p>';
         if(phone()&&!local){
           const editable=a.runtime!=="Host inventory"&&Object.keys(a.control?.catalog||{}).length&&state.now-a.control.seen<30;
           body+=box("Model and runtime",text(a.needsModel?"Choose a model":a.runtime==="Host inventory"?"Host inventory runs without a language model.":engineName(a))+
@@ -334,13 +337,14 @@ window.maestroNetwork = (() => {
           break;
         }
         body+=box("Runtime",(a.id==="dee"?text(["Engineering Oversight",a.model,a.reasoning].filter(Boolean).join(" · "))+text(["Sprint Review",a.sprint_model||a.model,a.sprint_model?a.sprint_reasoning:a.reasoning].filter(Boolean).join(" · ")):text(local?[a.runtime,a.model,a.reasoning,a.effort].filter(Boolean).join(" · "):[engineName(a),a.machine,a.os,a.seen?elapsed(a.seen):"No heartbeat yet",a.service].filter(Boolean).join(" · ")))+
-          actions(local?special(a,"settings","Model & guidance"):btn("runtime","Runtime settings","plug","",a.id)+
+          actions(local?special(a,"settings","Model & guidance"):btn("runtime","Model settings","plug","",a.id)+
             (a.local||a.control?.route?"":btn("switch","Switch model","refresh-cw","",a.id))+btn("connect","Connect worker","plug","",a.id)));
         if(a.id==="librarian")body+=box("Knowledge escalation",text(a.escalation_model?[a.escalation_model,a.escalation_effort,a.daily_limit+" calls per 24 hours",a.cooldown+" min between calls"].join(" · "):"Off · local only")+text((a.opinion_history||[]).length+" calls in the last 24 hours")+(a.opinion_history||[]).slice(0,5).map(v=>text([new Date(v.at*1000).toLocaleString(),v.model,v.category,v.status].join(" · "))).join(""));
         if(local)body+=box("Access",text("Advisory reviews and consultations. No publishing access."));
         else body+=box("Profile and access",text("Agent ID · "+a.id)+actions(btn("profile","Edit profile","pencil","",a.id)+
           (state.leadership&&a.enabled&&a.role==="Leader"&&!primary?'<button type="button" data-mc="primary" data-leader="'+a.id+'">Make primary</button>':"")+
           (a.enabled?btn("disable","Revoke worker access","","danger",a.id):btn("connect","Enable agent","","",a.id))));
+    }
     }
     return '<div class="wf-profile"><a class="wf-back" href="#team">‹ Workforce</a><div class="panel wf-head">'+identity(a,true)+'</div>'+
       '<div class="wf-tabs" role="navigation" aria-label="Agent profile">'+links+'</div>'+picker+'<div class="wf-content">'+body+'</div></div>';
@@ -423,14 +427,142 @@ window.maestroNetwork = (() => {
         '<div id="logout">' + btn("signOut", "Sign out", "", "link") + "</div>",
       );
   }
+  const codexCLI="Codex CLI",claudeCLI="Claude Code CLI";
+  const cliName=k=>k===codexCLI?"Codex":"Claude Code";
+  const cliSlug=k=>k===codexCLI?"codex":"claude";
+  const cliLink=(h,id="",k=codexCLI)=>"#machines/"+h.id+"/runtime/"+(id||"defaults")+"/"+cliSlug(k);
+  const agentsFor=h=>(h.cli_agents||[]).map(id=>A[id]||state.specialists?.find(a=>a.id===id)).filter(Boolean);
+  const cliCount=(cfg,id)=>Object.values(id?cfg.agents[id]||{}:cfg.defaults).reduce((n,v)=>n+Object.keys(v).length,0);
+  const both={on:"On",off:"Off"};
+  const cliGroups={
+    [codexCLI]:[
+      ["Permissions",[
+        ["sandbox","File access",{"read-only":"Read only","workspace-write":"Workspace write"},"Controls where Codex commands can make changes."],
+        ["approval","Approvals",{"on-request":"On request",review:"Automatic review",never:"Never prompt"},"Automatic review uses the workspace sandbox. Never prompt cannot grant access outside it."],
+        ["network","Command network",both,"Applies to commands in the workspace-write sandbox. Web search is separate."]
+      ]],
+      ["Tools",[
+        ["search","Web search",{disabled:"Off",cached:"Cached",live:"Live"},"Choose whether Codex can search the web."],
+        ["agents","Native subagents",both,"Controls native Codex agents. Maestro team members are separate."],
+        ["shell","Shell tool",both,"Make the CLI shell tool available subject to the sandbox."],
+        ["apps","Connected apps",both,"Use app integrations configured on this machine."]
+      ]],
+      ["Advanced",[
+        ["profile","Local profile","profile","Existing Codex profile name on the host. A missing profile can prevent startup."],
+        ["hooks","Hooks",both,"Use trusted hooks configured on this machine."],
+        ["summary","Reasoning summary",{auto:"Automatic",concise:"Concise",detailed:"Detailed",none:"None"},"Applies to models that support summaries."]
+      ]]
+    ],
+    [claudeCLI]:[
+      ["Permissions",[
+        ["permission","Approval mode",{auto:"Auto",manual:"Manual",acceptEdits:"Accept edits",plan:"Plan only",dontAsk:"Don’t ask"},"Auto uses Claude’s own review. A prompt may go unanswered on an unattended machine."],
+        ["tools","Built-in tools",{default:"Default tools",inspect:"Read and search",none:"None"},"Choose which built-in tools are available. Claude still checks permissions."],
+        ["settings","Settings sources",{user:"User only","user,project":"User and project","user,project,local":"User, project and local",none:"None"},"Controls which settings Claude loads. Managed policies still apply."]
+      ]],
+      ["Integrations",[
+        ["mcp","Configured MCP servers",{off:"Off"},"Use CLI default to load the machine’s configured servers."],
+        ["skills","Skills and commands",{off:"Off"},"Use CLI default to allow installed skills and slash commands."],
+        ["browser","Claude in Chrome",{off:"Off"},"Use CLI default to follow the host’s browser settings."]
+      ]],
+      ["Advanced",[
+        ["prompts","Unattended prompts",{none:"Decline"},"Decline commands that would wait for a permission prompt."],
+        ["budget","API budget","budget","Positive USD amount per invocation. Applies to supported API billing, not a monthly limit."]
+      ]]
+    ]
+  };
+  function cliData(){
+    const [,host,,scope,key]=location.hash.slice(1).split("/");
+    const h=state.machines?.find(v=>v.id===host);
+    if(!h)return null;
+    const agents=agentsFor(h);
+    const a=agents.find(v=>v.id===scope),id=a?.id||"";
+    const tools=[codexCLI,claudeCLI].filter(k=>h.tools.includes(k));
+    const k=tools.find(tool=>cliSlug(tool)===key)||tools[0];
+    if(!k)return null;
+    const cfg=h.runtime_settings;
+    const base=cfg.defaults[k]||{}, own=id?cfg.agents[id]?.[k]||{}:base;
+    return {h,agents,a,id,k,tools,cfg,base,own};
+  }
+  const cliLabel=(field,v)=>!v||v==="native"?"CLI default":field[0]==="budget"?"$"+v:typeof field[2]==="string"?v:field[2][v];
+  function cliPage(){
+    const data=cliData();
+    if(!data)return '<a class="wf-back" href="#machines">‹ Machines</a>'+empty("Connect a machine with an approved CLI.");
+    const {h,agents,a,id,k,tools,cfg,base,own}=data;
+    const groupRows=cliGroups[k].map(([heading,fields],index)=>{
+      const rows=fields.map(f=>{
+        const [key,label]=f,custom=Object.hasOwn(own,key);
+        return '<div class="cr-line"><span>'+label+'</span><span class="cr-value '+(custom?'cr-own':'')+'">'+esc(cliLabel(f,custom?own[key]:base[key]))+
+          (id?'<small>'+(custom?"Override":"Inherited")+'</small>':'')+'</span></div>';
+      }).join("");
+      const block='<section class="panel cr-card"><div class="cr-head"><h3>'+heading+'</h3><button type="button" class="link" data-cli-edit="'+index+'" aria-label="Edit '+heading+'">Edit</button></div>'+rows+'</section>';
+      return heading==="Advanced"?'<details data-stable="runtime-advanced" class="cr-more"><summary>Advanced settings</summary>'+block+'</details>':block;
+    }).join("");
+    const side=(v)=>{
+      const who=v?.id||"",n=cliCount(cfg,who),active=id===who;
+      const tool=v&&tools.includes(v.runtime)?v.runtime:k;
+      return '<a class="cr-person" '+(active?'aria-current="page"':'')+' href="'+cliLink(h,who,tool)+'">'+(v?avatar(v):'<span class="cr-machine">'+ico("layers")+'</span>')+
+        '<span>'+esc(v?agentName(v):"Machine defaults")+'<small>'+esc(n?n+" custom "+(n===1?"setting":"settings"):who?"Uses machine defaults":"Uses CLI defaults")+'</small></span></a>';
+    };
+    const models=a&&A[id]?'<a class="cr-model" href="'+href(a,"settings")+'"><span>Model & effort</span><b>'+esc([a.model,a.level].filter(Boolean).join(" · ")||"Choose model")+' ›</b></a>':"";
+    return '<div class="cr"><a class="wf-back" href="#machines">‹ Machines</a><div class="cr-top"><h1>Runtime settings</h1>'+pill(h.ready?"Online":"Offline",h.ready?"good":"")+'</div><p class="cr-sub">'+esc(h.name+" · "+h.os+" · "+h.hostname)+'</p>'+
+      '<div class="cr-layout"><div role="navigation" class="cr-side" aria-label="Settings scope">'+side(null)+'<h3>Agent overrides</h3>'+agents.map(side).join("")+'</div><div class="cr-body">'+
+      '<label class="cr-pick">Settings for<select id="cr-scope">'+[null,...agents].map(v=>'<option value="'+cliLink(h,v?.id||"",v&&tools.includes(v.runtime)?v.runtime:k)+'" '+((v?.id||"")===id?"selected":"")+'>'+esc(v?agentName(v):"Machine defaults")+'</option>').join("")+'</select></label>'+
+      '<div class="cr-tools">'+tools.map(v=>'<a '+(k===v?'aria-current="page"':'')+' href="'+cliLink(h,id,v)+'">'+cliName(v)+'</a>').join("")+'</div>'+
+      '<div class="cr-byline"><b>'+esc(a?agentName(a):h.name)+'</b><small>'+esc(cliName(k)+" "+(h.catalog[k]?.version||""))+'</small></div>'+
+      '<p class="cr-explain">'+(a?"Overrides apply only to this agent.":"Applies to agents on this machine unless they override a setting.")+' CLI default follows the installed tool. Unattended prompts can stop a command.</p>'+
+      (a&&a.runtime===k?models:"")+groupRows+
+      (Object.keys(own).length?'<button type="button" class="link cr-reset" data-cli-reset>'+esc(id?"Use machine defaults":"Restore CLI defaults")+' for '+cliName(k)+'</button>':"")+
+      '</div></div></div>';
+  }
+  document.addEventListener("change",e=>{if(e.target.id==="cr-scope")location.hash=e.target.value;});
+  document.addEventListener("click",e=>{
+    const b=e.target.closest("[data-cli-edit],[data-cli-reset]");if(!b)return;
+    const {h,a,id,k,cfg,base,own}=cliData();
+    const save=async options=>{
+      await request("POST","operations",{action:"runtime_settings",host:h.id,agent:id,provider:k,revision:cfg.revision,options});
+      modal.close();await refresh(true);toast("Saved for the next CLI run.");
+    };
+    const scope=esc((a?agentName(a):h.name)+" · "+cliName(k));
+    if(b.hasAttribute("data-cli-reset")){
+      show("Reset settings","<p>"+scope+"</p><p>Remove these "+(id?"agent overrides and inherit the machine settings":"machine settings and use CLI defaults")+"? Other settings stay unchanged.</p>","Reset",()=>save({}));return;
+    }
+    const [heading,fields]=cliGroups[k][Number(b.dataset.cliEdit)];
+    const form=fields.map(f=>{
+      const [key,label,choices,help]=f;
+      const value=own[key]||"";
+      const first=id?"Inherit · "+cliLabel(f,base[key]):"CLI default";
+      const opts={"":first,...(id?{native:"CLI default"}:{}),...(typeof choices==="object"?choices:{custom:"Set value"})};
+      const curr=typeof choices==="string"&&value&&value!=="native"?"custom":value;
+      return '<label>'+label+'<select name="'+key+'">'+Object.entries(opts).map(([v,name])=>'<option value="'+esc(v)+'" '+(v===curr?"selected":"")+'>'+esc(name)+'</option>').join("")+'</select>'+
+      (typeof choices==="string"?'<input aria-label="'+label+'" name="'+key+'_custom" '+(key==="budget"?'type="number" min="0.01" step="0.01" placeholder="USD"':'maxlength="64" placeholder="Profile name"')+' value="'+esc(curr==="custom"?value:"")+'">':"")+
+      '<small>'+esc(help)+'</small></label>';
+    }).join("");
+    show(heading,'<div class="cr-edit"><p>'+scope+'</p>'+form+'</div>',"Save changes",d=>{
+      const options={...own};
+      for(const [key] of fields){
+        const v=d[key]==="custom"?d[key+"_custom"]?.trim():d[key];
+        if(v)options[key]=v;else delete options[key];
+      }
+      return save(options);
+    });
+    modal.querySelectorAll(".cr-edit select").forEach(node=>{
+      const input=node.nextElementSibling;
+      if(input?.tagName!=="INPUT")return;
+      node.onchange=()=>{input.hidden=input.disabled=node.value!=="custom";input.required=!input.disabled;};node.onchange();
+    });
+  });
+
+
   function machines(){
+    if(location.hash.split("/")[2]==="runtime")return cliPage();
     const cards=(state.machines||[]).map(h=>{
       const list=h.agents.map(id=>A[id]).filter(Boolean);
       const capabilities=[h.cpu?h.cpu+" logical CPUs":"",h.memory?h.memory+" GB RAM":"",h.git?"Git":"",h.dotnet?".NET "+h.dotnet:"",h.wpf?"WPF":"",h.os==="Windows"?(h.desktop?"Desktop connected":"Desktop unavailable"):""].filter(Boolean);
       return '<section class="panel pad host-card"><div class="row"><h2>'+esc(h.name)+'</h2>'+pill(h.ready?"Ready":h.online?"Connected":"Offline",h.ready?"good":"")+'</div><small>'+esc(h.os+" · "+h.hostname+" · "+(h.id==="server"?"Server ":"Runtime ")+h.version)+'</small>'+
         '<p>'+esc(capabilities.join(" · "))+'</p><small>'+esc((h.tools||[]).join(" · ")||"Waiting for development tools")+'</small><h3>Agents · '+list.length+'</h3>'+
         list.map(a=>'<a class="host-line" href="'+href(a)+'">'+avatar(a)+'<span>'+esc(a.name)+'<small>'+esc(a.role)+'</small></span></a>').join("")+
-        (h.ready?btn("newDev","Add developer","plus","primary",h.id):'<small>Connect this machine to add developers.</small>')+'</section>';
+        '<div class="cr-actions">'+(h.ready?btn("newDev","Add developer","plus","primary",h.id):'<small>Connect this machine to add developers.</small>')+
+        (h.tools?.some(k=>cliGroups[k])?'<a href="'+cliLink(h)+'">Runtime settings ›</a>':"")+'</div></section>';
     }).join("");
     return title("Machines","Manage developers and their workspaces.",btn("inviteMachine","Add machine","plus"))+'<div class="host-grid">'+cards+'</div><details class="panel pad"><summary>Network access</summary>'+accessList()+'</details>';
   }

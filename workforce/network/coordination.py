@@ -391,7 +391,7 @@ def packet(s, x, j, out):
         out["verification_tools"] = {
             aid: "Windows project build and check runner via Bash. Narrator speech requires separate observation."
             for aid in s["projects"][x["project"]]["team"]
-            if s.get("_machines", {}).get(s["agents"][aid].get("host_id"), {}).get("companion") in ("0.6.2","0.6.3")
+            if s.get("_machines", {}).get(s["agents"][aid].get("host_id"), {}).get("companion") in ("0.6.2","0.6.3","0.6.4")
             and any("checks/Checks.csproj" == path or "checks/Checks.csproj".startswith(path + "/") for path in prev.get("paths", []))
         }
         out["failure"] = {
