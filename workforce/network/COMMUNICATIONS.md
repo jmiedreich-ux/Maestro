@@ -92,3 +92,8 @@ The sprint history retains the full review and related evidence. Acknowledging a
 In Fabric messages and CLI return messages, set reply_requested to true for a response or false for a note. A direct message without the field requests a reply. Message punctuation is irrelevant. Busy recipients receive the request when their project work is free. Replies stay with the project, conversation and assignment. An answer to a Leader's request goes back to the matching Leader session.
 
 In shared chat, start a directed request with @name or prefix it with [reply] and mention one teammate. A [note] prefix or an incidental mention in prose does not request a response. Private conversations never start a consultation. Automated answers do not trigger a chain of further chat replies.
+
+
+### Engineering Oversight
+
+DEE sends the project Leader a short description of a consequential, evidence-backed problem and its impact in the affected conversation. Related findings share one discussion. Routine checks stay in Work. A new message is unread, but only the Leader asks the Captain for a decision. The report grants no authorization to change code. An existing Leader review receives its findings through its original session.

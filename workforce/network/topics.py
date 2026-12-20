@@ -443,7 +443,7 @@ def dispatch_reply(s, r, p, msg, target):
     if item and target not in item["members"]:
         item["members"].append(target)
     msg.update(status="waiting",queued=time.time())
-    if p and r.startswith("channel.") and target==p["lead"]:
+    if p and r.startswith("channel.") and target==p["lead"] and not msg.get("oversight"):
         leader_session.signal(s,p,r,msg)
 
 

@@ -248,6 +248,8 @@ def report(answer, source, coverage):
         limits=limits,
         untrusted=True,
     )
+    if isinstance(data.get("leader_note"),str):
+        record["leader_note"]=val(data,"leader_note",420)
     if not verdict:
         record.update(unstructured=True, review=raw[:3200])
         return (

@@ -363,7 +363,11 @@ def advance(s, x):
         ]
         if rows and all(r["status"] not in ("Queued", "Running") for r in rows):
             x.pop("report_pending")
-            send(s, x, "Independent reports returned · " + key)
+            job=send(s, x, "Independent reports returned · " + key)
+            handoff=next((r["handoff"] for r in rows if r["id"]==key and r.get("handoff")),None)
+            if handoff:
+                job.setdefault("reply_ids",[]).append(handoff["message"])
+                job["task"]+="\nReply to DEE in this conversation with your decision and next step. Ask the Captain only when their decision is necessary."
 
 
 def prepare_source(s, x, j):

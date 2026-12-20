@@ -97,7 +97,7 @@ def _review(role, source, cfg=None, kind="Library", knowledge_attempt=None):
             "Leader review",
             "Monitoring",
         )
-        and not code
+        and not code and role != DIRECTOR
     ):
         guide += " Only a specific, consequential blocker, conflict or decision requiring the Captain merits a conversation. Start its first line with ATTENTION, identify the risk, evidence and impact, then ask one precise question there. Never do this for routine updates or missing optional evidence."
     if kind in ("Capability review", "Capability oversight"):
@@ -147,6 +147,16 @@ def _review(role, source, cfg=None, kind="Library", knowledge_attempt=None):
             + ("Use the verdict field for the status and explanation. " if code else "")
             + acceptance.FORMAT
         )
+    if role==DIRECTOR and kind in ("Monitoring","Sprint review","Leader review"):
+        guide += (" Send the project Leader only new, consequential, evidence-backed problems, including important non-blockers. "
+                  "State what is wrong, why it matters and what you recommend in at most two short plain sentences. "
+                  "No greeting, mentions, private information or requests to the Captain. Routine confirmations, speculation, "
+                  "minor preferences and repeated advice stay in the report. The Leader decides whether to involve the Captain.")
+        if code:
+            guide += (' Include a JSON field leader_note containing this message, or an empty string for no handoff. '
+                      'Ground it in a cited finding. Leave the verdict and evidence separate.')
+        elif not cfg.get("acceptance_gate"):
+            guide += " For a material concern start a separate line with LEADER: and the message. Otherwise omit that line."
     if knowledge_attempt is not None:
         guide += " Return a compact, complete knowledge check. Cite the source and identify useful updates or state why none is justified. Omit preambles and reproductions of the supplied records."
     if cfg.get("claims"):

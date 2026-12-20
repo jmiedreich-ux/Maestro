@@ -961,6 +961,11 @@ def claim(s, actor, out):
         out["conversation"]["context"]["runtime_status"]=workspaces.runtime(s,actor,p["id"])
         if actor==p["lead"]:
             out["conversation"]["context"]["team_runtime"]=[workspaces.runtime(s,i,p["id"]) for i in p["team"]]
+    if kind=="channel" and m.get("oversight") and actor==p["lead"]:
+        row=next((r for r in specialists.records(s) if r["id"]==m["oversight"] and r["project"]==p["id"]
+                  and r.get("handoff",{}).get("message")==m["id"]),None)
+        if row:
+            out["conversation"]["context"]["oversight_report"]=row["answer"][:3800]
     # Never expose private operating context to channels or unassigned Leaders.
     if (
         agent["role"] == "Leader"
@@ -1015,6 +1020,10 @@ def answer(s, actor, d):
         m["parent"],
     )
     msg["reply_to"] = m["id"]
+    if m.get("oversight"):
+        msg["attention"]=bool(p and actor==p["lead"] and re.match(r"(?i)^@captain\b",text.strip()))
+        msg["mention"]=msg["attention"]
+        m["resolved"]=True
     if m.get("followup"):
         msg["mention"] = True
     if m["author"] == "captain" and not m.get("system"):
@@ -1030,6 +1039,10 @@ def answer(s, actor, d):
             )
     if m.get("quick"):
         m["reply_seconds"]=round(time.time()-m["queued"],2)
+    elif m.get("oversight"):
+        topic=topics.index(s).get(room)
+        if topic:
+            topic["version"]+=1
     elif kind == "channel":
         topics.after_reply(s, room, m, msg, p)
     if rid:

@@ -1269,6 +1269,10 @@ def run(s, lib, op, d):
                 urgent = False
             job = s["jobs"].get(x.get("job"))
             dest = job.get("room") if job else None
+            director=x["agent"]=="dee" and x["kind"] in ("Monitoring","Sprint review","Leader review")
+            if director:
+                urgent=False
+                dest=oversight(s,p,x) or dest
             if urgent and answer and x["kind"] != "Sprint review" and not dest:
                 finding = next(
                     (f for f in agent_data.get("findings", []) if f.get("matched")),
@@ -1318,14 +1322,16 @@ def run(s, lib, op, d):
                 p,
                 label + "\n" + (answer or "Review failed · " + x["failure"]),
                 room=dest,
-                routine=not urgent and x["kind"] != "Sprint review",
+                routine=director or (not urgent and x["kind"] != "Sprint review"),
             )
             if dest in topics.index(s):
                 if urgent and topics.index(s)[dest]["state"] == "Completed":
                     topics.index(s)[dest]["state"] = "Active"
                 post["author"] = x["agent"]
                 topics.index(s)[dest]["version"] += 1
-            if answer and x["kind"] == "Sprint review" and not x.get("comparison"):
+            if director:
+                post.update(mention=False,seen=True,leader_only=True)
+            if answer and not director and x["kind"] == "Sprint review" and not x.get("comparison"):
                 post.update(author=x["agent"], sprint_outcome=True)
             if urgent and answer and "?" in answer.splitlines()[0]:
                 post["author"] = x["agent"]
@@ -1342,7 +1348,7 @@ def run(s, lib, op, d):
                 kind="alert" if urgent else "activity",
             )
             s["events"][-1]["report_id"] = x["id"]
-            if x["leader"] and x["leader"] == p["lead"]:
+            if x["leader"] and x["leader"] == p["lead"] and not (x.get("handoff") and not job):
                 followup = new_job(
                     s,
                     p,
@@ -1363,6 +1369,75 @@ def run(s, lib, op, d):
                     governance.register(s, parent, followup, 0, [], {})
         return {}
     raise ValueError("Unknown specialist operation")
+
+
+def oversight(s,p,x,*,forward=False):
+    """Deliver one discussion item per material review. Never infer work approval."""
+    from . import conversations as c, topics, operations, source_review
+    import hashlib
+
+    if (x["agent"]!="dee" or x["kind"] not in ("Monitoring","Sprint review","Leader review")
+        or x["status"]!="Ready" or p["status"]!="active" or p["id"]!=x["project"]
+        or x.get("comparison") or x.get("handoff") or x.get("feedback",{}).get("dismissed")):
+        return
+    data=x.get("agent_data") or {}
+    findings=[f for f in data.get("findings",[]) if f.get("matched") and f.get("finding") and f.get("impact")]
+    note=data.get("leader_note","")
+    if not findings:
+        if data and not data.get("unstructured"):
+            return
+        line=re.search(r"(?im)^\s*(?:LEADER:|ATTENTION\s*[·:])\s*([^\n]+)",x["answer"])
+        if not line:
+            return
+        note=line[1]
+    elif "leader_note" not in data or (not note and data.get("needs_action")):
+        if not data.get("needs_action") and "leader_note" not in data and not forward:
+            return
+        note=data.get("verdict") or findings[0]["impact"]
+        if forward and data.get("verdict"):
+            note=data["verdict"].partition(". ")[0].rstrip(".")+". "+findings[0]["impact"]
+    if not isinstance(note,str):
+        return
+    note=re.sub(r"(?i)(?:@captain\b[,:]?|\bcaptain[,:])\s*","", " ".join(note.split())).strip()
+    if not note or len(note)>450 or source_review.RISK.search(note) or "@" in note:
+        return
+    lead=p["lead"]
+    job=s["jobs"].get(x.get("job"),{})
+    plans=operations.book(s)["plans"]
+    plan=plans.get(x.get("leader_scope") or x.get("assignment") or job.get("assignment"))
+    if not plan and x.get("managed_scope"):
+        linked=[v for v in plans.values() if v["project"]==p["id"] and v.get("sprint")==x["managed_scope"]]
+        if len(linked)==1:
+            plan=linked[0]
+    dest=(plan or {}).get("room") or job.get("room")
+    default=c.project_room(p["id"])
+    if dest and dest!=default and topics.index(s).get(dest,{}).get("project")!=p["id"]:
+        return
+    basis=[(f["file"],f.get("evidence") or f.get("line"),f["finding"]) for f in findings]
+    key=hashlib.sha256(json.dumps([p["id"],dest,basis or note],sort_keys=True).encode()).hexdigest()
+    if any(r.get("handoff",{}).get("key")==key for r in records(s)):
+        return
+    if not dest:
+        if plan or job:
+            dest=default
+        else:
+            tag="oversight/"+(findings[0]["file"]+":"+str(findings[0]["line"]) if findings else key)
+            dest=topics.route(s,p,"dee",note,signal=tag)
+    item=topics.index(s).get(dest)
+    if item:
+        for member in ("dee",lead):
+            if member not in item["members"]:
+                item["members"].append(member)
+        item.update(state="Active",version=item["version"]+1)
+    msg=c.append(s,dest,"dee","@"+topics.label(s,lead)+" "+note)
+    msg.update(oversight=x["id"],mention=False,attention=False)
+    x["handoff"]=dict(key=key,room=dest,message=msg["id"],leader=lead)
+    if plan and plan.get("leader_session") and plan.get("report_pending")==x["id"]:
+        # The existing review callback already delivers the evidence to this Leader.
+        msg["assignment"]=plan["id"]
+    elif not (x.get("leader")==lead and job):
+        topics.dispatch_reply(s,dest,p,msg,lead)
+    return dest
 
 
 def routing(s, p, lib):
