@@ -438,16 +438,58 @@ window.maestroSettings=(()=>{
     area.oninput=update;
     update();pane(innerWidth>920?"both":"write");
   }
+  // Compare the current form with its initial choices, including dynamically
+  // populated pickers. Returning to the original values removes the warning.
+  const drafts=new WeakMap();
+  function watchDialog(dialog,changed){
+    drafts.set(dialog,changed);
+  }
+  function watchForm(form){
+    const signature=()=>JSON.stringify(Array.from(form.elements)
+      .filter(el=>el.name&&!["hidden","password","button","submit","reset"].includes(el.type))
+      .map(el=>[el.name,el.type==="checkbox"||el.type==="radio"?el.checked:
+        el.multiple&&el.options?Array.from(el.selectedOptions,o=>o.value):el.value]));
+    let initial;
+    queueMicrotask(()=>{if(form.isConnected)initial=signature();});
+    watchDialog(modal,()=>form.isConnected&&initial!==undefined&&initial!==signature());
+  }
+  function changed(dialog){
+    return dialog?.open&&drafts.get(dialog)?.();
+  }
+  function canDismiss(dialog){
+    return !changed(dialog)||confirm("Discard your unsaved changes?");
+  }
+  function dismissDialog(dialog){
+    if(!canDismiss(dialog))return false;
+    dialog.close();
+    return true;
+  }
   function protectDraft(e){
-    if(e.target.closest?.("#mw-help"))return;
-    const area=document.querySelector("#modal[open] .pf-editor textarea");
-    if(area&&area.value!==area.defaultValue&&!confirm("Discard your unsaved changes?")){
+    const dialog=e.target.closest?.("#modal,#mw-help");
+    if(dialog&&!canDismiss(dialog)){
       e.stopImmediatePropagation();
       e.preventDefault();
     }
   }
   document.addEventListener("cancel",protectDraft,true);
   document.addEventListener("click",e=>{if(e.target.closest('#modal [data-action="dismiss"]'))protectDraft(e);},true);
+  window.addEventListener("beforeunload",e=>{
+    if(changed(document.getElementById("mw-help"))||changed(modal)){
+      e.preventDefault();
+      e.returnValue=true;
+    }
+  });
+  window.addEventListener("hashchange",e=>{
+    const top=document.querySelector("#mw-help[open],#modal[open]");
+    if(!top||e.newURL!==location.href)return;
+    const help=document.querySelector("#mw-help[open]");
+    // Back from the helper returns to the underlying editor. Declining a
+    // discard also keeps the original route and the existing DOM intact.
+    if(!dismissDialog(help||top)||help){
+      history.pushState(null,"",e.oldURL);
+      e.stopImmediatePropagation();
+    }
+  },true);
 
   const serviceHelp={
     "Agent messages":"Delivers replies and updates conversations.",
@@ -495,5 +537,5 @@ window.maestroSettings=(()=>{
     }catch(err){toast(err.message);}
     finally{button.disabled=false;}
   });
-  return {desktop,checkRoute,workspace,project,agent,health,prose,openFile,handbook,editHandbook};
+  return {watchDialog,watchForm,dismissDialog,desktop,checkRoute,workspace,project,agent,health,prose,openFile,handbook,editHandbook};
 })();

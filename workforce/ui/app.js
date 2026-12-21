@@ -649,6 +649,7 @@ function createAssignment(project,objective="",choices=vals(P),review,origin={})
 }
 function show(name, body, submit, fn, writingScope = {}) {
   modal.innerHTML = `<div class="row"><h2>${name}</h2>${btn("dismiss", "", "x", "link").replace("<button", '<button aria-label="Close"')}</div><form>${body}<div id="err" role="alert"></div>${submit ? `<div class="actions">${btn("dismiss", "Cancel")}<button class="primary" type="submit">${submit}</button></div>` : ""}</form>`;
+  window.maestroSettings?.watchForm(modal.querySelector("form"));
   if (submit) window.maestroWriting?.attach(modal, writingScope);
   if (!modal.open) modal.showModal();
   modal.scrollTop = 0;

@@ -2,7 +2,23 @@
 window.workDesk=(()=>{
   const scopes={backlog:"Backlog",next:"Next sprint",now:"Current",history:"History"};
   const pending={next:"Next sprint",backlog:"Backlog"};
-  const prefs=new Map();
+  const prefs=new Map(),searches=new Map();
+  const query=p=>searches.get(p.id)||"";
+  function search(p,value){
+    searches.set(p.id,value);
+    for(const tab of ["queue",...Object.keys(scopes)]){
+      const v=view(p,tab);
+      v.offset=0;
+      if(tab==="queue")v.tops={};
+    }
+  }
+  function matches(p,list){
+    const q=query(p).trim().toLowerCase();
+    return q?list.filter(x=>describe(x).includes(q)):list;
+  }
+  function startLabel(p,list){
+    return matches(p,list).length<list.length?"Review all "+list.length:"Review & start";
+  }
   const ops=()=>state.operations;
   const plans=p=>Object.values(ops().plans).filter(x=>x.project===p.id);
   const sprint=p=>ops().sprints[p.id]||{number:0,history:[]};
@@ -42,7 +58,7 @@ window.workDesk=(()=>{
   }
   function view(p,tab){
     const key=p.id+"/"+tab;
-    if(!prefs.has(key))prefs.set(key,{query:"",picks:new Set(),selecting:false,offset:0});
+    if(!prefs.has(key))prefs.set(key,{picks:new Set(),selecting:false,offset:0});
     return prefs.get(key);
   }
   function linkedIssue(p,number){
@@ -85,22 +101,24 @@ window.workDesk=(()=>{
       (movable?button("shift",next?"← Backlog":"Next sprint →",x.id,"link"):"")+'</article>';
   }
   function queue(p){
-    const v=view(p,"queue"),ss=sprint(p),q=v.query.trim().toLowerCase(),can=p.status==="active";
+    const v=view(p,"queue"),ss=sprint(p),q=query(p).trim(),can=p.status==="active";
     const labels={backlog:"Saved for later",next:"Plan sprint "+((ss.number||0)+1),
       now:ss.current?"Sprint "+ss.number:"No active sprint",history:"History & reviews"};
     const empty={backlog:"Save an idea here.",next:"Move work here to plan your sprint.",now:"No current work.",history:"Completed work appears here."};
     const lists=steps.map(([key])=>rows(p,key));
+    const filtered=lists.map(list=>matches(p,list));
     const nav=steps.map(([key,label],i)=>'<button data-work="lane" data-key="'+key+'" type="button" aria-pressed="'+((v.lane||"backlog")===key)+'">'+
-      label+'<span>'+lists[i].length+'</span></button>').join("");
+      label+'<span>'+filtered[i].length+'</span></button>').join("");
     const columns=steps.map(([key,label],i)=>{
-      const list=lists[i],cards=list.map((x,n)=>describe(x).includes(q)?queueCard(p,x,key,n):"").join("");
-      const start=key==="next"&&list.length&&can&&!ss.current?button("start","Review & start","","link"):"";
+      const list=lists[i],shown=filtered[i];
+      const cards=shown.map(x=>queueCard(p,x,key,list.indexOf(x))).join("");
+      const start=key==="next"&&list.length&&can&&!ss.current?button("start",startLabel(p,list),"","link"):"";
       return '<section class="wk-lane" data-lane="'+key+'" aria-label="'+label+'"><a class="wk-lane-head" href="'+path(p.id,key)+'">'+
-        '<span>'+label+'<b>'+list.length+'</b>'+ico("chevron-right")+'</span>'+small(labels[key])+'</a>'+start+
+        '<span>'+label+'<b>'+(q?shown.length+" of "+list.length:list.length)+'</b>'+ico("chevron-right")+'</span>'+small(labels[key])+'</a>'+start+
         '<div class="wk-cards" data-stable="lane-'+key+'">'+(cards||'<div class="wk-blank">'+(q?"No matches":empty[key])+'</div>')+'</div></section>';
     });
     return '<section class="wk-board wk-visual"><div class="wk-queue-head"><h2>Work queue</h2>'+
-      searchBox(v.query,"Find work, agent or issue #")+(can?button("add","Add work","","primary"):"")+'</div>'+
+      searchBox(query(p),"Find work, agent or issue #")+(can?button("add","Add work","","primary"):"")+'</div>'+
       '<div class="wk-jump" role="group" aria-label="Show a stage">'+nav+'</div>'+
       '<div class="wk-lanes" data-stable="queue-'+esc(p.id)+'">'+columns.join("")+'</div></section>';
   }
@@ -169,9 +187,9 @@ window.workDesk=(()=>{
   });
   function tabs(p,tab){
     return '<div class="wk-tabs" role="navigation" aria-label="Work">'+link(path(p.id,"queue"),"Queue","wk-home")+Object.entries(scopes).map(([id,label])=>{
-      const n=rows(p,id).length;
+      const n=matches(p,rows(p,id)).length;
       return '<a href="'+path(p.id,id)+'" '+(id===tab?'aria-current="page"':'')+'>'+(id==="history"?"Done":label)+
-        (n&&id!=="history"?'<span>'+n+'</span>':"")+'</a>';
+        (query(p).trim()||n&&id!=="history"?'<span>'+n+'</span>':"")+'</a>';
     }).join("")+'</div>';
   }
   function header(p,tab,list){
@@ -194,7 +212,7 @@ window.workDesk=(()=>{
       title="Plan sprint "+((ss.number||0)+1);
       info=active?"Sprint "+ss.number+" is still open. Arrange the next sprint here.":leader(p)+" receives the work in this queue when you start the sprint.";
       if(active)tools+=link(path(p.id,"now"),"View sprint "+ss.number);
-      else if(can&&list.length)tools+=button("start","Review & start","","primary");
+      else if(can&&list.length)tools+=button("start",startLabel(p,list),"","primary");
       const reminders=window.talk.sprintNotice(p.id);
       if(reminders)secondary='<div class="wk-notice">'+link("#"+p.id+"/deferred","Review saved reminders")+" · These are separate from the queue.</div>";
     }else if(tab==="backlog"){
@@ -217,7 +235,7 @@ window.workDesk=(()=>{
   }
   function listPane(p,tab,list,shown,chosen,v){
     const plan=!!pending[tab]&&p.status==="active";
-    const tools='<div class="wk-controls">'+searchBox(v.query,"Find work or agent")+
+    const tools='<div class="wk-controls">'+searchBox(query(p),"Find work, agent or issue #")+
       (plan?button("multi",v.selecting?"Cancel":"Select","","link"):"")+'</div>';
     const allShown=shown.length&&shown.every(x=>v.picks.has(x.id));
     const multiple=v.selecting?'<div class="wk-bulk">'+button("all",allShown?"Clear visible":"Select visible","","link")+small(v.picks.size+" selected")+
@@ -230,7 +248,8 @@ window.workDesk=(()=>{
       previous=section;
       return divider+record(p,x,list.indexOf(x),chosen,v,tab);
     }).join("");
-    return '<section class="wk-list">'+tools+multiple+'<div class="wk-scroll">'+
+    const summary=query(p).trim()?'<small class="wk-matches" role="status">'+shown.length+' of '+list.length+' matching</small>':"";
+    return '<section class="wk-list">'+tools+summary+multiple+'<div class="wk-scroll">'+
       (body||'<p class="wk-empty">No matches. Try another title, issue number or agent.</p>')+'</div></section>';
   }
   function references(p,x){
@@ -270,7 +289,7 @@ window.workDesk=(()=>{
       small([j.engine?.model,j.engine?.level,j.artifact?.commit?.slice(0,10)].filter(Boolean).join(" · "))+
       (active&&tab==="now"&&!j.planning&&["queued","attention"].includes(j.state)?op("delegate","Task settings",j.id):"")+'</div>').join("");
     return '<article class="wk-detail" data-stable="'+esc(x.id)+'"><div class="wk-detail-top">'+
-      (tab==="now"&&list.length===1?"":link(path(p.id,tab),"‹ Back to list","wk-back"))+(planning?small("Position "+(index+1)+" of "+list.length):badge(x))+small("Leader · "+leader(p))+'</div>'+toolbar+
+      (tab==="now"&&list.length===1&&!query(p).trim()?"":link(path(p.id,tab),"‹ Back to list","wk-back"))+(planning?small("Position "+(index+1)+" of "+list.length):badge(x))+small("Leader · "+leader(p))+'</div>'+toolbar+
       references(p,x)+(tab==="now"?context:"")+'<h4>Objective</h4>'+window.maestroSettings.prose(objective(x))+order+
       (x.route?.model?small("Temporary model · "+x.route.model):"")+(tab==="history"?context:"")+activity+
       '<div class="wk-actions">'+(stopped?"":historyLink)+
@@ -294,15 +313,15 @@ window.workDesk=(()=>{
     if(tab==="queue")return queue(p);
     const list=rows(p,tab),v=view(p,tab);
     for(const key of v.picks)if(!list.some(x=>x.id===key))v.picks.delete(key);
-    if(selected&&!describe(selected).includes(v.query.trim().toLowerCase()))v.query="";
-    const shown=list.filter(x=>describe(x).includes(v.query.trim().toLowerCase()));
+    if(selected&&!matches(p,[selected]).length)search(p,"");
+    const shown=matches(p,list);
     const chosen=selected&&shown.includes(selected)?selected:shown[0];
-    const single=tab==="now"&&list.length===1;
+    const single=tab==="now"&&list.length===1&&!query(p).trim();
     const mobile=!!selected&&!v.selecting&&!single;
     const none={now:"No assignments in progress.",next:"The queue is empty. Add work here or choose items from the backlog.",
       backlog:"No unscheduled work. Save an idea here when you want to revisit it.",history:"No completed assignments yet."};
     const prompt=tab==="next"?link(path(p.id,"backlog"),"Browse backlog"):tab==="now"?link("#"+p.id,"Open conversation"):"";
-    const panel=single?'<div class="wk-single">'+detail(p,list[0],tab,list)+'</div>':list.length?'<div class="wk-split'+(!chosen||v.selecting?" wk-only":"")+'">'+listPane(p,tab,list,shown,chosen,v)+
+    const panel=single?'<div class="wk-single">'+detail(p,list[0],tab,list)+'</div>':list.length||query(p).trim()?'<div class="wk-split'+(!chosen||v.selecting?" wk-only":"")+'">'+listPane(p,tab,list,shown,chosen,v)+
       (!v.selecting?detail(p,chosen,tab,list):"")+'</div>':'<div class="wk-empty">'+esc(none[tab])+prompt+'</div>';
     return '<section class="wk-board'+(mobile?" wk-focus":"")+'">'+tabs(p,tab)+header(p,tab,list)+
       (tab==="history"?archive(p):"")+panel+'</section>';
@@ -337,11 +356,16 @@ window.workDesk=(()=>{
     const version=ops().plan_versions[p.id],x=tab==="queue"?plans(p).find(row=>row.id===id):list.find(row=>row.id===id),ss=sprint(p);
     if(cmd==="lane")return showLane(id);
     if(cmd==="shift"&&x)return shift(p,x,group(x)==="backlog"?"next":"backlog",version);
-    if(cmd==="add")return window.workforceOps.planForm(p,null,tab==="backlog"||tab==="queue"?"Backlog":"Next sprint");
+    if(cmd==="add"){
+      const compact=tab==="queue"&&document.querySelector(".wk-jump")?.getClientRects().length;
+      const stage=tab==="queue"?(compact?v.lane||"backlog":"backlog"):tab;
+      // Opening a form should never imply approval to start work immediately.
+      return window.workforceOps.planForm(p,null,stage==="next"||stage==="now"?"Next sprint":"Backlog");
+    }
     if(cmd==="start")return reviewSprint(p,rows(p,"next"),version);
     if(cmd==="multi"){v.selecting=!v.selecting;v.picks.clear();return paint();}
     if(cmd==="all"){
-      const visible=list.filter(x=>describe(x).includes(v.query.trim().toLowerCase()));
+      const visible=matches(p,list);
       const all=visible.every(x=>v.picks.has(x.id));
       visible.forEach(x=>all?v.picks.delete(x.id):v.picks.add(x.id));
       return paint();
@@ -383,8 +407,8 @@ window.workDesk=(()=>{
   }
   document.addEventListener("input",e=>{
     if(!e.target.matches(".wk-board [data-work-filter]"))return;
-    const p=P[route],tab=scope(),v=view(p,tab);
-    v.query=e.target.value;v.offset=0;
+    const p=P[route],tab=scope();
+    search(p,e.target.value);
     if(location.hash.split("/")[3]){
       const start=e.target.selectionStart;
       history.replaceState(null,"",path(p.id,tab));

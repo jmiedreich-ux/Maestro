@@ -1,6 +1,6 @@
 # Workforce Server operations
 
-## Workforce Server 2.9.0
+## Workforce Server 2.9.1
 
 ### Leadership
 
@@ -19,6 +19,8 @@ Requests run outside the workspace database. Closing writing help discards the p
 ### Plan a sprint
 
 **Work** opens the visual queue. Select a column heading to work with the whole list. **Backlog** and **Next sprint** accept drag and drop and have buttons for moving work. **Current** and **Done** reflect assignment status. A GitHub issue can stay open throughout these stages. A stopped attempt appears separately from the assignment's review status.
+
+Search applies to the current project’s queue and stage lists. When filtering hides planned items, the review button states the full count. A sprint always starts with the whole reviewed plan. On narrow screens, Add work follows the selected Backlog or Next sprint stage. The form never defaults to starting work immediately.
 
 In the project, open **Work → Next sprint**. Add an objective or select items in **Backlog** and move them to the next sprint. Use the position controls to order work. **Review & start** shows the queue and asks whether to continue after this sprint. The default is to stop and report. An open sprint stays separate while you plan the next one. **Start now** sends only the selected assignment to the Leader.
 

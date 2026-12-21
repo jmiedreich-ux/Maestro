@@ -116,6 +116,7 @@
 .wk-only {grid-template-columns:1fr}
 .wk-controls,.wk-bulk,.wk-issues-tools {padding:12px 14px;gap:10px}
 .wk-controls {flex-wrap:nowrap}
+.wk-board .wk-matches {margin:0 14px 10px;font-variant-numeric:tabular-nums}
 .wk-bulk {padding-top:2px}
 .wk-search {position:relative;display:block;margin:0;min-width:0;flex:1}
 .wk-search svg {position:absolute;top:50%;left:12px;width:17px;height:17px;transform:translateY(-50%);color:var(--muted);pointer-events:none}

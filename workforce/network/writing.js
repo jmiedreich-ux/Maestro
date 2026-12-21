@@ -86,9 +86,13 @@ window.maestroWriting=(()=>{
   }
   function leadership(form,values,describe,populate,project){
     const source=describe(values);
-    let draft={...values};
+    const drafts=new Map();
     showHelp({scope:{project,guide:"leadership"},label:"Leadership preferences",source,room:32000,current:()=>form.isConnected&&modal.open,
-      tune:changes=>{draft={...draft,...changes};return describe(draft);},accept:()=>populate(draft)});
+      tune:(changes,key)=>{
+        const draft={...(drafts.get(key)||values),...changes};
+        drafts.set(key,draft);
+        return describe(draft);
+      },accept:(_,key)=>populate(drafts.get(key))});
   }
   function showHelp({label,scope,source,room,selection,config,line,markdown,current,accept,tune}){
     const dialog=document.createElement("dialog");
@@ -123,6 +127,15 @@ window.maestroWriting=(()=>{
       request.placeholder="Describe how you want your Leader to handle the work.";
     }
     let busy=false,id="",review="",context=null,loadNumber=0;
+    // A shared guide can be checked against multiple projects in one editing session.
+    // Requests, suggestions and exclusions stay in the dialog that owns them.
+    const drafts=new Map(),selections=new Map();
+    const projectKey=()=>scope.project||"";
+    const requestHint=request.placeholder;
+    let editedResult=false;
+    const hasEdits=()=>!!request.value.trim()||editedResult;
+    const dirty=()=>hasEdits()||Array.from(drafts.values()).some(d=>d.dirty);
+    window.maestroSettings.watchDialog(dialog,dirty);
     const project=get("[data-project]"),sources=get(".mw-list"),flags=get(".mw-flags");
     const cloud=get(".mw-consent"),consent=cloud.querySelector("input");
     const projects=vals(P).filter(p=>p.status!=="archived"&&(!A[scope.agent]||p.team.includes(scope.agent)));
@@ -131,6 +144,14 @@ window.maestroWriting=(()=>{
       project.innerHTML='<option value="">Workspace only</option>'+projects.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join("");
     }
     const call=data=>window.maestroNetwork.request("POST","operations/writing",data);
+    // The server renumbers references as documents and decisions change. Reuse
+    // a choice only for an identical passage. New material starts unchecked.
+    const passage=s=>JSON.stringify([s.label,s.text,s.excerpt]);
+    function remember(){
+      if(!context)return;
+      const selected=new Set(included());
+      selections.set(projectKey(),new Set(context.sources.filter(s=>selected.has(s.id)).map(passage)));
+    }
     const included=()=>Array.from(sources.querySelectorAll("input:checked"),el=>el.value);
     function count(){
       if(!context)return;
@@ -158,14 +179,14 @@ window.maestroWriting=(()=>{
         get("[data-scope]").textContent=[project.hidden&&data.project,data.agent].filter(Boolean).join(" · ")||"Writing context";
         sources.innerHTML='<div class="mw-source-tools"><p>Expand a title to read the passage. Only checked sources are included.</p>'+
           '<button type="button" class="link" data-toggle-sources></button></div>'+
-          data.sources.map(s=>'<div class="mw-ref"><input type="checkbox" checked value="'+esc(s.id)+'" aria-label="Include '+esc(s.label)+'">'+
+          data.sources.map(s=>'<div class="mw-ref"><input type="checkbox" '+(!selections.has(projectKey())||selections.get(projectKey()).has(passage(s))?"checked ":"")+'value="'+esc(s.id)+'" aria-label="Include '+esc(s.label)+'">'+
             '<details><summary>'+esc(s.label)+(s.excerpt?' · Excerpt':'')+'</summary><pre>'+esc(s.text)+'</pre></details></div>').join("");
         get("[data-toggle-sources]").onclick=()=>{
           const select=!included().length;
           sources.querySelectorAll("input").forEach(box=>box.checked=select);
           sources.onchange();
         };
-        count();
+        count();remember();
         get(".mw-privacy").textContent=[helper.model,helper.effort,helper.cloud?"Cloud":"Local on the AI Box"].filter(Boolean).join(" · ")+" · You decide what to save.";
         cloud.hidden=!helper.cloud;
         cloud.querySelector("span").textContent="Send my request, draft, previous feedback and selected sources to "+helper.model.split(" / ")[0]+" for this request. Usage may be billed.";
@@ -200,14 +221,27 @@ window.maestroWriting=(()=>{
         flags.append(section);
       }
     }
-    project.onchange=()=>{scope={...scope,project:project.value};loadContext();};
-    sources.onchange=()=>{count();resetReview();check();};
+    project.onchange=()=>{
+      if(busy||project.value===projectKey())return;
+      drafts.set(projectKey(),{request:request.value,result:result.value,editedResult,dirty:hasEdits()});
+      scope={...scope,project:project.value};
+      const saved=drafts.get(projectKey());
+      drafts.delete(projectKey());
+      request.value=saved?.request||"";
+      request.placeholder=requestHint;
+      result.value=saved?.result||"";
+      result.disabled=!result.value;
+      editedResult=!!saved?.editedResult;
+      result.scrollTop=0;
+      loadContext();
+    };
+    sources.onchange=()=>{count();remember();resetReview();check();};
     get("[data-refresh]").onclick=loadContext;
     consent.onchange=()=>check();
     function check(){
       const value=result.value,tooLong=value.length>room;
       const invalid=config&&value.includes(String.fromCharCode(96).repeat(3));
-      use.disabled=busy||!value.trim()||value===source||tooLong||invalid;
+      use.disabled=busy||!context||!value.trim()||value===source||tooLong||invalid;
       get(".mw-limit").textContent=tooLong?"Shorten by "+(value.length-room)+" characters to fit this field.":
         invalid?"Keep configuration blocks outside the suggestion.":value?"Use in draft returns to the editor. Save there when ready.":"";
       generate.textContent=busy?"Working…":tune?(value?"Refine settings":"Suggest settings"):value?"Refine suggestion":"Suggest wording";
@@ -242,7 +276,7 @@ window.maestroWriting=(()=>{
           if(!dialog.open)return;
           review=reply.note||"";
           showFlags(reply.conflicts||[]);
-          if(tune&&Object.keys(reply.changes||{}).length)reply.draft=tune(reply.changes);
+          if(tune&&Object.keys(reply.changes||{}).length)reply.draft=tune(reply.changes,projectKey());
           if(review)message.innerHTML=window.maestroSettings.prose(readable(review));
           else message.textContent=reply.draft&&reply.draft!==text?"Review the suggestion below.":"No change suggested.";
           if(mode==="review")message.insertAdjacentHTML("afterbegin","<small>Review only · Your draft is unchanged</small>");
@@ -251,7 +285,7 @@ window.maestroWriting=(()=>{
             panel.scrollTop+=flags.getBoundingClientRect().top-bounds.top-12;
           }
           if(reply.draft){
-            result.value=reply.draft;result.disabled=false;
+            result.value=reply.draft;result.disabled=false;editedResult=false;
             result.scrollTop=0;
           }
           request.value="";
@@ -265,7 +299,7 @@ window.maestroWriting=(()=>{
     get("[data-short]").onclick=()=>ask("draft","Make this clearer and more concise. Keep every important decision and constraint. "+request.value);
     get("[data-review]").onclick=()=>ask("review",request.value.trim()||"Check for missing context, ambiguity and conflicting instructions. Explain the most useful improvements.");
     generate.onclick=()=>ask(tune?"leadership":"draft",request.value);
-    result.oninput=()=>{flags.replaceChildren();check();};
+    result.oninput=()=>{editedResult=true;flags.replaceChildren();check();};
     use.onclick=()=>{
       if(use.disabled)return;
       if(!current()){
@@ -273,9 +307,9 @@ window.maestroWriting=(()=>{
         return;
       }
       dialog.close();
-      accept(result.value);
+      accept(result.value,projectKey());
     };
-    dialog.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>dialog.close());
+    dialog.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>window.maestroSettings.dismissDialog(dialog));
     dialog.addEventListener("close",()=>{
       if(id)call({action:"cancel",id}).catch(()=>{});
       dialog.remove();

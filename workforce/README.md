@@ -1,4 +1,4 @@
-# Maestro Workforce Server 2.9.0
+# Maestro Workforce Server 2.9.1
 
 ## Leadership preferences
 
@@ -8,9 +8,17 @@ Open a project’s **Settings → Leadership** for exceptions. **Workspace** fol
 
 Choose **Edit preferences → Help with AI** to describe how you want the Leader to work. Review the proposed selections and choose **Use in draft** to try them in the editor. You can still adjust any choice before saving.
 
+## Editing and searching
+
+Maestro asks before discarding changes in an editor. Cancel the warning to keep editing. Using Back from Help with AI returns to the editor.
+
+A search in **Work** follows you from the queue into a stage and back. Counts show how many items match. Clear the search to see the whole plan. On a phone, choose **Next sprint** before **Add work** to plan an assignment for that sprint. Review the timing before saving.
+
 ## Help with AI
 
 Select text or use a whole field, then choose **Help with AI**. Open **Sources** to see the exact guidance included, read excerpts or uncheck individual items. A project editor picks the project automatically. When editing a shared role or handbook, choose a project to include its instructions and decisions in this comparison. The document you are editing keeps its original scope.
+
+Switching projects keeps each suggestion and request separate while writing help is open. Refreshing the sources keeps your exclusions. New or changed passages are unchecked until you select them.
 
 Choose **Check for conflicts** to compare the draft with the selected sources. Open a flagged source to check the evidence. These are suggestions and may miss a conflict. Ask for revised wording, compare it with the original, then choose **Use in draft**. **Undo suggestion** restores the previous text until you edit it again. Save the form when ready.
 
