@@ -741,7 +741,11 @@ details[data-fold][open]>summary:before{transform:rotate(45deg)}
  .resizing-chat,.resizing-chat *{cursor:col-resize;user-select:none}
  .ds-layout #tc-log.follow-latest{overflow-anchor:none}
  .ds-layout #tc-log{scrollbar-gutter:stable;overscroll-behavior:contain}
- .ds-layout #tc-log article.tc-msg .message-bubble{max-width:min(82ch,100%);overflow-wrap:anywhere}
+ .ds-layout #tc-log article.from-owner .message-bubble{max-width:min(82ch,100%);overflow-wrap:anywhere}
+ /* Line up long replies with the owner's bubble. Reclaim the 34px avatar and 14px gap in a narrow pane. */
+ #tc-log article.from-agent .message-bubble{
+   width:fit-content;max-width:min(100%,max(40rem,100% - 48px));overflow-wrap:anywhere
+ }
  .ds-layout #tc-log article.tc-msg p{max-width:100%;user-select:text}
  .ds-layout #tc-log :is(pre,table){max-width:100%;overflow-x:auto}
  .ds-layout #tc-log img{max-width:100%;height:auto}

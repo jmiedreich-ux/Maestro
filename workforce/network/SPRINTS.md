@@ -24,6 +24,12 @@ The Captain sets the default in More → Primary Leader when multiple Leaders ar
 
 Tap the conversation title on mobile to switch conversations or go to Work, Issues, Files or More. Tap a message to act on it. The bottom More menu includes Library, Home, theme and sign out. The Approvals count includes proposed milestones.
 
+## Workforce Server 2.16.1
+
+Desktop agent replies expand with their text and the available chat space. On wide screens, long replies line up with the right edge of the Captain’s messages. Short replies stay compact. Phone and Captain bubble widths are unchanged.
+
+Browser checks used recorded conversations and seven screen widths from 320 to 1905 pixels. The checks covered quoted replies, narrow panes, the message menu and horizontal overflow.
+
 ## Workforce Server 2.16.0
 
 [General](COMMUNICATIONS.md#reading-general) links related exchanges by subject using local Qwen4. Resolved discussions fold into summaries and move to searchable History after 48 hours without activity. New replies bring them back. Followed discussions and open requests stay visible even outside the recent page. The original messages, delivery routes, assignments and decision records are preserved.

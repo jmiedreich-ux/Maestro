@@ -1,6 +1,6 @@
 # Workforce Server operations
 
-## Workforce Server 2.16.0
+## Workforce Server 2.16.1
 
 ### Following a project
 
