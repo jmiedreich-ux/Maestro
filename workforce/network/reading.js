@@ -84,8 +84,9 @@ window.conversationReading = function({action, agentName, getRoom, jumpTo, saveP
   const selected = (scope,room,project) => Object.entries(state.talk.rooms).filter(([r,v])=>{
     if(!v.tail)return false;
     if(scope==="room")return r===room;
-    if(scope==="private")return r.startsWith("dm.")||r.startsWith("group.");
-    return scope==="projects"?r.startsWith("channel."):r.startsWith("channel."+project+".");
+    if(scope==="private")return /^(dm|group)\.all\./.test(r);
+    const pid=r.split(".")[1];
+    return !!P[pid]&&(scope==="projects"||pid===project);
   });
   let timer, returnTo, generation=0, pending, saved, opened;
   const last = new Map();
@@ -116,7 +117,7 @@ window.conversationReading = function({action, agentName, getRoom, jumpTo, saveP
     if(scope==="room")return submit();
     const count=list.reduce((n,[,v])=>n+(v.unread||0)+(v.team_unread||0),0);
     show("Mark all as read",'<p><b>'+esc(label)+'</b> · '+count+' unread, including team discussions.</p><small>'+
-      (scope==="private"?"Private chats and groups only.":"Shared project conversations only.")+
+      (scope==="private"?"Chats outside projects only.":"Includes shared and private chats in the selected projects.")+
       ' Open decisions and work will stay as they are.</small>',"Mark all as read",submit);
   }
   function review(pid,closed=false,picked=new Set(),r=""){

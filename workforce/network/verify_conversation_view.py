@@ -35,6 +35,23 @@ def verify(s):
     assert flags <= {q["message"] for q in summary["requests"] if q["state"]=="earlier"}
     assert not flags.intersection(x["id"] for x in summary["alerts"])
     assert [x["id"] for x in inbox.project(s, r, records)] == [x["id"] for x in project_chat.displayed(records)]
+    outside = set(inbox.eligible(s, "private"))
+    projects = set(inbox.eligible(s, "projects"))
+    assert not outside.intersection(projects)
+    assert all(k.split(".")[1] == "all" for k in outside)
+    assert all(k.split(".")[1] in s["projects"] for k in projects)
+    for key in workspace["rooms"]:
+        kind, scope, _ = key.split(".")
+        if kind not in ("dm", "group"):
+            continue
+        try:
+            chat.scope(s, key)
+        except (KeyError, ValueError):
+            continue
+        if scope == "all":
+            assert key in outside
+        else:
+            assert key in projects and key in inbox.eligible(s, "project", project=scope)
     before = deepcopy(workspace["rooms"])
     # Capture a page boundary before the last actual message arrived.
     tail = records[-2]["id"]

@@ -34,13 +34,14 @@ window.settingsDesk=(()=>{
   const title=c=>c.scope==="m"?"Runtime settings":c.page==="receives"?"What "+c.a.name+" gets":titles[c.page]||sections[c.scope][c.page]?.[0];
   const describe=c=>owner(c)+" · "+title(c)+(c.scope==="a"&&c.p?" · "+c.p.name:"");
   const kept=new Map(),positions=new Map();
-  let prefs,identity,active,stack=[],index=-1,travel=-1;
+  let prefs,identity,active;
   function start(){
     const id="maestro.settings."+JSON.stringify([state.console,state.owner]);
     if(id===identity)return;
-    identity=id;kept.clear();positions.clear();stack=[];index=-1;active=null;
+    identity=id;kept.clear();positions.clear();active=null;
     try{prefs=JSON.parse(localStorage.getItem(id));}catch{prefs=null;}
-    if(!prefs||!Array.isArray(prefs.recent))prefs={recent:[]};
+    if(!prefs||typeof prefs!=="object")prefs={};
+    delete prefs.recent;
   }
   function store(){
     try{localStorage.setItem(identity,JSON.stringify(prefs));}catch{}
@@ -77,49 +78,66 @@ window.settingsDesk=(()=>{
     return parse(url)?.url===url;
   }
   function visit(c){
-    if(travel>=0&&stack[travel]===c.url)index=travel;
-    else if(stack[index]!==c.url){
-      stack=stack.slice(0,index+1).concat(c.url).slice(-40);index=stack.length-1;
-    }
-    travel=-1;
     if(c.p)prefs.pid=c.p.id;
     if(c.a)prefs.aid=c.a.id;
     if(c.scope==="w")prefs.last=c.page;
-    prefs.recent=[c.url,...prefs.recent.filter(x=>x!==c.url&&valid(x))].slice(0,14);
     store();
-  }
-  function historyBar(c){
-    const recent=prefs.recent.filter(x=>x!==c.url&&valid(x));
-    const label=url=>{const v=parse(url);return v?describe(v):(state.machines.find(h=>h.id===url.split("/")[1])?.name||"Machine")+" · Runtime settings";};
-    const arrow=(dir,hint,sign)=>'<button type="button" data-step="'+dir+'" aria-label="'+hint+'" '+(!valid(stack[index+dir])?"disabled":"")+'>'+sign+'</button>';
-    return '<div class="ms-recent" role="navigation" aria-label="Recent settings">'+arrow(-1,"Back in settings","←")+arrow(1,"Forward in settings","→")+
-      '<span>Recent</span>'+recent.slice(0,3).map(x=>'<a href="'+esc(x)+'" title="'+esc(label(x))+'">'+esc(label(x))+'</a>').join("")+
-      (recent.length?'<select aria-label="Recent settings history" data-go><option value="">More</option>'+recent.map(x=>'<option value="'+esc(x)+'">'+esc(label(x))+'</option>').join("")+'<option value="clear">Clear history</option></select>':'<small>Recent settings will appear here</small>')+'</div>';
   }
   function chrome(c){
     const {p,a,scope,page}=c,selected=parent[page]||page;
-    const level=(key,who,href,choices=[])=>'<div class="ms-level" '+(scope===key?'data-active':'')+'>'+
-      '<a href="'+esc(href)+'">'+ico(key==="a"?"users":key==="w"?"layers":"folder")+'<span><small>'+scopeNames[key]+'</small><b>'+esc(who)+'</b></span></a>'+
-      (choices.length>1?'<select data-go aria-label="Choose '+scopeNames[key].toLowerCase()+'">'+choices.map(([url,name,yes])=>'<option value="'+esc(url)+'" '+(yes?"selected":"")+'>'+esc(name)+'</option>').join("")+'</select>':"")+'</div>';
-    const parallel=["leadership","work"].includes(page)?page:"leadership";
-    const projects=vals(P).filter(x=>x.status!=="archived"||x===p);
-    const projectTargets=projects.map(x=>[scope==="a"&&member(x,a)?aURL(a,page,x):pURL(x,scope==="p"?selected:parallel),x.name,x===p]);
-    if(!p&&a)projectTargets.unshift([aURL(a,page),"Private workspace",true]);
-    const all=agents().map(x=>[aURL(x,"receives",member(p,x)?p:null),x.name+(!member(p,x)?" · Outside this project":""),x===a]);
-    const top='<div class="ms-top"><h1>'+ico("layers")+esc(scope==="w"?"Workspace settings":scope==="p"?"Project settings":scope==="m"?"Machine settings":"Agent settings")+'</h1><div class="ms-path">'+
-      (scope==="w"?"":scope==="p"?level("p",p.name,pURL(p,selected),projectTargets):
-        scope==="a"?level("a",a.name,aURL(a,page,p),all)+(page==="receives"?ico("chevron-right")+
-        level("p",p?.name||"Private workspace",p?pURL(p):"#projects",p?[...projectTargets,[aURL(a,page,null),"Private workspace",false]]:projectTargets):""):"")+
-      '</div></div>'+historyBar(c);
-    if(scope==="m")return top;
+    const lead=person(p?.lead);
+    const heading='<h1>'+esc(owner(c))+'</h1>';
+    if(scope==="m")return '<div class="ms-top">'+heading+'<small>Machine settings</small></div>';
+    const describeSection={
+      standards:"Required rules and flexible defaults",reviewmd:"Review and classify saved instructions",
+      leadership:scope==="p"?"How the Leader runs this project":"How Leaders delegate and follow through",
+      work:scope==="p"?"How work gets scheduled and verified":"Defaults for assignments and sprints",
+      models:"Which models agents can use",source:"How to check changes before delivery",
+      guidance:"Handbooks and shared instructions",writing:"Editing assistance and model choice",
+      brief:"Project goals and team members",instructions:"Shared instructions for everyone here",
+      leader:"Project guidance for "+(lead?.name||"the Leader"),access:"Repositories and working folders",
+      receives:"Instructions in effect for this agent",exceptions:"How this agent approaches assignments",
+      profile:"Responsibilities and retained context",model:"Model, reasoning effort and tools",machine:"Where this agent runs and local overrides"
+    };
     const path=k=>scope==="w"?wURL(k):scope==="p"?pURL(p,k):aURL(a,k,p);
-    const menu=Object.entries(sections[scope]).map(([id,[name,icon]])=>'<a href="'+esc(path(id))+'" '+(selected===id?'aria-current="page"':'')+'>'+ico(icon)+
-      '<span>'+esc(id==="receives"?title({...c,page:id}):name)+'</span></a>').join("");
-    const jump=scope==="a"?link("#team/"+a.id+"/overview","Agent profile","arrow-up-right"):
-      scope==="p"&&a?link(aURL(a,"receives",p),"What "+a.name+" gets","arrow-up-right"):"";
-    return top+'<div class="ms-nav" role="navigation" aria-label="Settings sections"><h3>'+scopeNames[scope]+'</h3>'+menu+
-      '<div class="ms-jump">'+jump+(scope==="p"?link("#"+p.id,"Open project","arrow-up-right"):"")+
-      (scope==="a"&&page==="receives"&&p?link(pURL(p,"instructions"),"Team instructions","arrow-up-right"):"")+'</div></div>';
+    const name=k=>k==="receives"?title({...c,page:k}):sections[scope][k][0];
+    const menu=Object.entries(sections[scope]).map(([k,[,icon]])=>'<a href="'+esc(path(k))+'" '+
+      (selected===k?'aria-current="page"':'')+'>'+ico(icon)+'<span>'+esc(name(k))+'<small>'+esc(describeSection[k])+'</small></span>'+
+      (selected===k?'<b aria-hidden="true">✓</b>':'')+'</a>').join("");
+    const jump=scope==="a"?link("#team/"+a.id+"/overview","Agent profile","arrow-up-right")+
+      (page==="receives"&&p?link(pURL(p,"instructions"),"Team instructions","arrow-up-right"):""):
+      scope==="p"?(lead?link(aURL(lead,"receives",p),"What "+lead.name+" gets","arrow-up-right"):"")+link("#"+p.id,"Open project","arrow-up-right"):"";
+    return '<div class="ms-top"><div class="ms-heading">'+heading+jump+'</div><div class="ms-switch"><span>'+scopeNames[scope]+' settings</span>'+
+      '<details class="ms-picker"><summary aria-label="Settings section, '+esc(name(selected))+'">'+ico(sections[scope][selected][1])+esc(name(selected))+ico("chevron-right")+
+      '</summary><div role="navigation" aria-label="Settings sections">'+menu+'</div></details></div></div>';
+  }
+  function picker(){return document.querySelector("#ms-desk .ms-picker");}
+  document.addEventListener("keydown",e=>{
+    const el=picker();
+    if(!el||!el.contains(e.target))return;
+    if(e.key==="Escape"){
+      el.open=false;el.querySelector("summary").focus();e.preventDefault();return;
+    }
+    if(!["ArrowDown","ArrowUp","Home","End"].includes(e.key))return;
+    e.preventDefault();
+    const links=[...el.querySelectorAll("a")],i=links.indexOf(e.target);
+    el.open=true;
+    links[e.key==="Home"?0:e.key==="End"?links.length-1:i<0?links.indexOf(el.querySelector("[aria-current]")):
+      (i+(e.key==="ArrowUp"?-1:1)+links.length)%links.length].focus();
+  });
+  document.addEventListener("click",e=>{
+    const el=picker();
+    if(el&&(!el.contains(e.target)||e.target.closest("a")))el.open=false;
+  });
+  document.addEventListener("focusin",e=>{
+    const el=picker();if(el&&!el.contains(e.target))el.open=false;
+  });
+  function projectContext(c){
+    const {a,p}=c;
+    const projects=vals(P).filter(x=>member(x,a)&&(x.status!=="archived"||x===p));
+    return '<label class="ms-project-context">Project context<select data-go aria-label="Project context">'+
+      '<option value="'+esc(aURL(a,"receives",null))+'" '+(!p?"selected":"")+'>Private workspace</option>'+
+      projects.map(x=>'<option value="'+esc(aURL(a,"receives",x))+'" '+(x===p?"selected":"")+'>'+esc(x.name)+'</option>').join("")+'</select></label>';
   }
   function dirty(pane){
     return !!pane?.dirty?.()||!!pane?.querySelector(".mw-inline[open]")||!!pane?.saving;
@@ -151,19 +169,21 @@ window.settingsDesk=(()=>{
     const moved=active?.url!==c.url;
     if(moved){
       capture();visit(c);
-      host.innerHTML='<section id="ms-desk" class="'+(c.scope==="m"?"ms-machine":"")+'">'+chrome(c)+'</section>';
+      const shell='<section id="ms-desk" class="'+(c.scope==="m"?"ms-machine":"")+'">'+chrome(c)+'</section>';
+      window.talk.mount(host,c.scope==="p"?window.talk.projectPage(c.p,null,null,shell):shell);
       const pane=kept.get(c.url)||document.createElement("div");
       pane.className="ms-content pf-content";pane.setAttribute("role","region");pane.setAttribute("aria-label",title(c));
-      host.firstChild.append(pane);active={...c,pane};
+      host.querySelector("#ms-desk").append(pane);active={...c,pane};
     }
     const pane=active.pane;
     for(const key of kept.keys())if(!valid(key))kept.delete(key);
-    if(!moved&&active.p!==c.p&&c.scope!=="m"&&!host.querySelector(".ms-top:focus-within")){
-      // A live rename should update the name without replacing a focused picker.
-      const label=host.querySelectorAll(".ms-level b");
-      if(c.scope==="p"&&label[0])label[0].textContent=c.p.name;
-      if(c.scope==="a"&&label[0])label[0].textContent=c.a.name;
-      if(c.scope==="a"&&label[1])label[1].textContent=c.p?.name||"Private workspace";
+    if(!moved){
+      if(c.scope==="p")window.talk.refreshList();
+      if(!host.querySelector(".ms-top:focus-within")&&!picker()?.open&&
+          (active.p?.name!==c.p?.name||active.p?.lead!==c.p?.lead||active.a?.name!==c.a?.name)){
+        host.querySelector(".ms-top").outerHTML=chrome(c);
+        active={...c,pane};
+      }
     }
     if(!dirty(pane)&&(!pane.matches(":focus-within")||moved||c.page==="models")){
       const signature=JSON.stringify([c.url,c.p?.name,c.p?.lead,c.p?.status,c.p?.team,c.p?.rules,c.p?.goal,c.p?.notes,c.p?.priority,c.p?.repo,
@@ -227,18 +247,11 @@ window.settingsDesk=(()=>{
   document.addEventListener("focusin",e=>{if(active?.pane.contains(e.target))active.pane.lastFocus=e.target;});
   document.addEventListener("change",e=>{
     if(!e.target.matches("#ms-desk [data-go]"))return;
-    if(e.target.value==="clear"){
-      stack=[active.url];index=0;prefs.recent=[active.url];store();
-      document.querySelector(".ms-recent").outerHTML=historyBar(active);
-    }else if(e.target.value)location.hash=e.target.value;
+    if(e.target.value)location.hash=e.target.value;
   });
   document.addEventListener("click",e=>{
-    const b=e.target.closest("#ms-desk [data-step], #ms-desk [data-ms]");
+    const b=e.target.closest("#ms-desk [data-ms]");
     if(!b||!active)return;
-    if(b.dataset.step){
-      travel=index+Number(b.dataset.step);
-      if(valid(stack[travel]))location.hash=stack[travel];
-    }
     if(b.dataset.ms==="reload"||b.dataset.ms==="discard"){
       if(dirty(active.pane)&&!confirm("Discard this draft and load the saved version?"))return;
       kept.delete(active.url);active.pane.querySelector(".mw-inline")?.close();
@@ -527,7 +540,7 @@ window.settingsDesk=(()=>{
     const def=state.operations.leadership,choices={...def.choices,...drafts};
     const from=leader?settings.leadershipValues({...def,choices},p.id,choices[p.id]||{}):[];
     const jobs=vals(state.jobs||{}).filter(j=>j.agent===a.id&&j.project===p?.id&&j.temporary&&["running","queued"].includes(j.state));
-    return intro("What "+a.name+" gets",introText,a.role)+window.maestroGuidance.preview(r,a,p)+
+    return intro("What "+a.name+" gets",introText,a.role)+projectContext(c)+window.maestroGuidance.preview(r,a,p)+
       (drafts?'<div class="ms-draft-note">Only Leadership drafts are included. All other inputs use saved values. '+
         Object.keys(drafts).map(pid=>link(pid?pURL(p):wURL(),pid?"Project draft":"Workspace draft")).join(" · ")+'</div>':"")+
       (!hasChat?'<p>This runtime does not use a standard conversation model. The saved material below is for reference.</p>':"")+

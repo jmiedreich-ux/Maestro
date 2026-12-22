@@ -85,7 +85,7 @@ window.workDesk=(()=>{
       link("#messages/"+p.lead+"/"+p.id,"Message "+leader(p))+'</div>';
     const menu='<button type="button" data-work="more" data-project="'+esc(p.id)+'" aria-haspopup="dialog" class="link ux-project-more"'+
       (selected?' aria-current="page"':'')+'>'+(selected?selected[1]:'More')+ico("chevron-right")+'</button>';
-    return (tools?"":heading)+'<div class="wk-project'+(tools?' ds-tabs':'')+'" role="navigation" aria-label="Project">'+links.join("")+
+    return (tools?"":heading)+'<div class="wk-project'+(tools?' ds-tabs':'')+'" role="navigation" aria-label="Project">'+(tools?window.talk.sidebarToggle():"")+links.join("")+
       menu+'<template id="wk-more">'+more+change+'</template>'+tools+'</div>';
   }
   const steps=[["backlog","Backlog"],["next","Next sprint"],["now","Current"],["history","Done"]];

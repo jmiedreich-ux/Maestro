@@ -1,10 +1,7 @@
-.ms-top h1{white-space:nowrap}
-.ms-top .ms-path{margin-left:32px}
 .host-release{margin:16px 0;padding-block:12px;border-block:1px solid var(--border)}
 .host-release .host-versions{display:grid;grid-template-columns:minmax(84px,1fr) auto auto;gap:8px 12px;font-size:14px}
 .host-release progress{display:block;margin:10px 0;width:100%;accent-color:var(--purple)}
 .host-release button{min-height:44px}
-.ms-path .ms-level{max-width:min(370px,42vw)}
 .mg-mission,.mg-passage,.mg-rules,.mg-files,.mg-combined{border:1px solid var(--border);border-radius:14px;background:var(--mc-card,var(--paper));margin:18px 0;overflow-wrap:anywhere}
 .mg-mission,.mg-passage,.mg-combined{padding:17px 20px;line-height:1.6}
 .mg-mission summary,.mg-combined summary{font-weight:640;cursor:pointer;line-height:1.5}

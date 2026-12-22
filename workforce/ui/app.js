@@ -530,8 +530,8 @@ function paint() {
     return '<a href="#'+id+'"'+(current===id?' class="active" aria-current="page"':'')+'>'+ico(icon)+(id==="messages"?"Chat":name)+'</a>';
   };
   if(window.maestroNetwork){
-    const primary=["home","messages","projects","team","approvals","health",...(window.maestroSettings.desktop()?["settings"]:[])].filter(id=>pages[id]);
-    const extra=["machines","library","activity","memory"].filter(id=>pages[id]);
+    const primary=["home","messages","projects","team",...(window.maestroSettings.desktop()?["settings"]:[])].filter(id=>pages[id]);
+    const extra=["approvals","health","machines","library","activity","memory"].filter(id=>pages[id]);
     const openMore=$("#wf-more")?.open;
     livePatch($("#nav"),primary.map(navLink).join("")+
       '<details id="wf-more"'+(openMore?' open':'')+'><summary'+(extra.includes(current)?' class="wf-active"':'')+'>'+ico("chevron-right")+
@@ -633,6 +633,7 @@ function paint() {
       ? person(A[route])
       : screens[current]();
   if(paintedHash===location.hash)livePatch(view,markup);
+  else if(window.talk)window.talk.mount(view,markup);
   else view.innerHTML=markup;
   paintedHash=location.hash;
   window.talk?.after();

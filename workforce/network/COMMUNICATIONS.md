@@ -6,7 +6,7 @@ Open an agent’s conversation or address a teammate in project chat. A separate
 
 Every project opens to its shared Project chat. Messages without a specific conversation stay there. Use the pencil for a new shared discussion. New discussions are pinned on this browser. Pin or unpin other conversations with the pin beside the name. Deferred and resolved discussions remain accessible. Team and Workspace entries open private project conversations. The project chat never receives those replies automatically. A private group is available in Project chat options.
 
-Drag the divider or focus it and use the arrow keys. The toggle beside the title collapses or restores the list. List width, visibility and pins are stored with this browser's workspace preferences. The sidebar searches conversations and people. Search in the top bar filters loaded messages. The details button opens project links and participants. More actions on a message includes threads and decisions where available.
+Drag the divider or focus it and use the arrow keys. Use the button before Conversations to collapse or restore the list from any tab. Choose **… → Sidebar view** beside the project name. Quiet list groups conversations and agents. Pinned inbox has shortcuts above Recent, Unread and Agents. This browser remembers the layout, width and visibility per account across projects. Each project keeps its own pins and expanded groups. The sidebar searches conversations and people. Search in the top bar filters loaded messages. The details button opens project links and participants. More actions on a message includes threads and decisions where available.
 
 ## Reading General
 
@@ -32,7 +32,7 @@ Desktop and mobile keep the current controls in place when data changes on the s
 
 ## Choose an audience
 
-- Chat opens a private conversation with your primary Leader. Tap the name to change recipients or start a group. Use + and Conversation settings to switch between General and project conversations. Use + to invite participants to a separate group or add a Captain reference document to a selected project. Each scope keeps its own draft. Changing the default Leader keeps existing conversations and project leads intact.
+- Chat opens the last available outside conversation or defaults to your primary Leader. A group started here stays outside projects. Open a project to reach private conversations with its agents, create project groups or add project documents. Each conversation keeps its own draft.
 - Open a project for **Project chat**, including sprint reports and existing discussion. Select **New conversation** for an independent objective. On a phone, tap the conversation title to switch discussions or open Project sections. Use the title menu to summarize or change filters.
 - A group includes the Captain and the chosen agents. It can be general or project-specific. Choose two or more agents. If project membership changes and someone leaves the team, the group becomes read-only. Start a new group to change participants. No previous conversation is copied into a new group.
 - Existing project channels are combined chronologically. Legacy planning history stays private with the original Leader in the corresponding project chat. Private chat content stays out of shared feeds. Only publish material you mean to share when submitting assignments, decisions or milestones.
@@ -51,7 +51,7 @@ Type @ to identify a participant. Reply quotes the original message. Use the ass
 
 Only the project Leader can flag **Needs you**. A single request links to the question. Open **Review requests** to select several, close them without approving work, or reopen them. Reading, quoting, reminding and recording a decision leave a request open. Historical flags remain available without generating alerts. Sprint results stay in their conversations.
 
-Use **Mark all as read** for this room or choose a broader scope under Project actions or Projects. Private chats and groups have a separate control. Undo restores only the changes from that action. Incoming messages after the cutoff remain unread.
+Use **Mark all as read** for this room or choose a broader scope under Project actions or Projects. Project actions include private chats and groups in that project. Marking outside chats read leaves project messages unchanged. Undo restores only the changes from that action. Incoming messages after the cutoff remain unread.
 
 The browser saves drafts, filters, threads and reading positions on this device. Explicit sign-out clears them. Saved state expires after seven days.
 

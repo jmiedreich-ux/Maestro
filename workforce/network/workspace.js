@@ -285,7 +285,7 @@ window.workspaceUX = (() => {
     const project=activeProject();
     const room=window.talk.currentRoom();
     if(project&&$(".tc-shell")&&room?.startsWith("channel."+project.id+"."))recentRoom.set(project.id,room);
-    if(project&&path()[0]==="messages"&&$(".ds-layout")){
+    if(project&&path()[0]==="messages"){
       const a=$('#nav a.active');
       a?.removeAttribute("aria-current");a?.classList.remove("active");
       const projectLink=$('#nav a[href="#projects"]');

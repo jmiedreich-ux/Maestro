@@ -120,13 +120,13 @@ window.maestroGuidance=(()=>{
         if(file&&!file.error)return load(file.id);
       }
       body.innerHTML='<div class="mg-filter"><input type="search" placeholder="Find a document or project" aria-label="Find a document">'+
-        '<select aria-label="Review status">'+["All","Unreviewed","In progress","Changed","Reviewed","Duplicates","Unavailable","Generated","Empty"].map(v=>opt(v,v,"All")).join("")+'</select></div><div class="mg-files"></div>';
+        '<select aria-label="Review status">'+["All","Unreviewed","In progress","Changed","Reviewed","Distinct contents","Duplicates","Unavailable","Generated","Empty"].map(v=>opt(v,v,"All")).join("")+'</select></div><div class="mg-files"></div>';
       const search=body.querySelector("input"),filter=body.querySelector("select");
       const list=body.querySelector(".mg-files");
       let limit=60;
       function render(){
         const items=files.filter(d=>[d.name,P[d.project]?.name,A[d.agent]?.name].join(" ").toLowerCase().includes(search.value.toLowerCase())&&
-          (filter.value==="All"||(filter.value==="Duplicates"?d.duplicate:d.status===filter.value)));
+          (filter.value==="All"||(filter.value==="Distinct contents"?d.version&&!d.duplicate&&d.status!=="Empty":filter.value==="Duplicates"?d.duplicate:d.status===filter.value)));
         list.innerHTML=items.slice(0,limit).map(d=>'<button type="button" data-file="'+esc(d.id)+'" '+(d.error?'disabled':'')+'><span>'+
           esc(d.name)+'<small>'+esc(d.error||[A[d.agent]?.name||state.specialists?.find(a=>a.id===d.agent)?.name,P[d.project]?.name].filter(Boolean).join(" · ")||"Workspace")+
           (d.duplicate?" · Duplicate of "+esc(d.duplicate):"")+'</small></span><small>'+esc(d.status)+'</small></button>').join("")||
@@ -141,6 +141,8 @@ window.maestroGuidance=(()=>{
     const selected=()=>entries.filter(x=>x.selected);
     function render(){
       body.innerHTML='<div class="mg-tools">'+btn("back","← Documents","link")+'<strong>'+esc(doc.name)+'</strong></div>'+
+        (doc.suggestions?'<p class="mg-foot">Suggestions from '+esc(doc.suggestions.model)+'. Only selected passages you approve will take effect in this document.'+
+          (doc.suggestions.shared?" Matching copies share suggestions. Check that they fit this owner and project.":"")+'</p>':"")+
         '<p class="mg-foot">Required applies to everyone in scope. Recommended is a default. Reference provides background. Select text within a passage to separate one instruction.</p>'+
         '<div class="mg-tools mg-top">'+btn("all","Select all")+btn("ask","Help with AI")+btn("approve","Approve selected","primary")+
         btn("reject","Reject")+btn("defer","Defer")+'<span aria-live="polite"></span></div>'+
@@ -157,7 +159,7 @@ window.maestroGuidance=(()=>{
       body.querySelectorAll("[data-i]").forEach(box=>{
         const i=Number(box.dataset.i),r=entries[i],check=box.querySelector("input");
         check.onchange=()=>{r.selected=check.checked;update();};
-        box.querySelector("select").onchange=e=>{pending=true;r.label=e.target.value;r.selected=check.checked=true;update();};
+        box.querySelector("select").onchange=e=>{pending=true;r.changed=true;r.label=e.target.value;r.selected=check.checked=true;update();};
         const sect=box.querySelector('[data-mg="section"]');
         if(sect)sect.onclick=()=>{
           let first=i;while(first>0&&entries[first-1].section===r.section&&!entries[first].text.trimStart().startsWith("#"))first--;
@@ -226,8 +228,8 @@ window.maestroGuidance=(()=>{
           const result=await api({action:"classify",source:doc.id,hash:doc.version,mission:doc.mission,version:doc.revision,
             items:choices.map(v=>({start:v.start,end:v.end,text:v.text,label:v.label||"Reference",decision:action}))});
           doc.revision=result.version;
-          for(const entry of choices)Object.assign(entry,{selected:false,saved:({approve:"Approved",reject:"Rejected",defer:"Deferred"})[action],reason:"",issue:""});
-          pending=entries.some(x=>x.reason||x.label&&!x.saved);render();
+          for(const entry of choices)Object.assign(entry,{selected:false,changed:false,saved:({approve:"Approved",reject:"Rejected",defer:"Deferred"})[action],reason:"",issue:""});
+          pending=entries.some(x=>x.reason||x.changed);render();
           body.querySelector(".mg-approval").textContent=choices.length+(choices.length===1?" decision":" decisions")+" saved. Original text unchanged.";
         }catch(err){note.textContent=err.message;}
         finally{working=false;body.querySelectorAll("button,input,select").forEach(b=>b.disabled=false);}
@@ -241,11 +243,13 @@ window.maestroGuidance=(()=>{
       doc=info;
       status.textContent=[P[doc.project]?.name, A[doc.agent]?.name||state.specialists?.find(x=>x.id===doc.agent)?.name].filter(Boolean).join(" · ")||"Workspace";
       const chars=Array.from(doc.text);
-      entries=doc.passages.flatMap(r=>{
+      entries=doc.passages.flatMap((r,index)=>{
         const edges=[r.start,...new Set(doc.rows.flatMap(v=>[v.start,v.end]).filter(k=>k>r.start&&k<r.end).sort((a,b)=>a-b)),r.end];
         return edges.slice(1).map((end,i)=>{
           const start=edges[i],prior=doc.rows.find(x=>x.start<=start&&x.end>=end);
-          return {...r,start,end,text:chars.slice(start,end).join(""),selected:false,label:prior?.label||"",
+          const proposal=!prior&&start===r.start&&end===r.end&&doc.suggestions?.rows[index];
+          return {...r,start,end,text:chars.slice(start,end).join(""),selected:false,label:prior?.label||proposal?.label||"",
+            issue:proposal?.issue||"",
             saved:prior?({approve:"Approved",reject:"Rejected",defer:"Deferred"})[prior.decision]:""};
         }).filter(x=>x.text.trim());
       });

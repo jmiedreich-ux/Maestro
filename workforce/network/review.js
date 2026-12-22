@@ -28,6 +28,7 @@ window.leaderDesk = (() => {
   function nav(){
     const a=document.querySelector('nav a[href="#approvals"]');
     if(a)a.insertAdjacentHTML("beforeend",badge());
+    document.querySelector("#wf-more summary")?.insertAdjacentHTML("beforeend",badge());
   }
   function row(r){
     return '<button type="button" class="lp-row" data-lp="read" data-ref="'+esc(r.id)+'"><div class="grow"><b>'+esc(r.summary)+'</b><small>'+esc(person(r.leader))+' · '+esc(project(r.scope))+' · '+esc(stamp(r.updated))+'</small></div>'+pill(r.status,r.status==="Applied"?"good":r.status==="Pending"?"warn":"")+ico("chevron-right")+'</button>';
@@ -270,5 +271,5 @@ window.leaderDesk = (() => {
       }
     }catch(e){toast(e.message);}
   }
-  return {screen,nav,inline,chatButton,pending,draft,reading,resume};
+  return {screen,nav,inline,chatButton,pending,waiting,draft,reading,resume};
 })();

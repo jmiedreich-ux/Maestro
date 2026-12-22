@@ -84,7 +84,7 @@ html.mc-active[data-theme] .tc-head .mc-title {max-width:calc(100% - 160px)}
   #mc-bar {
     position:fixed;bottom:0;left:0;right:0;z-index:10;background:var(--mc-page);
     height:var(--dock);padding:3px max(8px,env(safe-area-inset-right)) env(safe-area-inset-bottom) max(8px,env(safe-area-inset-left));
-    display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-top:1px solid var(--border);
+    display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--border);
   }
   html[data-theme] #mc-bar :is(a,button){
     display:flex;flex-direction:column;align-items:center;justify-content:center;
@@ -634,7 +634,7 @@ html #mc-panel.quick-menu button[data-talk]:is(:hover,:focus-visible) {backgroun
  #ph-rows .ds-entry small{font-size:14px;color:var(--muted);line-height:1.35;margin:0;min-width:0}
  #ph-rows .avatar{width:32px;height:32px;font-size:13px;flex:none}
  #ph-rows .ds-meta:empty,#ph-rows small:empty{display:none}
- #mc-panel .ph-nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-top:1px solid var(--border);flex:none;padding:5px 4px max(5px,env(safe-area-inset-bottom))}
+ #mc-panel .ph-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--border);flex:none;padding:5px 4px max(5px,env(safe-area-inset-bottom))}
  #mc-panel .ph-nav :is(a,button){min-width:0;position:relative;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:4px;min-height:50px;background:none;border:0;color:var(--muted);font-size:clamp(10px,2.9vw,12px);padding:0}
  #mc-panel .ph-nav .icon{width:21px;height:21px}
  #mc-panel .ph-nav [aria-current]{color:var(--purple)}

@@ -4,49 +4,37 @@ body.ms-open main {height:100dvh;display:flex;flex-direction:column;min-width:0}
 body.ms-open main>header {flex:none;height:50px;padding:0 24px}
 body.ms-open #view {flex:1;min-height:0;max-width:none;width:100%;padding:0;margin:0}
 #ms-desk {
-  --ms-rail:clamp(188px,16vw,234px);
   --ms-tint:color-mix(in srgb,var(--purple) 9%,var(--mc-card));
   --ms-side:color-mix(in srgb,var(--mc-panel) 55%,var(--mc-card));
   height:100%;min-height:0;background:var(--mc-card);color:var(--ink);
-  display:grid;grid-template-columns:var(--ms-rail) minmax(0,1fr);
-  grid-template-rows:78px 44px minmax(0,1fr);overflow:hidden;
+  display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);flex:1;overflow:hidden;
 }
 #ms-desk :is(button,select,input,textarea):focus-visible,#ms-desk :is(a,summary):focus-visible {outline:2px solid var(--purple);outline-offset:2px}
 #ms-desk [hidden],#modal.ms-compose [hidden] {display:none!important}
 #ms-desk :is(h1,h2,h3,p,summary,b,small,div,label) {min-width:0;overflow-wrap:anywhere}
 #ms-desk :is(button,a) {font-size:14px}
-#ms-desk :is(.ms-top,.ms-recent){grid-column:1/-1;background:var(--ms-side);border-bottom:1px solid var(--border)}
-.ms-top {display:grid;grid-template-columns:var(--ms-rail) minmax(0,1fr);align-items:center}
-.ms-top h1 {display:flex;align-items:center;gap:11px;font-size:21px;margin:0;padding-left:23px;letter-spacing:-.03em;font-weight:650}
-.ms-top h1 svg {color:var(--purple);width:24px;height:24px}
-.ms-path,.ms-level,.ms-level a,.ms-recent,.ms-nav a,.ms-link,.ms-options,.ms-paper-tools,.ms-ai-bar,.ms-intro>div,.ms-save {display:flex;align-items:center}
-.ms-path {gap:12px;padding-inline:14px}
-.ms-path>svg {width:14px;color:var(--muted);flex:none}
-.ms-level {position:relative;border-radius:10px;max-width:calc(33.333% - 27px);gap:0}
-.ms-level a {padding:9px 12px;gap:10px;flex:1;min-width:0}
-.ms-level a svg {flex:none}
-.ms-level a span {display:grid;min-width:0}
-.ms-level a small {color:var(--muted);font-size:12px}
-.ms-level a b {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:610}
-.ms-level:hover,.ms-recent a:hover,.ms-nav a:hover {background:var(--mc-panel)}
-.ms-level[data-active],.ms-level[data-active] small,#ms-desk .ms-nav a[aria-current] {color:var(--purple);background:var(--ms-tint);font-weight:610}
-#ms-desk .ms-level select {background:transparent;color:inherit;border:0;position:relative;appearance:auto;
-  flex:none;width:24px;min-width:0;padding:0;line-height:1;min-height:32px;margin:0 6px 0 -7px;font-size:0}
-#ms-desk .ms-level select option {background:var(--mc-card);color:var(--ink);font-size:14px}
-#ms-desk .ms-recent {background:var(--mc-card);padding-inline:18px;gap:5px;color:var(--muted);white-space:nowrap}
-#ms-desk .ms-recent :is(a,button,small,span,select) {font-size:12px;min-height:0;margin:0;color:inherit}
-#ms-desk .ms-recent span {padding:0 10px 0 14px;border-left:1px solid var(--border);margin-left:6px}
-#ms-desk .ms-recent button {padding:0;background:none;border:0;width:30px;min-width:30px;height:30px;font-size:18px}
-#ms-desk .ms-recent button:disabled {opacity:.4;cursor:default}
-#ms-desk .ms-recent :is(button:not(:disabled),a):hover {color:var(--purple);background:var(--ms-tint)}
-#ms-desk .ms-recent a {white-space:nowrap;border-radius:6px;max-width:28%;text-overflow:ellipsis;overflow:hidden;min-width:0;padding:6px 9px}
-#ms-desk .ms-recent select {width:62px;flex:none;border:none;padding:5px;background:var(--mc-card);appearance:auto}
-.ms-nav,.ms-content {min-height:0;overflow:auto;scrollbar-gutter:stable;overscroll-behavior:contain;overflow-anchor:none;scroll-behavior:auto}
-.ms-nav {padding:23px 8px 20px 12px;border-right:1px solid var(--border);background:var(--ms-side)}
-.ms-nav h3 {font-size:11px;text-transform:uppercase;letter-spacing:.09em;color:var(--muted);margin:3px 12px 12px}
-.ms-nav a {padding:11px 10px;gap:10px;border-radius:9px;line-height:1.4;color:var(--muted);margin-bottom:3px}
-.ms-nav svg,.ms-link svg {flex:none;width:17px;height:17px}
-.ms-jump {margin-top:18px;border-top:1px solid var(--border);padding-top:14px}
+.ms-link,.ms-options,.ms-paper-tools,.ms-ai-bar,.ms-intro>div,.ms-save {display:flex;align-items:center}
+.ms-top {position:relative;z-index:6;padding:16px clamp(18px,3vw,48px) 14px;background:var(--ms-side);border-bottom:1px solid var(--border)}
+.ms-heading,.ms-switch,.ms-picker summary,.ms-picker a,.ms-project-context {display:flex;align-items:center;gap:12px}
+.ms-heading,.ms-switch,.ms-project-context {flex-wrap:wrap}
+.ms-heading h1,.ms-machine .ms-top h1 {margin:0 auto 0 0;font-size:22px;font-weight:650;letter-spacing:-.03em}
+.ms-switch {margin-top:8px;color:var(--muted);font-size:13px;gap:10px}
+#ms-desk .ms-picker {padding:0;margin:0;border:none;background:none;position:static;max-width:100%}
+#ms-desk .ms-picker summary {font-size:14px;font-weight:560;list-style:none;cursor:pointer;gap:8px;border:1px solid var(--border);border-radius:9px;padding:7px 11px;background:var(--mc-card);color:var(--ink)}
+.ms-picker summary::-webkit-details-marker{display:none}
+.ms-picker svg {width:17px;height:17px;flex:none;color:var(--purple)}
+.ms-picker summary svg:last-child {transform:rotate(90deg);color:var(--muted);width:14px}
+.ms-picker[open] summary svg:last-child {transform:rotate(-90deg)}
+#ms-desk .ms-picker[open] summary {border-color:var(--purple)}
+.ms-picker>div {position:absolute;top:calc(100% - 8px);left:clamp(18px,3vw,48px);width:min(370px,100% - 36px);max-height:calc(100dvh - 260px);overflow:auto;overscroll-behavior:contain;background:var(--mc-card);border:1px solid var(--border);border-radius:14px;box-shadow:0 12px 35px #0003;padding:6px}
+.ms-picker a {padding:10px 12px;border-radius:9px;color:var(--ink);text-decoration:none;font-weight:560;line-height:1.35}
+.ms-picker a span {flex:1}
+.ms-picker a small {display:block;font-size:12px;font-weight:400;color:var(--muted);margin-top:2px}
+.ms-picker a:hover {background:var(--mc-panel)}
+.ms-picker a[aria-current] {background:var(--ms-tint);color:var(--purple)}
+#ms-desk .ms-project-context {margin:16px auto;font-size:14px;flex-direction:row}
+#ms-desk .ms-project-context select {width:min(310px,100%);font-size:14px;padding:8px}
+.ms-content {min-height:0;overflow:auto;scrollbar-gutter:stable;overscroll-behavior:contain;overflow-anchor:none;scroll-behavior:auto}
 .ms-content {position:relative;container-type:inline-size;display:block;background:var(--mc-card);padding:28px clamp(20px,3vw,48px) 35px}
 #ms-desk .ms-content:not(:has(.ms-writing))>* {max-width:1200px;margin-left:auto;margin-right:auto}
 #ms-desk .ms-content h2 {font-size:24px;font-weight:650;line-height:1.25;letter-spacing:-.025em;margin:0}
@@ -138,13 +126,6 @@ body.ms-open #view {flex:1;min-height:0;max-width:none;width:100%;padding:0;marg
   .ms-save {flex-wrap:wrap}
 }
 @media(max-width:1080px){
-  #ms-desk {--ms-rail:168px}
-  .ms-path {gap:4px;padding:0 6px}
-  .ms-level {max-width:calc(33.333% - 13px)}
-  .ms-level a {padding:8px}
-  .ms-level svg {display:none}
   .ms-content {padding:21px 17px 35px}
-  .ms-nav {padding-inline:6px}
-  .ms-nav a {gap:7px;padding:10px 8px}
-  #ms-desk .ms-recent a:nth-of-type(n+3) {display:none}
+
 }

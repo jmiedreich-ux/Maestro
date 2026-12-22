@@ -185,7 +185,8 @@ def summary(s):
         counts = discussions.counts(rows) if discussions.general(room) else {}
         rows = discussions.current(rows)
         main = [m for m in rows if not inbox.quiet(m)]
-        unseen = [m for m in main if not m["seen"]]
+        # One outstanding question can have multiple visible revisions.
+        unseen = [m for m in main if inbox.unread(m)]
         latest = main[-1] if main else None
         rooms[room] = dict(
             leader_turns={m["id"]:s["jobs"][m["leader_job"]]["state"] for m in rows
@@ -193,7 +194,7 @@ def summary(s):
             **counts,
             tail=raw[-1]["id"],
             view_revision=data.get("view_revision", 0),
-            team_unread=sum(not m["seen"] and inbox.quiet(m) for m in rows),
+            team_unread=sum(inbox.unread(m) and inbox.quiet(m) for m in rows),
             preview=memory.clip(memory.effective(latest), 110) if latest else "",
             speaker=latest["author"] if latest else "",
             last=latest["at"] if latest else 0,

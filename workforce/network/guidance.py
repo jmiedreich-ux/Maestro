@@ -2,6 +2,7 @@
 from contextlib import closing
 from pathlib import Path
 import hashlib
+import json
 import re
 import sqlite3
 from model import check
@@ -143,6 +144,25 @@ def inventory(s,lib):
     return rows
 
 
+def proposals(doc):
+    """A private, optional suggestion. Only an explicit review can affect delivery."""
+    path = af.ROOT.parent / "guidance-drafts" / (doc["version"] + ".json")
+    try:
+        result = json.loads(path.read_text(encoding="utf8"))
+        if (result["mission"] != doc["mission"] or result["version"] != doc["version"]
+                or [doc["id"], doc["project"], doc["agent"]] not in result["owners"]):
+            return
+        if len(result["rows"]) != len(doc["passages"]):
+            return
+        for part, row in zip(doc["passages"], result["rows"]):
+            if (row["start"] != part["start"] or row["end"] != part["end"]
+                    or row["label"] not in LABELS or not isinstance(row.get("issue"), str)):
+                return
+        return dict(model=str(result["model"]), shared=bool(result["common"]), rows=result["rows"])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return
+
+
 def inspect(s,lib,d):
     if d["view"]=="inventory":
         return dict(files=inventory(s,lib),mission=mission.status())
@@ -150,8 +170,11 @@ def inspect(s,lib,d):
     name,aid,pid,text=document(s,key,lib)
     version=mission.load()["digest"]
     pieces=[dict(start=a,end=b,section=title,text=text[a:b]) for a,b,title in split(text)]
-    return dict(id=key,name=name,agent=aid,project=pid,text=text,version=digest(text),mission=version,
+    doc=dict(id=key,name=name,agent=aid,project=pid,text=text,version=digest(text),mission=version,
                 passages=pieces,rows=trace(s,key,text,version),revision=s["_operations"]["version"])
+
+    doc["suggestions"]=proposals(doc)
+    return doc
 
 
 def save(s,lib,d):

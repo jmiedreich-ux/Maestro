@@ -1,6 +1,6 @@
 # Workforce Server operations
 
-## Workforce Server 2.16.2
+## Workforce Server 2.17.0
 
 ### Following a project
 
@@ -27,6 +27,8 @@ The Workforce Server saves explicit choices in the workspace and generates the e
 ### Protected instructions and Markdown
 
 The release contains one [mission file](MISSION.md). Only product development changes this file and its matching digest in mission.py. A missing or damaged copy blocks new model requests with an explanation. The original workspace files remain editable. The mission is always in the model instructions, separate from selected sources. Writing results and approvals must match the current mission revision.
+
+In **Settings → Review guidance**, choose **Distinct contents** to review one example of each text. A separate local review can place draft labels in the private hub’s guidance-drafts directory. A draft only appears for a matching document, owner, project, content version, passage boundaries and mission revision. A shared suggestion needs a separate decision for each source. Review any conflicts and select the passages to approve, reject or defer. Unapproved suggestions have no effect on agents.
 
 The desktop guidance inventory lists workspace, agent and project documents, saved skills and Library Markdown. A derived combined report is read-only. Approval records store the original owner, project, content hash and exact character ranges. The system checks the current version and wording on approval. Changed sources require review again. Published Library guidance stays within the original audience. Private project instructions never become workspace defaults through a review.
 
@@ -82,7 +84,7 @@ System Health → Services checks the session journal, team tools, reminders, ph
 
 ## Finding a setting
 
-Workspace settings live in Settings, project settings in each project, and agent settings on each profile. Only the agent preview combines all three. The workspace opens on the last section or Leadership. The browser stores destination identifiers per owner and console. Draft text stays in the tab. System Health holds services, machine diagnostics, usage and the generated settings report.
+Workspace settings live in Settings, project settings in each project, and agent settings on each profile. Only the agent preview combines all three. Use the section picker under the current name. The workspace opens on the last section or Leadership. The browser stores destination identifiers per owner and console. Draft text stays in the tab. System Health holds services, machine diagnostics, usage and the generated settings report.
 
 - **Work & reviews** separates shared rules from assignment defaults. An individual project choice can equal its parent and still be an exception. Inheriting removes only that choice.
 - **Brief & team** holds the project roster, objective and notes. **Team instructions** goes to the project team. **Leader rules** goes to the named Leader. **Source access** displays the project instructions alongside the technical read-only switch. An off switch confers no authority.

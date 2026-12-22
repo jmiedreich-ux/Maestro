@@ -1,4 +1,4 @@
-# Maestro Workforce Server 2.16.2
+# Maestro Workforce Server 2.17.0
 
 ## Pick up work
 
@@ -6,13 +6,13 @@ Start in **Home**. A question under **Needs you** takes you to the Leader’s me
 
 On desktop, use **Jump to** or press **Ctrl K** (**⌘ K** on Mac). Type part of a project, person, conversation, assignment or tool name. Use the arrow keys and Enter to open a result or Escape to return. Expand the navigation rail for project shortcuts. Maestro remembers the rail width on this device.
 
-In a project, use **Conversations** to return from **Work** or **Issues**. On a phone, tap the conversation title to switch conversations, summarize, mark messages read or open project tools. **More** opens secondary sections. **More chat actions** is for the current discussion.
+Use **Chat** for private conversations and groups outside projects. Open **Projects** for all conversations tied to a project. On desktop, choose **… → Sidebar view** beside the project title to switch between **Quiet list** and **Pinned inbox**. The list stays open across project tabs until you collapse it. On a phone, tap the conversation title to switch conversations, summarize, mark messages read or open project tools. **More** opens secondary sections. **More chat actions** is for the current discussion.
 
-Open **Library** to find shared documents, skills, components and experience. Search a decision by its subject or original filename. Open a document to read it, check its source and see the reviews. **System Health** shows services, machine connections and provider usage. Choose **Machines & tools → Manage** to change a runtime.
+Open **Library** to find shared documents, skills, components and experience. Search a decision by its subject or original filename. Open a document to read it, check its source and see the reviews. **More** includes **Approvals** and **System Health**. The latter shows services, machine connections and provider usage. Choose **Machines & tools → Manage** to change a runtime.
 
 ## Desktop settings
 
-A setting lives with its owner. Choose **Settings** for the workspace, open a project’s settings for its team, or open the agent’s profile for personal preferences. **Recent** returns to an earlier section. Drafts stay in this tab while you move between sections. Save before leaving the app.
+A setting lives with its owner. Choose **Settings** for the workspace, open a project’s settings for its team, or open the agent’s profile for personal preferences. Open the section picker beneath the name to jump directly to a section. Drafts stay in this tab while you move between sections. Save before leaving the app.
 
 - **Workspace** controls model availability, Help with AI, shared instructions and work limits. Open **Standards** to choose which settings are required and which can change.
 - **Agent** owns role, memory, skills and normal model. **Work preferences** lets the agent follow a different default across projects. **Machine settings** explains host defaults and tool choices for this person.

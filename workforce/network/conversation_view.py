@@ -173,6 +173,10 @@ def project(s, r, rows):
     return result
 
 
+def unread(m):
+    return not m["seen"] and (m.get("request") or {}).get("state") != "superseded"
+
+
 def quiet(m):
     return bool(m.get("discussion_id") and not m.get("following") and not m.get("discussion_protected"))
 
@@ -191,9 +195,9 @@ def eligible(s, scope, room="", project=""):
     for r in book["rooms"]:
         kind, pid, _ = r.split(".")
         if scope == "private":
-            if kind not in ("dm", "group"):
+            if pid != "all" or kind not in ("dm", "group"):
                 continue
-        elif kind != "channel" or (scope == "project" and pid != project):
+        elif kind not in ("dm", "group", "channel") or pid not in s["projects"] or (scope == "project" and pid != project):
             continue
         try:
             c.scope(s, r)
