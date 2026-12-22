@@ -237,6 +237,181 @@ window.conversationReading = function({action, agentName, getRoom, jumpTo, saveP
     const el=document.querySelector("#recap-new");
     if(el&&saved&&signature(saved.d)!==saved.start)el.hidden=false;
   }
+  // Topic suggestions are a reading aid. Never change the original reply chains.
+  let liveTopics=[], topicRun, archiveRoom="", archiveRows=[];
+  async function collectTopics(room,past,valid){
+    const path="conversations/"+room+"/topics/"+(past?"history":"general");
+    while(valid()){
+      const data=await api("POST",path,{});
+      if(!data.pending)return data.topics;
+      await new Promise(resolve=>setTimeout(resolve,1900));
+    }
+    return [];
+  }
+  function trackTopics(r,onchange){
+    if(!r){topicRun=null;liveTopics=[];return;}
+    const v=state.talk.rooms[r]||{};
+    const signature=JSON.stringify([r,v.tail,v.discussions,v.feedback,v.cleared,v.pending,v.answering,v.failed,v.view_revision]);
+    if(topicRun?.signature===signature)return;
+    if(topicRun?.room!==r)liveTopics=[];
+    const run=topicRun={signature,room:r};
+    const valid=()=>topicRun===run&&getRoom()===r;
+    collectTopics(r,false,valid).then(result=>{
+      if(!valid())return;
+      liveTopics=result;onchange();
+    }).catch(()=>{if(valid())topicRun=null;});
+  }
+  function openReader(title,body){
+    show(title,body,"");
+    modal.querySelector('[aria-label="Close"]').textContent="×";
+  }
+  function labelTopics(log){
+    // One unobtrusive link per subject, beside its most recent visible agent.
+    const agents=new Map([...log.querySelectorAll("article.from-agent[data-msg]")]
+      .filter(el=>!el.hidden&&!el.closest(".team-fold")).map(el=>[el.dataset.msg,el]));
+    const labels=new Map();
+    for(const topic of liveTopics){
+      const id=topic.ids.findLast(mid=>agents.has(mid));
+      if(id)labels.set(id,topic.title);
+    }
+    for(const link of log.querySelectorAll(".topic-link")){
+      if(labels.get(link.dataset.value)!==link.textContent)link.remove();
+    }
+    for(const [id,title] of labels){
+      const author=agents.get(id).querySelector(".tc-author");
+      if(!author||author.querySelector(".topic-link"))continue;
+      const button=document.createElement("button");
+      button.type="button";button.className="link topic-link";button.dataset.talk="topics";
+      button.dataset.value=id;button.textContent=title;button.title="AI topic · "+title;
+      button.setAttribute("aria-label","Read related messages about "+title);
+      author.querySelector("time")?.after(button);
+    }
+  }
+  function topicList(rows,focus){
+    const r=getRoom();
+    openReader("Topics in General",'<div class="chat-reader"><small>Local AI groups recent messages by subject as they arrive. Open a message to see it in General.</small>'+
+      '<div id="current-topics"></div></div>');
+    const out=modal.querySelector("#current-topics");
+    const valid=()=>out.isConnected&&modal.open&&r===getRoom();
+    const display=(topics,messages)=>{
+      const byId=new Map(messages.map(m=>[m.id,m]));
+      const html=topics.map(t=>{
+        const items=t.ids.map(id=>byId.get(id)).filter(Boolean).sort((a,b)=>a.at-b.at);
+        if(items.length<2)return "";
+        return '<details data-stable="topic-'+esc(items[0].id)+'"><summary><b>'+esc(t.title)+'</b><small>'+items.length+' messages · '+esc(time(items.at(-1).at))+'</small></summary>'+
+          items.map(m=>cmd("find",'<strong>'+esc(agentName(m.author))+'</strong> · '+esc(time(m.at))+
+            '<span>'+esc(m.feedback?.note||m.text)+'</span>',m.id,"topic-message")).join("")+'</details>';
+      }).join("");
+      window.livePatch(out,html||"<p>No related messages in the latest exchanges.</p>");
+    };
+    display(liveTopics,rows);
+    if(focus){
+      const item=[...out.querySelectorAll(".topic-message")].find(b=>b.dataset.value===focus);
+      if(item){
+        item.closest("details").open=true;
+        item.closest("details").querySelector("summary").scrollIntoView({block:"nearest"});
+      }
+    }
+    // The regular page refresh pauses for dialogs. Keep this reader live without moving the chat.
+    const signature=ms=>JSON.stringify(ms.slice(-60).map(m=>[m.id,m.text,m.following,m.discussion_protected,m.status,m.feedback]));
+    let previous=signature(rows);
+    const poll=async()=>{
+      if(!valid())return;
+      try{
+        if(document.hidden)return;
+        const page=await api("GET","conversations/"+r+"/feed/discussion");
+        const next=signature(page.messages);
+        if(!valid()||previous===next)return;
+        const topics=await collectTopics(r,false,valid);
+        if(!valid())return;
+        previous=next;
+        display(topics,page.messages);
+      }catch{/* Leave the last good reading view in place while reconnecting. */}
+      finally{if(valid())setTimeout(poll,5000);}
+    };
+    setTimeout(poll,5000);
+  }
+  function discussionActions(m){
+    if(!m.discussion_state)return "";
+    if(m.following)return cmd("unfollow","Unfollow discussion",m.discussion_id);
+    const follow=cmd("follow","Follow discussion",m.discussion_id);
+    if(m.discussion_protected||P[getRoom().split(".")[1]]?.status==="archived")return follow;
+    const resolved=m.discussion_state!=="active";
+    return follow+cmd(resolved?"resume":"resolve",resolved?"Reopen discussion":"Resolve discussion",
+      m.discussion_id+"."+m.discussion_tail);
+  }
+  async function changeDiscussion(op,id){
+    const past=op.startsWith("past-");
+    const room=past?archiveRoom:getRoom();
+    const [message,tail]=id.split(".");
+    const restored=past&&archiveRows.find(m=>m.discussion_id===message);
+    if(past&&!restored)return;
+    if(op.endsWith("follow")){
+      const follow=op!=="unfollow";
+      await update({action:"follow",room,message,follow},follow?"Following discussion.":"No longer following.");
+    }else{
+      const resolve=op==="resolve";
+      await update({action:resolve?"resolve_discussion":"resume_discussion",room,message,tails:{[room]:tail}},
+        resolve?"Resolved. Moves to History after 48 quiet hours.":"Discussion reopened in General.");
+    }
+    if(restored&&room===getRoom())jumpTo(room,restored.id,restored.parent);
+  }
+  function readPast(r=getRoom(),focus=""){
+    archiveRows=[];archiveRoom=r;
+    openReader("General history",'<div class="chat-reader"><small>Resolved discussions move here after 48 hours without activity. Follow or reopen one to return it to General.</small>'+
+      '<input type="search" id="past-query" aria-label="Search history" placeholder="Search messages, people or topics">'+
+      '<div id="past-results" aria-live="off"></div><small id="past-status" role="status">Loading history…</small></div>');
+    const input=modal.querySelector("#past-query"),out=modal.querySelector("#past-results"),status=modal.querySelector("#past-status");
+    const valid=()=>input.isConnected&&modal.open;
+    let topics=[],scrollTo=focus,complete=false;
+    const display=()=>{
+      if(!valid())return;
+      const query=input.value.trim().toLowerCase(),groups=new Map(),sections=new Map();
+      const byId=new Map(topics.flatMap(t=>t.ids.map(id=>[id,t.title])));
+      for(const m of archiveRows){
+        if(!groups.has(m.discussion_id))groups.set(m.discussion_id,[]);
+        groups.get(m.discussion_id).push(m);
+      }
+      for(const items of groups.values()){
+        const m=items[0];
+        items.reverse();
+        const label=items.map(v=>byId.get(v.id)).find(Boolean)||"";
+        const names=[...new Set(items.map(v=>agentName(v.author)))].join(", ");
+        if(query&&![label,names,...items.map(v=>v.text)].some(v=>v.toLowerCase().includes(query)))continue;
+        const target=items.some(v=>v.id===focus);
+        const button=cmd("past-follow","Follow discussion",m.discussion_id,"link")+
+          (P[r.split(".")[1]]?.status==="archived"?"":cmd("past-resume","Reopen discussion",m.discussion_id+"."+m.discussion_tail,"link"));
+        const html='<details data-stable="past-'+esc(m.discussion_id)+'" '+(target?'open data-focus="true"':'')+'><summary><b>'+esc(names)+'</b> <small>'+
+          esc(time(m.at))+'</small>'+caption(items)+'</summary><div class="past-actions">'+button+'</div>'+
+          items.map(v=>'<article class="past-message'+(v.id===focus?" selected":"")+'"><b>'+esc(agentName(v.author))+'</b> <small>'+esc(time(v.at))+
+            '</small><p>'+esc(v.feedback?.note||v.text)+'</p></article>').join("")+'</details>';
+        sections.set(label,(sections.get(label)||"")+html);
+      }
+      const grouped=sections.size>1||!sections.has("");
+      const html=[...sections].map(([name,rows])=>(grouped?'<h3>'+esc(name||"Other discussions")+'</h3>':"")+rows).join("");
+      window.livePatch(out,html||(!complete?"":"<p>No matching discussions.</p>"));
+      if(scrollTo&&out.querySelector("[data-focus]")){
+        out.querySelector("[data-focus]").scrollIntoView({block:"nearest"});scrollTo="";
+      }
+      if(r===getRoom())watchCaptions(out);
+    };
+    input.oninput=display;
+    modal.addEventListener("close",()=>{
+      archiveRoom="";archiveRows=[];watchCaptions(document.querySelector("#tc-log"));
+    },{once:true});
+    (async()=>{
+      let before="";
+      do{
+        const page=await api("GET","conversations/"+r+"/feed/history"+(before?"/"+before:""));
+        if(!valid())return;
+        before=page.more?page.messages[0]?.id:"";
+        archiveRows.push(...page.messages.filter(m=>m.discussion_state==="history").reverse());
+      }while(before);
+      complete=true;status.textContent="";display();
+      try{topics=await collectTopics(r,true,valid);}catch{return;}
+      if(topics.length&&valid()&&!out.querySelector("details[open]"))display();
+    })().catch(e=>{if(valid())status.textContent=e.message;});
+  }
   function search(){
     const r=getRoom();
     show("Find in conversation",'<input id="read-query" aria-label="Find text" placeholder="Find a message…" type="search"><div id="read-hits"></div>',"");
@@ -245,7 +420,7 @@ window.conversationReading = function({action, agentName, getRoom, jumpTo, saveP
     const display=()=>{
       const q=input.value.toLowerCase().trim();
       out.innerHTML=hits.filter(m=>q&&m.text.toLowerCase().includes(q)).slice(0,50).map(m=>
-        cmd("find",esc(agentName(m.author)+" · "+m.text.slice(0,110)),m.id,"link")).join("")+
+        cmd("find",esc((m.discussion_state==="history"?"History · ":"")+agentName(m.author)+" · "+m.text.slice(0,110)),m.id,"link")).join("")+
         (more?"<small>Reading history…</small>":out.textContent===""?"":"");
       if(q&&!more&&!out.innerHTML)out.textContent="No matching messages.";
     };
@@ -254,7 +429,8 @@ window.conversationReading = function({action, agentName, getRoom, jumpTo, saveP
       const path="conversations/"+r+"/";
       let before="";
       while(input.isConnected&&modal.open&&more){
-        const page=await api("GET",path+(r.startsWith("channel.")?"feed/discussion"+(before?"/"+before:""):before?"before/"+before:"messages"));
+        const feed=r.endsWith(".general")?"feed/history":"feed/discussion";
+        const page=await api("GET",path+(r.startsWith("channel.")?feed+(before?"/"+before:""):before?"before/"+before:"messages"));
         more=page.more&&page.messages.length>0;before=page.messages[0]?.id;
         hits.push(...page.messages.reverse());display();
       }
@@ -275,7 +451,7 @@ window.conversationReading = function({action, agentName, getRoom, jumpTo, saveP
     if(op==="range")return picker(false,saved.d);
     if(op==="regenerate")return run(saved.d);
     if(op==="search")return search();
-    if(op==="all"){toggleAll(room);return}
+    if(op==="all"){if(modal.open)modal.close();toggleAll(room);return}
     if(op==="source"||op==="cite"||op==="find"){
       let r=room;
       if(op==="cite"){
@@ -285,6 +461,7 @@ window.conversationReading = function({action, agentName, getRoom, jumpTo, saveP
       if(op==="source")r=qlist().find(q=>q.message===id)?.room;
       if(!r)throw Error("Source unavailable.");
       const source=await api("GET","conversations/"+r+"/entry/"+id);
+      if(source.discussion_state==="history")return readPast(r,id);
       if(source.cleared||source.activity)return show("Earlier message","<p>"+esc(source.text)+"</p>","");
       if(op==="cite")returnTo=savePlace();
       modal.close();jumpTo(r,id,source.parent);return;
@@ -294,7 +471,8 @@ window.conversationReading = function({action, agentName, getRoom, jumpTo, saveP
       const dest=returnTo;returnTo=null;
       jumpTo(dest.room,"","",dest);renderSummary(result);return;
     }
-    if(op==="follow"||op==="unfollow")return update({action:"follow",room,message:id,follow:op==="follow"},op==="follow"?"Following discussion.":"Discussion folded.");
+    if(op==="past")return readPast();
+    if(["resolve","resume","follow","unfollow","past-resume","past-follow"].includes(op))return changeDiscussion(op,id);
     if(op==="record"||op==="unrecord")return update({action:"record",room,message:id,record:op==="record"},op==="record"?"Decision recorded.":"Decision marker removed.");
   }
   function controls(r,part="all"){
@@ -302,9 +480,11 @@ window.conversationReading = function({action, agentName, getRoom, jumpTo, saveP
     const n=items.filter(q=>q.state==="open").length;
     const essential=cmd("fresh",part==="quick"?"Summarize":"Generate fresh summary")+cmd("read","Mark all as read","room");
     const other=(items.length?cmd(items.some(active)?"requests":"closed",n?"Open requests ("+n+")":items.some(active)?"Earlier requests":"Request history","room"):"")+
-      cmd("search","Find in conversation")+(r.startsWith("channel.")?cmd("all",showingAll(r)?"Fold team discussions":"Show all team messages"):"");
+      cmd("search","Find in conversation")+(r.endsWith(".general")?cmd("past","General history"):"")+
+      (r.startsWith("channel.")?cmd("all",showingAll(r)?(r.endsWith(".general")?"Fold resolved discussions":"Fold team discussions"):"Show all team messages"):"");
     return part==="quick"?essential:part==="more"?other:essential+other;
   }
-  return {handle,controls,sync,cmd,caption,watchCaptions,clear(){watchCaptions(null);captions.clear();stop();saved=null;returnTo=null;last.clear()},
+  return {handle,controls,sync,cmd,caption,watchCaptions,readPast,trackTopics,topicList,labelTopics,discussionActions,
+    topicCount:()=>liveTopics.length,clear(){trackTopics(null);watchCaptions(null);captions.clear();stop();saved=null;returnTo=null;last.clear()},
     back:()=>returnTo?cmd("return","← Back to summary","","link"):""};
 };

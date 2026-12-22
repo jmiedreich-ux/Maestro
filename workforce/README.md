@@ -1,4 +1,4 @@
-# Maestro Workforce Server 2.15.0
+# Maestro Workforce Server 2.16.0
 
 ## Pick up work
 
@@ -28,7 +28,7 @@ A setting lives with its owner. Choose **Settings** for the workspace, open a pr
 
 ## Work and project conversations
 
-In **General**, a short [summary beside the names](network/COMMUNICATIONS.md#reading-general) tells you what a folded exchange was about. Select the counts under the title to find earlier or hidden messages.
+In **General**, choose [AI Topics](network/COMMUNICATIONS.md#reading-general) to read related messages together. Resolved discussions fold into short summaries and move to **History** after 48 quiet hours. Discussions you follow and decisions that need you stay visible.
 
 The Leader can create several distinct assignments from one request. Each has its own receipt. Only an unresolved question from the project Leader gives a project a red **Needs you** badge. Select the badge to open that question. **Blocked** means the Leader is handling an obstacle. **Working** means work is running. **Active** means the project is available. The assignment count includes completed and queued work once each.
 

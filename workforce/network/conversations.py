@@ -7,6 +7,7 @@ import model
 from . import (
     specialists,
     project_chat,
+    discussions,
     topics,
     operations,
     governance,
@@ -181,12 +182,15 @@ def summary(s):
             continue
         raw = rows
         rows = inbox.project(s, room, raw)
+        counts = discussions.counts(rows) if discussions.general(room) else {}
+        rows = discussions.current(rows)
         main = [m for m in rows if not inbox.quiet(m)]
         unseen = [m for m in main if not m["seen"]]
         latest = main[-1] if main else None
         rooms[room] = dict(
             leader_turns={m["id"]:s["jobs"][m["leader_job"]]["state"] for m in rows
                           if m.get("leader_job") in s["jobs"] and s["jobs"][m["leader_job"]]["state"] in ("queued","running")},
+            **counts,
             tail=raw[-1]["id"],
             view_revision=data.get("view_revision", 0),
             team_unread=sum(not m["seen"] and inbox.quiet(m) for m in rows),
@@ -302,6 +306,10 @@ def owner(s, op, d):
         shared = kind in ("channel", "group")
         if op == "history":
             rows = inbox.project(s, room, rows)
+            if d.get("view") == "history":
+                check(discussions.general(room), "Choose General.")
+            else:
+                rows = discussions.current(rows)
             end = len(rows)
             if d.get("before"):
                 end = next(
@@ -312,7 +320,7 @@ def owner(s, op, d):
             selected = rows[:end]
             if kind == "channel":
                 check(
-                    view in (None, "discussion", "activity"),
+                    view in (None, "discussion", "activity", "history"),
                     "Choose project discussion",
                 )
                 routine = routine_ids(data["rooms"][room])
@@ -332,13 +340,18 @@ def owner(s, op, d):
                 for m in page:
                     if m.get("reply_to") in excerpts:
                         m["activity_quote"] = excerpts[m["reply_to"]]
-            if view == "discussion" and room == project_room(p["id"]):
+            if view in ("discussion", "history") and room == project_room(p["id"]):
                 from . import recap
                 for m in page:
                     source = recap.fold_source(room, m)
                     if source:
                         m["fold_key"] = source[0]
-            return dict(messages=page, more=len(selected) > len(page), total=len(rows))
+            result = dict(messages=page, more=len(selected) > len(page), total=len(rows))
+            if view == "discussion" and discussions.general(room) and not d.get("before"):
+                # Preserve older exceptions without loading every intervening page.
+                result["kept"] = [visible(m) for m in selected[:-60]
+                                  if m.get("following") or m.get("discussion_protected")]
+            return result
         if op == "seen":
             ids = set(d["ids"])
             for m in rows:
@@ -674,11 +687,13 @@ class Workspace(model.Store):
                     msg.update(status="failed", failure="The previous chat session ended. Send a new direct message.")
             data["legacy_replies_retired"] = True
         inbox.migrate(s)
-        if op in ("inbox", "recap_snapshot", "fold_snapshot"):
+        if op in ("inbox", "recap_snapshot", "fold_snapshot", "topic_snapshot"):
             if actor:
                 raise PermissionError
             if op != "inbox":
                 from . import recap
+                if op == "topic_snapshot":
+                    return recap.topic_snapshot(s, d["room"], d["past"])
                 return recap.fold_snapshot(s, d) if op == "fold_snapshot" else recap.snapshot(s, d)
             result = inbox.operate(s, d)
             book(s)["view_revision"] = book(s).get("view_revision", 0) + 1
@@ -808,6 +823,9 @@ class Workspace(model.Store):
             return deferred.change(s, d)
         if not actor and op == "entry":
             m = deferred.source(s, d["room"], d["message"])
+            if discussions.general(d["room"]):
+                projected = inbox.project(s, d["room"], book(s)["rooms"][d["room"]])
+                m = next((item for item in projected if item["id"] == m["id"]), m)
             return dict(
                 **visible(
                     (project_chat.discussion(m) or m)

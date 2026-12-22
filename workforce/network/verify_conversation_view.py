@@ -1,6 +1,7 @@
 """Replay actual project discussion on a disposable in-memory copy.
 
 Run from workforce with python -m network.verify_conversation_view PATH_TO_OFFICE_DB.
+Add --general to check General history using only the recorded exchanges.
 No writes to the office, provider calls, messages or agent dispatch.
 """
 import json
@@ -105,8 +106,50 @@ def verify(s):
     print("New questions in open and answered threads each received an independent alert.")
 
 
+def verify_general(s):
+    """Check both sides of every recorded deadline and the older-message exceptions."""
+    from . import discussions
+    workspace = chat.book(s)
+    baseline = deepcopy((workspace["rooms"], s["jobs"], s["_operations"]))
+    checked = 0
+    for room, raw in workspace["rooms"].items():
+        if not discussions.general(room) or not raw:
+            continue
+        visible = project_chat.displayed(raw)
+        roots = inbox.classify(raw, s["projects"][room.split(".")[1]]["lead"])
+        follows = set(workspace.get("following", {}).get(room, []))
+
+        def project(now, watching):
+            return {m["id"]: m for m in discussions.project(s, room, visible, roots, watching, now)}
+
+        rows = inbox.project(s, room, raw)
+        page = chat.owner(s, "history", dict(room=room, view="discussion"))
+        loaded = {m["id"] for m in page["messages"] + page["kept"]}
+        assert len(loaded) == len(page["messages"]) + len(page["kept"])
+        checked_roots = set()
+        for m in rows:
+            if m.get("following") or m.get("discussion_protected") or inbox.pending(m):
+                assert m["id"] in loaded and m.get("discussion_state", "active") == "active"
+            if not m.get("history_at") or m["discussion_id"] in checked_roots:
+                continue
+            root, mid, when = m["discussion_id"], m["id"], m["history_at"]
+            checked_roots.add(root)
+            assert when >= max(x["at"] for x in rows if x.get("discussion_id") == root) + 48 * 3600
+            assert project(when - 1, follows - {root})[mid]["discussion_state"] == "resolved"
+            assert project(when, follows - {root})[mid]["discussion_state"] == "history"
+            assert project(when, follows | {root})[mid]["discussion_state"] == "active"
+            checked += 1
+    assert baseline == (workspace["rooms"], s["jobs"], s["_operations"])
+    if not checked:
+        raise ValueError("No resolved General discussions available to verify.")
+    print("Verified 48-hour history and follow exceptions on", checked, "discussions.")
+
+
 if __name__ == "__main__":
     uri = Path(sys.argv[1]).resolve().as_uri() + "?mode=ro"
     with closing(sqlite3.connect(uri, uri=True)) as db:
         state = json.loads(db.execute("SELECT data FROM state").fetchone()[0])
-    verify(state)
+    if "--general" in sys.argv:
+        verify_general(state)
+    else:
+        verify(state)

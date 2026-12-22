@@ -60,18 +60,21 @@ def tidy(s, r, action, mid=""):
             and not m.get("request") and (m.get("attention") or m.get("review")),
             "Choose a request.",
         )
-        m.update(resolved=True, seen=True)
+        import time
+        m.update(resolved=True, resolved_at=time.time(), seen=True)
         return {}
     if action == "restore":
         for m in rows:
             m.pop("cleared", None)
         return {}
     check(action == "clear", "Unknown chat action.")
-    visible = displayed(rows)
+    from . import conversation_view
+    visible = conversation_view.project(s, r, rows)
     keep = {
         m["parent"] or m["id"]
         for m in visible
         if not m["seen"]
+        or m.get("following") or m.get("discussion_protected") or m.get("discussion_state") == "history"
         or topics.outstanding(m)
         or m.get("status") in ("waiting", "answering")
         or (m.get("review") and not m.get("resolved"))

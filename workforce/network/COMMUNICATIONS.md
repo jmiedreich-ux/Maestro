@@ -10,16 +10,15 @@ Drag the divider or focus it and use the arrow keys. The toggle beside the title
 
 ## Reading General
 
-A folded row shows who spoke, a short summary, the message count and the time of the last message. Open the row to see the originals. **Earlier question** means a newer version replaced it. **Follow discussion** keeps a team exchange expanded. **Show team replies** expands all loaded exchanges on this device.
+**AI Topics** brings related exchanges together, even when other subjects came up in between. Select a subject beside an agent’s name or open Topics under the title. Choose any message to jump to its original place. General keeps its time order and reply links. A topic appears when local Qwen4 finds at least two related exchanges. It updates while you read.
 
-**AI** marks a summary written by local Qwen4. Check the original messages before acting on it. **Excerpt** quotes a message while the summary is pending or unavailable. The summary itself never marks messages read.
+**Resolved** means someone closed the discussion, answered or closed a request, or completed the linked work. If an exchange is finished, open its message menu and choose **Resolve discussion**. This changes how you read the exchange. It grants no approval and leaves the work itself alone. Delivery and read receipts never resolve a discussion.
 
-Select the counts below the title to see what’s outside the current view.
+- **Open a summary** to see the original messages and the expected move date. The names, message count and last message time stay on the folded row. **AI** marks a short local summary. **Excerpt** quotes a message while a summary is pending or unavailable. Check the original before acting.
+- **History** holds resolved discussions after 48 hours without activity. Search by person, topic or message. Choose **Reopen discussion** to bring one back. A new linked reply also brings it back and resets the clock. No messages are deleted.
+- **Follow discussion** keeps a discussion expanded in General across devices. After **Unfollow discussion** the usual time rule applies. Open questions, reminders, pending replies, unresolved delivery problems and unfinished linked work stay visible.
 
-- **Folded** counts collapsed discussions. Each one can contain several messages.
-- **Earlier** counts messages outside the loaded history. General opens with up to 60 recent messages. Load earlier messages to read further back. Messages do not expire with age.
-- **Filtered out** counts loaded messages excluded by a search or a participant filter. Choose **Clear filters** to show them again.
-- **Hidden** counts messages removed with **Hide read history**. Choose **Restore hidden messages** to bring them back across devices.
+Select the counts under the title for more choices. **Folded** counts collapsed discussions. **Earlier** counts messages beyond the latest 60 and any older items kept in view. Load earlier messages to read further back. **Filtered out** counts messages excluded by your search or participant filter. Choose **Clear filters** to see them again. **Hidden** counts read messages you hid manually. Choose **Restore hidden messages** to bring them back across devices.
 
 ## Phone chat
 

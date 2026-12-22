@@ -101,6 +101,8 @@ def tool(s, library, d):
                        and m["author"]==aid),None) if existing else None
         check(not existing or previous,"Choose a decision from this conversation.")
         msg=previous or c.append(s,room,aid,args["question"])
+        for field in ("resolved", "resolved_at", "cleared"):
+            msg.pop(field, None)
         msg.update(text=args["question"],options=args.get("options",[]),mention=True,seen=False,attention=True,v2_question=True)
         msg["request"]=dict(id=msg["id"],version=msg.get("request",{}).get("version",0)+1,
                             state="open",alert=msg["id"],alerted=time.time())

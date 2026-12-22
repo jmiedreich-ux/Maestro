@@ -69,7 +69,7 @@ class Post(BaseModel):
 
 
 class Inbox(BaseModel):
-    action: Literal["read", "undo", "close", "reopen", "follow", "record"]
+    action: Literal["read", "undo", "close", "reopen", "follow", "record", "resolve_discussion", "resume_discussion"]
     scope: Literal["room", "project", "projects", "private"] = "room"
     room: str = ""
     project: str = ""
@@ -139,6 +139,10 @@ def mount(api, store):
     def team_headlines(room: str, d: FoldGroups):
         return headlines.read(room, d.groups)
 
+    @api.post("/conversations/{room}/topics/{view}")
+    def group_topics(room: str, view: Literal["general", "history"]):
+        return headlines.topics(room, view == "history")
+
     @api.post("/conversations/inbox")
     def inbox(d: Inbox):
         return change("inbox", **d.model_dump())
@@ -202,7 +206,7 @@ def mount(api, store):
 
     @api.get("/conversations/{room}/feed/{view}")
     @api.get("/conversations/{room}/feed/{view}/{before}")
-    def project_feed(room: str, view: Literal["discussion"], before: str = ""):
+    def project_feed(room: str, view: Literal["discussion", "history"], before: str = ""):
         return change("history", room=room, view=view, before=before)
 
     @api.post("/conversations/{room}/messages", status_code=201)

@@ -24,6 +24,12 @@ The Captain sets the default in More → Primary Leader when multiple Leaders ar
 
 Tap the conversation title on mobile to switch conversations or go to Work, Issues, Files or More. Tap a message to act on it. The bottom More menu includes Library, Home, theme and sign out. The Approvals count includes proposed milestones.
 
+## Workforce Server 2.16.0
+
+[General](COMMUNICATIONS.md#reading-general) links related exchanges by subject using local Qwen4. Resolved discussions fold into summaries and move to searchable History after 48 hours without activity. New replies bring them back. Followed discussions and open requests stay visible even outside the recent page. The original messages, delivery routes, assignments and decision records are preserved.
+
+A replay of actual project conversations checked the cutoff, protected messages, follow and unfollow, reopening and manual resolution. Run `python -m network.verify_conversation_view PATH_TO_OFFICE_DB --general` for the read-only cutoff and paging checks. Desktop and phone browser checks covered live topic updates, jumping back to a message and finding a discussion in History. The Windows Runtime and Desktop Companion remain at 0.9.0.
+
 ## Workforce Server 2.15.0
 
 [General](COMMUNICATIONS.md#reading-general) pairs participants with short local AI summaries and explains which messages are outside the current view. You can load earlier messages, restore hidden history and clear filters from the counts under the title. Agent bubbles use a readable width with left-aligned quotes. Hovering leaves the row unchanged.

@@ -3,7 +3,7 @@ window.talk = (() => {
   let room = "",
     projectId = "",
     thread = "",
-    history = [],
+    history = [], kept = [],
     more = false,
     messageTotal = 0,
     revision = "",
@@ -540,11 +540,16 @@ window.talk = (() => {
   }
 
   const isGeneral=()=>room.startsWith("channel.")&&room.endsWith(".general");
-  const earlierCount=()=>more?Math.max(0,messageTotal-history.length):0;
+  // Older followed discussions and open decisions can outlive the ordinary page.
+  function loadedMessages(){
+    const ids=new Set(history.map(m=>m.id));
+    return kept.filter(m=>!ids.has(m.id)).concat(history);
+  }
+  const earlierCount=()=>more?Math.max(0,messageTotal-loadedMessages().length):0;
   const searchTerm=()=>$("#ds-find")?.value.trim().toLowerCase()||"";
   function scopeCounts(){
     const log=$("#tc-log"),authors=members();
-    const excluded=authors.length?history.filter(m=>!m.completion&&m.author!=="captain"&&!authors.includes(m.author)).length:0;
+    const excluded=authors.length?loadedMessages().filter(m=>!m.completion&&m.author!=="captain"&&!authors.includes(m.author)).length:0;
     return {folded:log.querySelectorAll(".team-fold:not([open]):not([hidden])").length,
       filtered:excluded+log.querySelectorAll("article[data-msg][hidden]").length,
       hidden:info(room).cleared||0,earlier:earlierCount()};
@@ -554,13 +559,16 @@ window.talk = (() => {
     if(!bar)return;
     const {folded,filtered,hidden,earlier}=scopeCounts();
     const filteredView=members().length||searchTerm();
+    if(!filteredView)reading.labelTopics($("#tc-log"));
     const pieces=[filteredView&&filtered+" filtered out",folded&&folded+" folded",
       earlier&&earlier+" earlier",hidden&&hidden+" hidden"].filter(Boolean);
-    const team=history.some(m=>m.discussion_id&&!m.following);
-    bar.hidden=!pieces.length&&!team;
-    const extra=filteredView?action("clearView","Clear filters"):
-      team?reading.cmd("all",showingAll(room)?"Fold team replies":"Show team replies","","link"):"";
-    const label=pieces.join(" · ")||"Team replies shown";
+    const team=history.some(m=>m.discussion_state==="resolved");
+    const past=info(room).past||0,topics=reading.topicCount();
+    bar.hidden=!pieces.length&&!team&&!past&&!topics;
+    const extra='<div class="view-links">'+(filteredView?action("clearView","Clear filters"):
+      (topics?action("topics",'<span class="fold-ai">AI</span> Topics · '+topics):"")+
+      (past?reading.cmd("past","History · "+past,"","link"):""))+'</div>';
+    const label=pieces.join(" · ")||(team?"Resolved replies shown":"Message view");
     window.livePatch(bar,action("visibility",glyph("info")+esc(label),"","view-count")+extra);
     const button=bar.querySelector(".view-count");
     button.title="What’s visible in General";
@@ -570,19 +578,22 @@ window.talk = (() => {
     const {folded,filtered,hidden,earlier}=scopeCounts();
     const filter=members().length||searchTerm();
     const authors=members().map(id=>id==="captain"?"You":agentName(id)).join(", ");
-    const loaded=history.length;
+    const loaded=loadedMessages().length;
     const groups=folded===1?"1 folded discussion":folded+" folded discussions";
     const help=(label,text,button="")=>'<section><b>'+label+'</b><p>'+text+'</p>'+button+'</section>';
     show("What’s visible in General",'<div class="view-help">'+
       (filter?help(filtered+" filtered out",esc([authors&&"People · "+authors,searchTerm()&&"Search · "+searchTerm()].filter(Boolean).join(" / "))+
         ". Filters apply to loaded messages.",action("clearView","Clear filters")):"")+
       help(loaded+(loaded===1?" message loaded":" messages loaded")+(earlier?" · "+earlier+" earlier":""),
-        "General opens with up to 60 recent messages. Older messages don’t expire. Replies in a thread stay with their original message.",
+        "General shows the latest 60 messages plus older discussions you follow or that need your attention.",
         earlier?action("loadEarlier","Load "+Math.min(60,earlier)+(earlier===1?" earlier message":" earlier messages")):"")+
-      help(groups,"Team replies and older versions of questions fold automatically. Open a summary to read the messages. Choose Follow discussion to keep team replies open.")+
+      help(groups,"Resolved discussions fold immediately and move to History after 48 hours without activity. Followed discussions and anything needing your attention stay in General.",
+        history.some(m=>m.discussion_state==="resolved")?reading.cmd("all",showingAll(room)?"Fold resolved discussions":"Show all team messages","","link"):"")+
+      help("AI topics","Local AI links recent exchanges about the same subject. Choose a subject beside an agent’s name to read them together. The original messages stay in order.")+
+      help("General history","Search resolved discussions or bring one back. A new reply brings it back automatically.",reading.cmd("past","Browse history","","link"))+
       help(hidden+(hidden===1?" hidden message":" hidden messages"),"When you hide read history, those messages stay hidden on all your devices until you restore them.",
         hidden&&P[projectId]?.status!=="archived"?action("restoreChat","Restore hidden messages"):"")+
-      '<small>Local Qwen4 writes the AI summaries. Check the originals for details. An excerpt quotes a message directly.</small></div>',"");
+      '<small>Local Qwen4 groups related messages under Topics and writes summaries. Check the originals for details. An excerpt quotes a message directly.</small></div>',"");
     modal.querySelector('[aria-label="Close"]').textContent="×";
   }
   document.addEventListener("toggle",event=>{
@@ -1240,7 +1251,7 @@ window.talk = (() => {
     modal.querySelectorAll("[data-sr]").forEach(b=>b.onclick=()=>openReport(options.find(x=>x.id===b.dataset.sr)));
   }
   const moreActions=id=>'<button type="button" class="link tc-quick" aria-label="Message actions" aria-haspopup="dialog" data-talk="quick" data-value="'+esc(id)+'">•••</button>';
-  const findMessage=id=>history.find(x=>x.id===id)||Array.from(outgoing.values()).find(v=>v.room===room&&v.saved?.id===id)?.saved||(threadSource?.room===room&&threadSource.message.id===id?threadSource.message:null);
+  const findMessage=id=>history.find(x=>x.id===id)||kept.find(x=>x.id===id)||Array.from(outgoing.values()).find(v=>v.room===room&&v.saved?.id===id)?.saved||(threadSource?.room===room&&threadSource.message.id===id?threadSource.message:null);
   let threadSource=null;
   function quick(m,anchor,create=false){
     if(!m)return;
@@ -1250,7 +1261,7 @@ window.talk = (() => {
       (canWork?choice("convert","Assignment")+choice("createIssue","GitHub issue"):"")+
       (canWork?choice("splitTopic","Conversation"):"")+
       choice(m.decision?"read-unrecord":"read-record",m.decision?"Remove decision marker":"Decision record"):
-      ($("#tc-form")?choice("reply","Reply"):"")+choice("defer","Remind me")+choice("copyMessage","Copy text")+choice("other","Create…");
+      ($("#tc-form")?choice("reply","Reply"):"")+reading.discussionActions(m)+choice("defer","Remind me")+choice("copyMessage","Copy text")+choice("other","Create…");
     window.chatView.sheet(create?"Create from message":"Message actions",menu,"sheet",anchor);
   }
   function sprintNotice(project=""){
@@ -1337,6 +1348,7 @@ window.talk = (() => {
     const r=op==="dfReply"?x.dest:x.room;
     const entry=await request("GET",apiPath(r,"entry/"+(op==="dfReply"?(x.response||x.sent):x.message)));
     if(op==="dfEdit")return deferForm(r,entry,x);
+    if(entry.discussion_state==="history")return reading.readPast(r,entry.id);
     if(entry.activity||entry.cleared)return show("Saved original",'<p class="op-text">'+esc(entry.text)+'</p>',"");
     jump={room:r,id:entry.id,parent:entry.parent};
     const [kind,pid,who]=r.split(".");
@@ -1348,7 +1360,7 @@ window.talk = (() => {
       room = r;
       thread = threads.get(r)||"";
       focus=null;
-      history = [];
+      history = [];kept = [];
       revision = "";
       loaded = false;
       more = false;
@@ -1423,6 +1435,7 @@ window.talk = (() => {
     const root = thread&&findMessage(thread);
     const header=$("#tc-thread");
     const general=loaded&&isGeneral()&&!thread;
+    reading.trackTopics(general?room:"",describeView);
     for(const el of Array.from(header.children)){
       if(!el.matches(".v2-sessions,.v2-pending")&&!(general&&el.id==="tc-visibility"))el.remove();
     }
@@ -1430,7 +1443,7 @@ window.talk = (() => {
     $("#tc-thread").insertAdjacentHTML("beforeend",reading.back());
     if(general&&!$("#tc-visibility"))header.insertAdjacentHTML("afterbegin",'<div id="tc-visibility" hidden></div>');
     const selected=members();
-    const messages=history.slice();
+    const messages=loadedMessages();
     for(const item of outgoing.values()){
       if(item.room!==room)continue;
       const id=item.body.client_id;
@@ -1443,15 +1456,16 @@ window.talk = (() => {
       if(thread)return x.id===thread||x.parent===thread;
       if(x.completion)return true;
       if(selected.length)return x.author==="captain"||selected.includes(x.author);
-      return !x.parent||!history.some(y=>y.id===x.parent);
+      return x.following||x.discussion_protected||!x.parent||!history.some(y=>y.id===x.parent);
     });
     if(root&&!inside.some(x=>x.id===root.id))inside.unshift(root);
-    const internal=m=>!!(m?.discussion_id&&!m.following&&!thread&&!selected.length&&!showingAll(room));
+    const internal=m=>!!(m?.discussion_id&&!m.following&&!thread&&!selected.length&&!showingAll(room)&&
+      (!isGeneral()||m.discussion_state==="resolved"));
     const same=(a,b)=>internal(a)&&internal(b)&&a.discussion_id===b.discussion_id&&day(a.at)===day(b.at);
     const firstNew=inside.find(m=>!m.seen&&!internal(m));
     let prev;
     const rendered =
-      (more ? action("older", "Load earlier messages"+(earlierCount()?" ("+earlierCount()+" remaining)":"")) : "") +
+      (earlierCount() ? action("older", "Load earlier messages ("+earlierCount()+" remaining)") : "") +
       (inside
         .map((m,i) => {
           const date = day(m.at);
@@ -1474,15 +1488,16 @@ window.talk = (() => {
             const items=inside.slice(i,i+n),last=items.at(-1);
             const names=[...new Set(items.map(v=>agentName(v.author)))].join(", ");
             const issue=items.some(v=>v.status==="failed")?'<b class="fold-failed">Delivery failed</b>':"";
-            const label=m.request?"Earlier question":"Team discussion";
+            const label=isGeneral()?"Resolved":m.request?"Earlier question":"Team discussion";
             const countLabel=n+(n===1?" message":" messages");
             head+='<details class="team-fold" data-stable="team-'+esc(m.id)+'"><summary>'+
               '<span class="fold-who"><strong title="'+esc(names)+'">'+esc(names)+'</strong>'+
-              (isGeneral()&&m.request?'<span class="fold-old">Earlier question</span>':"")+issue+'</span>'+
+              (isGeneral()?'<span class="fold-old">Resolved</span>':"")+issue+'</span>'+
               (isGeneral()?reading.caption(items):'<span class="fold-copy">'+label+'</span>')+
               '<span class="fold-meta"><span title="'+label+' · '+countLabel+'" aria-label="'+countLabel+'">'+glyph("message-square")+n+'</span>'+
               '<time title="'+esc(day(last.at))+'">'+esc(stamp(last.at))+'</time></span></summary>'+
-              (m.request?"":reading.cmd("follow","Follow discussion",m.discussion_id,"link"));
+              (isGeneral()?'<div class="resolved-actions"><small>Moves to History '+esc(day(m.history_at)+" · "+stamp(m.history_at))+'</small>'+
+                reading.discussionActions(m)+'</div>':m.request?"":reading.cmd("follow","Follow discussion",m.discussion_id,"link"));
           }
           if(end)close="</details>";
           if(firstNew===m)head+='<div class="chat-unread">New messages</div>';
@@ -1554,7 +1569,7 @@ window.talk = (() => {
             request("PUT", apiPath(r, "seen"), { ids })
               .then(() => {
                 if (r === room)
-                  for (const x of history)
+                  for (const x of loadedMessages())
                     if (ids.includes(x.id)) x.seen = true;
               })
               .catch(() => {});
@@ -1579,13 +1594,14 @@ window.talk = (() => {
     const token = ++generation;
     if (!$("#tc-log")) {
       reading.watchCaptions(null);
+      reading.trackTopics(null);
       stopWatchingLog();
       window.maestroSession?.close();
       paused=false;
       window.chatView.setup();
       room = "";
       thread = "";
-      history = [];
+      history = [];kept = [];
       return;
     }
     const form = $("#tc-form"),
@@ -1632,8 +1648,12 @@ window.talk = (() => {
     }
     if (token !== generation) return;
     messageTotal=page.total??page.messages.length;
+    kept=page.kept||[];
     const cut = room.startsWith("channel.")&&revision&&JSON.parse(revision).cleared!==info(room).cleared?-1:history.findIndex((m) => m.id === page.messages[0]?.id);
-    if (cut > 0 && revision && JSON.parse(revision).view_revision===info(room).view_revision) history = history.slice(0, cut).concat(page.messages);
+    const prior=revision&&JSON.parse(revision);
+    if(cut>0&&prior&&prior.view_revision===info(room).view_revision&&
+       prior.discussions===info(room).discussions&&prior.feedback===info(room).feedback)
+      history=history.slice(0,cut).concat(page.messages);
     else {
       history = page.messages;
       more = page.more;
@@ -1644,7 +1664,7 @@ window.talk = (() => {
       if(entry.activity||entry.cleared)threadSource={room,message:entry};
     }
     const wanted=[jump?.room===room&&!jump.activity?jump.id:positions.get(key())?.id,threadSource?.room===room&&threadSource.message.id===thread?"":thread,reply].filter(Boolean);
-    while(more&&history.length&&wanted.some(id=>!history.some(m=>m.id===id))){
+    while(more&&history.length&&wanted.some(id=>!history.some(m=>m.id===id)&&!kept.some(m=>m.id===id))){
       const older=await request("GET",timeline(room,history[0].id));
       if(token!==generation)return;
       if(!older.messages.length)break;
@@ -1652,6 +1672,14 @@ window.talk = (() => {
     }
     loaded = true;
     revision = signature;
+    if(isGeneral()&&jump?.room===room&&jump.id&&!jump.activity&&!findMessage(jump.id)){
+      const entry=await request("GET",apiPath(room,"entry/"+jump.id)).catch(()=>null);
+      if(token!==generation)return;
+      if(entry?.discussion_state==="history"){
+        jump=null;thread="";threads.delete(room);
+        drawLog();reading.readPast(room,entry.id);return;
+      }
+    }
     drawLog();
   }
   // A heartbeat must not replace the textarea while the phone keyboard is open.
@@ -1788,7 +1816,7 @@ window.talk = (() => {
     const result=await request("POST",apiPath(r,"tidy"),{action,message});
     if(modal.open)modal.close();
     if(room===r){
-      capture();++generation;revision="";history=[];loaded=false;more=false;
+      capture();++generation;revision="";history=[];kept=[];loaded=false;more=false;
       if(action==="clear"){thread="";threads.delete(r);reply="";positions.delete(key());}
     }
     await refresh(true);
@@ -1891,6 +1919,7 @@ window.talk = (() => {
       const r=room;
       const source=m||await request("GET",apiPath(r,"entry/"+id));
       if(r!==room)return;
+      if(source.discussion_state==="history")return reading.readPast(r,id);
       if(source.activity||source.cleared)return show("Earlier message","<p>"+esc(source.text)+"</p>","");
       snapshot();filters.delete(r);
       jump={room:r,id,parent:source.parent||""};
@@ -1970,6 +1999,7 @@ window.talk = (() => {
       return show("Group members","<p>You · Captain</p>"+g.members.map(id=>"<p>"+esc(agentName(id))+(canChat(person(id))?"":" · unavailable")+"</p>").join(""),"");
     }
     if(op==="visibility")return explainView();
+    if(op==="topics")return reading.topicList(history,id);
     if(op==="clearView"){
       if(modal.open)modal.close();
       const search=$("#ds-find");
@@ -2254,7 +2284,7 @@ window.chatView = (() => {
       const rect=anchor.getBoundingClientRect();
       panel.className="quick-menu";
       panel.innerHTML='<h2 id="mc-panel-title">'+esc(title)+'</h2>'+html;
-      const glyphs={"read-record":"list-checks","read-unrecord":"list-checks",splitTopic:"message-square",cancel:"x",other:"chevron-right",handled:"list-checks",flag:"circle-alert",resolve:"list-checks",decision:"list-checks",reply:"message-square",discuss:"message-square",thread:"layers",convert:"list-checks",draft:"folder-plus",createIssue:"circle-alert",defer:"timer",dismiss:"list-checks",restore:"rotate-ccw",correct:"pencil",copyMessage:"copy"};
+      const glyphs={"read-follow":"message-square","read-unfollow":"message-square","read-resolve":"list-checks","read-resume":"rotate-ccw","read-record":"list-checks","read-unrecord":"list-checks",splitTopic:"message-square",cancel:"x",other:"chevron-right",handled:"list-checks",flag:"circle-alert",resolve:"list-checks",decision:"list-checks",reply:"message-square",discuss:"message-square",thread:"layers",convert:"list-checks",draft:"folder-plus",createIssue:"circle-alert",defer:"timer",dismiss:"list-checks",restore:"rotate-ccw",correct:"pencil",copyMessage:"copy"};
       for(const el of panel.querySelectorAll("button[data-talk]")){
         const op=el.dataset.talk;
         if(op==="other")el.insertAdjacentHTML("beforebegin","<hr>");

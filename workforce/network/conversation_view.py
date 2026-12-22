@@ -1,7 +1,7 @@
 """The Captain's view. Delivery and assignment state live elsewhere."""
 import time
 from model import check
-from . import project_chat
+from . import project_chat, discussions
 
 OPEN = ("open", "earlier")
 
@@ -109,7 +109,7 @@ def leader_message(s, r, m, data):
                             alert=m["id"] if changed else q["alert"],
                             alerted=m["at"] if changed else q.get("alerted", 0))
         q["state"] = "superseded"
-        previous.update(resolved=True, attention=False, mention=False)
+        previous.update(resolved=True, resolved_at=m["at"], attention=False, mention=False)
         m["previous_request"] = previous["id"]
         if not changed:
             m.update(mention=False, seen=previous["seen"])
@@ -119,6 +119,10 @@ def change_state(m, state):
     q = m["request"]
     q.update(version=q["version"] + 1, state=state, alert="")
     m.update(resolved=state not in OPEN, attention=state in OPEN, mention=False)
+    if state in OPEN:
+        m.pop("resolved_at", None)
+    else:
+        m["resolved_at"] = time.time()
 
 
 def classify(rows, lead):
@@ -157,6 +161,8 @@ def project(s, r, rows):
     groups = classify(rows, p["lead"]) if p and r.startswith("channel.") else {}
     follows = set(s["_talk"].get("following", {}).get(r, []))
     visible = project_chat.displayed(rows) if r.startswith("channel.") else rows
+    if p and discussions.general(r):
+        return discussions.project(s, r, visible, groups, follows)
     result = []
     for m in visible:
         item = m
@@ -168,7 +174,7 @@ def project(s, r, rows):
 
 
 def quiet(m):
-    return bool(m.get("discussion_id") and not m.get("following"))
+    return bool(m.get("discussion_id") and not m.get("following") and not m.get("discussion_protected"))
 
 
 def eligible(s, scope, room="", project=""):
@@ -201,6 +207,9 @@ def operate(s, d):
     from . import conversations as c
     book = c.book(s)
     action, room = d["action"], d.get("room", "")
+    if action in ("resolve_discussion", "resume_discussion"):
+        c.scope(s, room, True)
+        return discussions.decide(book, room, project(s, room, book["rooms"].get(room, [])), d)
     if action == "follow":
         c.scope(s, room)
         root = d["message"]
@@ -209,7 +218,7 @@ def operate(s, d):
         ids = set(book.setdefault("following", {}).get(room, []))
         (ids.add if d["follow"] else ids.discard)(root)
         book["following"][room] = sorted(ids)
-        return {}
+        return dict(changed=1)
     if action == "record":
         c.scope(s, room, True)
         m = next((m for m in book["rooms"].get(room, []) if m["id"] == d["message"]

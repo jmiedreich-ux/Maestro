@@ -1,10 +1,12 @@
 # Workforce Server operations
 
-## Workforce Server 2.15.0
+## Workforce Server 2.16.0
 
 ### Following a project
 
-[General](COMMUNICATIONS.md#reading-general) shows how many discussions are folded and how many messages are older, hidden or filtered out. A folded exchange is still in chat. Only messages that can be restored to chat count as hidden.
+[General](COMMUNICATIONS.md#reading-general) computes discussion state across the room before paging. It uses recorded resolutions, request outcomes, feedback and completed assignments. The 48-hour clock starts at the latest recorded activity, including linked replies and the resolution itself when dated. A follow or open request takes precedence. Reading, generating a summary and browsing History leave this clock alone. Moving to History changes the view and preserves the original records. No cleanup job is required.
+
+With General open, the server can ask local Qwen4 to group up to 16 eligible exchanges drawn from the latest 60 messages in that view. History has its own topic list. The model sees excerpts from that project only. The server checks the message references, a shared subject word and a 48-hour span before displaying a group. Suggestions can miss or mislabel a subject. They never resolve work, change the conversation or decide whether to alert the Captain. If local AI is disabled or unavailable, chronological chat and History still work.
 
 The signed-in view requests short summaries for nearby discussions. The hub checks the current messages and local Qwen4 setting, then runs one exchange at a time outside the workspace transaction. A summary stays in memory for up to a day. A correction or a different set of messages changes the summary key. If the model is unavailable or disabled, or its supporting phrase cannot be found in the exchange, the row shows an excerpt. A matching phrase does not guarantee an accurate summary. No cloud model, agent turn or chat post is involved.
 
