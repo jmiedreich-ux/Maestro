@@ -135,7 +135,7 @@ def tool(s, library, d):
     check(p and room.startswith("channel."),"Use this tool in a project conversation.")
     if d.get("prepare_report"):
         return assignments.reporting_job(s,p,room,aid,args)
-    if op in ("schedule","start_sprint","defer"):
+    if op in ("schedule","schedule_many","start_sprint","defer"):
         check(owner, "Scheduling requires an owner message in this turn.")
     result=assignments.apply(s,p,room,aid,op,args,owner)
     for item in result.pop("dispatch",[]):

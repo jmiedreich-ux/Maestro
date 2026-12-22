@@ -20,7 +20,9 @@ class Updater:
         try:
             offer = client.call(
                 "runtime_report",
-                installed=self.meta,
+                installed={k:v for k,v in self.meta.items() if k!="pair"},
+                service_version=self.meta["version"], updater_version=1,
+                pair_digest=self.meta.get("pair",""),
                 request=state.get("request"),
                 outcome=state.get("outcome"),
             )

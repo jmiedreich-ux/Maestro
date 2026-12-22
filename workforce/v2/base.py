@@ -88,12 +88,22 @@ def session_material(s, a, p, route, docs, *, preview=False):
         elif provider == "codex":
             options.update(sandbox="read-only", approval="on-request", network="off")
     team = [s["agents"][k] for k in p["team"]] if p else [a]
+    from network import guidance, mission, standards
+    pid = p["id"] if p else ""
+    approved, issues = guidance.active(s, aid, pid)
+    def personal(file):
+        return guidance.remaining(s, f"file/{aid}/{file}", docs.get(file, ""))
+    def project(field):
+        return guidance.remaining(s, f"project/{pid}/{field}", (p or {}).get(field, ""))
+    leader_rules = guidance.remaining(s, f"file/{aid}/projects/{pid}/Leader Rules.md",
+                                      docs.get("Leader Rules.md", ""))
     leader_context = "\n\n".join(filter(None, (
-        docs.get("Leadership preferences (generated).md"), docs.get("Leader Rules.md")
+        docs.get("Leadership preferences (generated).md"), leader_rules
     )))
     intro = instructions(a["name"], a["role"], p["name"] if p else "private workspace",
-                         p["goal"] if p else "", team, docs["Role.md"], (p or {}).get("rules", ""),
-                         docs["Memory.md"], leader_context)
+                         project("goal"), team, personal("Role.md"), project("rules"),
+                         personal("Memory.md"), leader_context)
+    intro = mission.include("\n\n".join(filter(None,[guidance.render(approved), intro])))
     delivery_paths = grants if repo and not readonly else []
     if repo:
         intro += "\nApproved delivery paths: " + (", ".join(delivery_paths) or "none")
@@ -101,7 +111,8 @@ def session_material(s, a, p, route, docs, *, preview=False):
                   model=route["model"], effort=route["level"], instructions=intro,
                   options=options, project=(p or {}).get("id", ""))
     if preview:
-        result["delivery_paths"] = delivery_paths
+        result.update(delivery_paths=delivery_paths, mission=mission.load(), standards=standards.preview(s,pid,aid),
+                      guidance=approved, guidance_issues=issues)
     return result
 
 

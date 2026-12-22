@@ -64,7 +64,7 @@ def context(s, lib, k):
         guides = [
             dict(x)
             for x in db.execute(
-                """SELECT i.name,i.version,substr(i.extract,1,650) AS guidance FROM agent_skills a JOIN items i ON i.id=a.item WHERE a.agent=? AND i.scope='workspace' AND i.status='Published' AND i.kind='Skill' ORDER BY a.assigned DESC LIMIT 4""",
+                """SELECT i.id,i.name,i.version,substr(i.extract,1,650) AS guidance FROM agent_skills a JOIN items i ON i.id=a.item WHERE a.agent=? AND i.scope='workspace' AND i.status='Published' AND i.kind='Skill' ORDER BY a.assigned DESC LIMIT 4""",
                 (k,),
             )
         ]
@@ -72,12 +72,22 @@ def context(s, lib, k):
     files = agent_files.context(s,k)
     from . import machines
     cfg["_runtime_options"]={tool:machines.settings_for(s,k,tool) for tool in ("Codex CLI","Claude Code CLI")}
+    from . import guidance, settings_files
+    for filename,text in files.items():
+        files[filename]=guidance.remaining(s,f"file/{k}/{filename}",text)
     cfg["memory"] = files["Memory.md"]
+    cfg["approved"]=guidance.render(guidance.active(s,k)[0])
+    for guide in guides:
+        guide["guidance"]=guidance.library_excerpt(s,lib,guide.pop("id"),guide["guidance"])
+    ops=handbooks.core(s,k)
+    ops.update(duties=files["Role.md"],
+               workspace=guidance.remaining(s,"file/_settings/Common.md",ops["workspace"]))
+    cfg["review_guides"]=[guidance.remaining(s,"file/_settings/"+name+".md",settings_files.read(name))
+                          for name in ("Review","Engineering judgment")]
     return dict(
         cfg, agent_files=files,
-        handbook=s.get("handbook", "")[:2400],
-        guides=guides,
-        operations=handbooks.core(s, k),
+        handbook=guidance.remaining(s,"handbook",s.get("handbook",""))[:2400],
+        guides=guides, operations=ops,
     )
 
 
@@ -733,7 +743,7 @@ def test_action(s, lib, op, d):
         cfg.setdefault("duty", cfg["agent_files"]["Role.md"])
         if a:
             cfg.update(
-                memory=a.get("memory", "")[:1600] + " " + a.get("skills", "")[:600]
+                memory=cfg["agent_files"].get("Memory.md","")[:1600] + " " + cfg["agent_files"].get("Skills.md","")[:600]
             )
         source_id = d.get("source")
         if source_id:
@@ -1048,7 +1058,10 @@ def run(s, lib, op, d):
             cfg = routed(context(s, lib, x["agent"]), x["kind"])
             from . import agent_files
             files = agent_files.context(s,x["agent"],p["id"])
-            cfg["operations"].update(duties=files["Role.md"],project_notes=files["Notes.md"])
+            from . import guidance
+            cfg["approved"]=guidance.render(guidance.active(s,x["agent"],p["id"])[0])
+            cfg["operations"].update(project_notes=guidance.remaining(
+                s,f"file/{x['agent']}/projects/{p['id']}/Notes.md",files["Notes.md"]))
             from v2 import worktrees as workspaces
             cfg["_workspace_spec"]=workspaces.describe(s,x["agent"],p["id"])
             x.update(

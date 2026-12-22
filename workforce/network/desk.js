@@ -6,11 +6,11 @@ window.settingsDesk=(()=>{
     common:"Common",review:"Review",judgment:"Engineering judgment",opinion:"Second opinion",reference:"Context policy"
   };
   const sections={
-    w:{leadership:["Leadership","users"],work:["Work & reviews","list-checks"],models:["Models","orbit"],
+    w:{standards:["Standards","layers"],reviewmd:["Review guidance","book-open"],leadership:["Leadership","users"],work:["Work & reviews","list-checks"],models:["Models","orbit"],
       source:["Source checks","box"],guidance:["Written guidance","book-open"],writing:["Help with AI","pencil"]},
     p:{leadership:["Leadership","users"],work:["Work & reviews","list-checks"],brief:["Brief & team","folder"],
       instructions:["Team instructions","message-square"],leader:["Leader rules","book-open"],access:["Source access","plug"]},
-    a:{receives:["What this agent gets","layers"],profile:["Role & memory","users"],model:["Model & tools","orbit"],machine:["Machine settings","plug"]}
+    a:{receives:["What this agent gets","layers"],exceptions:["Work preferences","list-checks"],profile:["Role & memory","users"],model:["Model & tools","orbit"],machine:["Machine settings","plug"]}
   };
   const parent={handbook:"guidance",...Object.fromEntries(Object.keys(guides).map(k=>[k,"guidance"])),
     goal:"brief",notes:"brief",role:"profile",skills:"profile",memory:"profile"};
@@ -106,19 +106,20 @@ window.settingsDesk=(()=>{
     const projectTargets=projects.map(x=>[scope==="a"&&member(x,a)?aURL(a,page,x):pURL(x,scope==="p"?selected:parallel),x.name,x===p]);
     if(!p&&a)projectTargets.unshift([aURL(a,page),"Private workspace",true]);
     const all=agents().map(x=>[aURL(x,"receives",member(p,x)?p:null),x.name+(!member(p,x)?" · Outside this project":""),x===a]);
-    const top='<div class="ms-top"><h1>'+ico("layers")+'Settings</h1><div class="ms-path">'+
-      level("w","Maestro",wURL(scope==="p"?parallel:prefs.last||"leadership"))+ico("chevron-right")+
-      level("p",p?.name||"Choose project",p?pURL(p,scope==="p"?selected:parallel):"#projects",projectTargets)+ico("chevron-right")+
-      level("a",a?.name||"Choose agent",a?aURL(a,"receives",member(p,a)?p:null):"#team",all)+'</div></div>'+historyBar(c);
+    const top='<div class="ms-top"><h1>'+ico("layers")+esc(scope==="w"?"Workspace settings":scope==="p"?"Project settings":scope==="m"?"Machine settings":"Agent settings")+'</h1><div class="ms-path">'+
+      (scope==="w"?"":scope==="p"?level("p",p.name,pURL(p,selected),projectTargets):
+        scope==="a"?level("a",a.name,aURL(a,page,p),all)+(page==="receives"?ico("chevron-right")+
+        level("p",p?.name||"Private workspace",p?pURL(p):"#projects",p?[...projectTargets,[aURL(a,page,null),"Private workspace",false]]:projectTargets):""):"")+
+      '</div></div>'+historyBar(c);
     if(scope==="m")return top;
     const path=k=>scope==="w"?wURL(k):scope==="p"?pURL(p,k):aURL(a,k,p);
     const menu=Object.entries(sections[scope]).map(([id,[name,icon]])=>'<a href="'+esc(path(id))+'" '+(selected===id?'aria-current="page"':'')+'>'+ico(icon)+
       '<span>'+esc(id==="receives"?title({...c,page:id}):name)+'</span></a>').join("");
     const jump=scope==="a"?link("#team/"+a.id+"/overview","Agent profile","arrow-up-right"):
-      a?link(aURL(a,"receives",p),"What "+a.name+" gets","arrow-up-right"):"";
+      scope==="p"&&a?link(aURL(a,"receives",p),"What "+a.name+" gets","arrow-up-right"):"";
     return top+'<div class="ms-nav" role="navigation" aria-label="Settings sections"><h3>'+scopeNames[scope]+'</h3>'+menu+
       '<div class="ms-jump">'+jump+(scope==="p"?link("#"+p.id,"Open project","arrow-up-right"):"")+
-      (scope==="a"&&p?link(pURL(p,"instructions"),"Team instructions","arrow-up-right"):"")+'</div></div>';
+      (scope==="a"&&page==="receives"&&p?link(pURL(p,"instructions"),"Team instructions","arrow-up-right"):"")+'</div></div>';
   }
   function dirty(pane){
     return !!pane?.dirty?.()||!!pane?.querySelector(".mw-inline[open]")||!!pane?.saving;
@@ -160,8 +161,9 @@ window.settingsDesk=(()=>{
     if(!moved&&active.p!==c.p&&c.scope!=="m"&&!host.querySelector(".ms-top:focus-within")){
       // A live rename should update the name without replacing a focused picker.
       const label=host.querySelectorAll(".ms-level b");
-      if(c.p)label[1].textContent=c.p.name;
-      if(c.a)label[2].textContent=c.a.name;
+      if(c.scope==="p"&&label[0])label[0].textContent=c.p.name;
+      if(c.scope==="a"&&label[0])label[0].textContent=c.a.name;
+      if(c.scope==="a"&&label[1])label[1].textContent=c.p?.name||"Private workspace";
     }
     if(!dirty(pane)&&(!pane.matches(":focus-within")||moved||c.page==="models")){
       const signature=JSON.stringify([c.url,c.p?.name,c.p?.lead,c.p?.status,c.p?.team,c.p?.rules,c.p?.goal,c.p?.notes,c.p?.priority,c.p?.repo,
@@ -388,17 +390,19 @@ window.settingsDesk=(()=>{
     const p=c.scope==="p"?c.p:null,pid=p?.id||"",o=state.operations,def=o.leadership;
     const source=def.choices[pid]||{},locked=p?.status==="archived",leader=person(p?.lead);
     const inputs=Object.entries(def.fields).map(([id,f])=>{
-      const options=[["",p?"Use workspace":"Leader decides"],...(p?[["none","Leader decides here"]]:[]),
+      const policy=window.maestroGuidance.rule(id);
+      const fixed=p&&!window.maestroGuidance.canEdit(id,"project");
+      const options=[["",p?"Use inherited value":"Leader decides"],...(p?[["none","Leader decides here"]]:[]),
         ...Object.entries(f.choices).map(([k,[label]])=>[k,label])];
       return '<div class="ms-choice"><div><details><summary aria-label="'+esc(f.label+" · Why this value?")+'">'+esc(f.label)+ico("chevron-right")+'</summary>'+
-        '<p data-why="'+id+'"></p></details><small>'+esc(f.question)+'</small></div>'+
-        '<div><select aria-label="'+esc(f.label)+'" name="'+id+'" id="ms-'+id+'">'+options.map(([k,label])=>'<option value="'+esc(k)+'" '+(k===source[id]?"selected":"")+'>'+esc(label)+'</option>').join("")+
+        '<p data-why="'+id+'"></p></details><small>'+esc(f.question)+' · '+esc(o.standards.modes[policy.mode])+'</small></div>'+
+        '<div><select '+(fixed&&!source[id]?'disabled ':'')+'aria-label="'+esc(f.label)+'" name="'+id+'" id="ms-'+id+'">'+options.map(([k,label])=>'<option value="'+esc(k)+'" '+(k===source[id]?"selected":"")+(fixed&&k&&k!==source[id]?" disabled":"")+'>'+esc(label)+'</option>').join("")+
         '</select><small data-origin="'+id+'"></small></div></div>';
     }).join("");
     const fields=inputs+'<details class="ms-detail"><summary>Read the exact instructions</summary><div data-preview></div></details>'+
-      (!locked?'<div class="ms-options">'+button("help","✦ Help with AI")+button("example","Try suggested choices")+button("clear",p?"Use workspace for all":"Clear all choices")+'</div>':"")+
+      (!locked?'<div class="ms-options">'+button("help","✦ Help with AI")+button("example","Try suggested choices")+button("clear",p?"Use inherited values":"Clear all choices")+'</div>':"")+
       '<div data-impact></div>';
-    const form=formPage(pane,c,intro("Leadership",p?leader.name+" follows each workspace preference unless you choose an exception. “Leader decides here” sets aside one preference.":
+    const form=formPage(pane,c,intro("Leadership",p?leader.name+" inherits the workspace choices and any personal exceptions. Change a preference here to apply it to this project only.":
       "Set how Leaders handle approved work. Projects can change individual preferences. These instructions leave permissions unchanged.",p?p.name:"Workspace defaults"),
       fields,locked?"Archived · Read only":p?"Only "+p.name:"Projects that follow these choices",
       ()=>network.request("POST","operations",{action:"leadership",project:pid,leader:p?.lead,version:o.revision,choices:read()}),locked);
@@ -409,10 +413,10 @@ window.settingsDesk=(()=>{
     function update(){
       const current=read(),values=settings.leadershipValues(def,pid,current);
       for(const v of values){
-        const inherit=v.f.choices[def.choices[""]?.[v.id]]?.[0]||"Leader decides";
-        form.querySelector('[data-origin="'+v.id+'"]').textContent=p?(current[v.id]?"Project exception":"From workspace · "+inherit):"";
+        const inherit=v.f.choices[window.maestroGuidance.inherit(v.id,p)]?.[0]||"Leader decides";
+        form.querySelector('[data-origin="'+v.id+'"]').textContent=p?(current[v.id]&&window.maestroGuidance.canEdit(v.id,"project")?"Project exception · Inherits "+inherit:"Inherited · "+inherit):o.standards.modes[window.maestroGuidance.rule(v.id).mode];
         form.querySelector('[data-why="'+v.id+'"]').textContent=(v.instruction||"The Leader uses judgment within the approved scope.")+
-          (p&&current[v.id]?" Restoring the workspace would select “"+inherit+"”.":!p?" A project may change this preference independently.":"");
+          (p&&current[v.id]?window.maestroGuidance.canEdit(v.id,"project")?" Clearing this exception restores “"+inherit+"”.":" This saved exception is inactive. The inherited setting applies.":"");
       }
       form.querySelector("[data-preview]").innerHTML=settings.leadershipPreview(def,values);
       const changes=keys.filter(k=>source[k]!==current[k]);
@@ -420,7 +424,7 @@ window.settingsDesk=(()=>{
       form.querySelector("[data-impact]").textContent=!p&&changes.length?(affected.length?"Would apply to "+affected.map(x=>x.name).join(", ")+".":"Existing project choices take precedence."):"";
     }
     const set=data=>{
-      for(const id of keys)form.elements.namedItem(id).value=data[id]||"";
+      for(const id of keys)if(!form.elements.namedItem(id).disabled&&(!p||window.maestroGuidance.canEdit(id,"project")||!data[id]))form.elements.namedItem(id).value=data[id]||"";
       update();pane.update();
     };
     update();if(locked)return;
@@ -441,6 +445,7 @@ window.settingsDesk=(()=>{
     const form=formPage(pane,c,intro(label,help,c.scope==="a"?"Across projects":c.scope==="p"?"Project only":"Workspace"),tools,
       locked?"Archived · Read only":audience,()=>commit(area.value),locked);
     const area=form.querySelector(".ms-text"),preview=form.querySelector(".ms-formatted");
+    if(!locked)window.maestroGuidance.attach(form,c,scope);
     pane.compare=async()=>{
       if(scope.guide&&scope.guide!=="handbook")return (await settings.documentFor(scope.guide)).body;
       const current=await network.request("GET","workspace");
@@ -522,7 +527,7 @@ window.settingsDesk=(()=>{
     const def=state.operations.leadership,choices={...def.choices,...drafts};
     const from=leader?settings.leadershipValues({...def,choices},p.id,choices[p.id]||{}):[];
     const jobs=vals(state.jobs||{}).filter(j=>j.agent===a.id&&j.project===p?.id&&j.temporary&&["running","queued"].includes(j.state));
-    return intro("What "+a.name+" gets",introText,a.role)+
+    return intro("What "+a.name+" gets",introText,a.role)+window.maestroGuidance.preview(r,a,p)+
       (drafts?'<div class="ms-draft-note">Only Leadership drafts are included. All other inputs use saved values. '+
         Object.keys(drafts).map(pid=>link(pid?pURL(p):wURL(),pid?"Project draft":"Workspace draft")).join(" · ")+'</div>':"")+
       (!hasChat?'<p>This runtime does not use a standard conversation model. The saved material below is for reference.</p>':"")+
@@ -548,6 +553,9 @@ window.settingsDesk=(()=>{
     const revision=pane.signature;
     const matches=()=>pane.isConnected&&revision===pane.signature&&location.hash===c.url;
     pane.dirty=null;pane.update=null;
+    if(["standards","exceptions","reviewmd"].includes(page)){
+      return window.maestroGuidance.open(pane,c,{output,intro,link,detail,matches});
+    }
     if(page==="runtime")return output(pane,network.cliPage());
     if(page==="leadership")return leadership(pane,c);
     if(page==="work")return output(pane,settings.work(scope==="p"?p.id:""));
@@ -557,7 +565,7 @@ window.settingsDesk=(()=>{
     if(page==="guidance")return output(pane,intro("Written guidance","Open a guide to read or edit it. The audience below explains when it is used.","Workspace")+
       row("Workspace handbook",settings.handbookHelp,link(wURL("handbook"),"Open"))+
       Object.entries(guides).map(([k,v])=>row(...settings.describe(v),link(wURL(k),"Open"))).join("")+
-      (p?row("Team instructions","Use this for directions everyone on "+p.name+" should receive.",link(pURL(p,"instructions"),"Open instructions")):"")+
+      row("Review guidance","Approve individual instructions in a saved document.",link(wURL("reviewmd"),"Review"))+
       row("Generated settings report","The server assembles saved settings for inspection. Change the controls at their source.",link("#health/report","System Health")));
     if(page==="access")return output(pane,sourceAccess(c));
     if(page==="brief")return brief(pane,c);

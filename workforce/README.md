@@ -1,14 +1,30 @@
-# Maestro Workforce Server 2.10.0
+# Maestro Workforce Server 2.11.0
 
 ## Desktop settings
 
-Open **Settings** to start with Leadership or return to your last workspace section. Use **Workspace → Project → Agent** to move between levels. The arrows next to the project and agent names change the selection. **Recent** takes you directly back to an earlier section. Use **More → Clear history** to clear earlier destinations. Drafts stay in this tab while you move between sections. Save before leaving the app.
+A setting lives with its owner. Choose **Settings** for the workspace, open a project’s settings for its team, or open the agent’s profile for personal preferences. **Recent** returns to an earlier section. Drafts stay in this tab while you move between sections. Save before leaving the app.
 
-- **Workspace** owns model approval, writing help, shared guidance, source checks and review rules. Leadership and assignment defaults can be changed for a project.
-- **Project** owns its team, brief, source access, team instructions and individual exceptions. **Use workspace** follows future changes. **Leader decides here** leaves that one preference to the Leader. Leader rules belong to one Leader on this project.
-- **Agent** owns the role guide, memory, skills and normal model across projects. **Machine settings** explains which tool choices come from the host and which apply to this agent alone.
+- **Workspace** controls model availability, Help with AI, shared instructions and work limits. Open **Standards** to choose which settings are required and which can change.
+- **Agent** owns role, memory, skills and normal model. **Work preferences** lets the agent follow a different default across projects. **Machine settings** explains host defaults and tool choices for this person.
+- **Project** owns its team, brief, source access, team instructions and local exceptions. Clearing one exception restores the inherited value. Leader Rules belong to a particular Leader on that project.
 
-Select **What [agent name] gets** to inspect the introduction, model and tool restrictions for a new conversation. For a Leader, you can compare unsaved Leadership choices with the saved setup. Other inputs use saved values. The preview does not contact a model or change a running session.
+**What [agent name] gets** shows the saved model, tool restrictions, effective settings and introduction for a new conversation. Values apply in order from Workspace → Agent → Project. **Required** stays fixed. **Can tighten** only permits stricter limits. **Default** allows overrides at the levels checked by the workspace. A saved exception that conflicts with a rule stays on file. The preview explains which value applies and why.
+
+## Guidance and approval
+
+**Review guidance** lists the original Markdown sources and identifies duplicate, changed and unavailable files. Choose a document, select a section or highlight one instruction and choose **Separate selection**. **Help with AI** can suggest a label and explain a conflict. Review the wording, then approve, defer or reject the selected passages. Only approved classifications reach agents. The original text stays intact.
+
+**Required** is an instruction every applicable agent receives. **Recommended** gives a default approach. **Reference** supplies background. Maestro enforces the structured work settings in software. The agent interprets the written instructions. The versioned Maestro mission and five principles come with the product, remain read-only and apply to every agent and Help with AI request.
+
+## Work and project conversations
+
+The Leader can create several distinct assignments from one request. Each has its own receipt. Only an unresolved question from the project Leader gives a project a red **Needs you** badge. Select the badge to open that question. **Blocked** means the Leader is handling an obstacle. **Working** means work is running. **Active** means the project is available. The assignment count includes completed and queued work once each.
+
+On desktop, resizing the conversation list applies across that project. Chat follows the latest message when you’re at the bottom. Scrolling up or following a message link keeps your reading position.
+
+## Windows updates
+
+Open **Machines** to check the service, worker and companion. On a Windows machine with coordinated update support, **Update when idle** covers all its agents. See the [Windows guide](windows/README.md) for the first upgrade from 0.7.0.
 
 ## Leadership preferences
 

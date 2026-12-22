@@ -487,7 +487,7 @@ html #mc-panel.quick-menu button[data-talk]:is(:hover,:focus-visible) {backgroun
  body:has(.ds-layout) #nav>button{font-size:11px;white-space:normal;line-height:1.4;padding:5px 0}
  body:has(.ds-layout) .owner{padding:12px 0 0;flex-direction:column;gap:5px;font-size:12px;margin:0}
  body:has(.ds-layout) .owner small{display:none}
- .ds-layout{height:100dvh;display:grid;grid-template-columns:min(var(--ds-width),max(240px,100vw - 540px)) 1px minmax(0,1fr);position:relative;background:var(--mc-page);min-width:0;color:var(--ink)}
+ .ds-layout{height:100dvh;display:grid;grid-template-columns:min(var(--ds-width,314px),max(240px,100vw - 540px)) 1px minmax(0,1fr);position:relative;background:var(--mc-page);min-width:0;color:var(--ink)}
  .ds-layout[data-closed=true]{grid-template-columns:0 0 minmax(0,1fr)}
  .ds-layout[data-closed=true] :is(#ds-side,#ds-resize){display:none}
  #ds-side{display:flex;flex-direction:column;grid-column:1;min-height:0;min-width:0;background:color-mix(in srgb,var(--mc-card) 60%,var(--mc-page))}
@@ -732,6 +732,35 @@ details[data-fold][open]>summary:before{transform:rotate(45deg)}
 #mc-panel.chat-options:not([open]){display:none}
 #mc-panel.chat-options .ph-links{border-top:1px solid var(--border);margin-top:6px}
 
+.project-row .project-open{display:flex;align-items:center;gap:12px;flex:1;min-width:0;color:inherit;text-decoration:none}
+.project-row .project-open>.grow{min-width:0}
+.project-row .project-arrow,.project-row .project-question{display:flex;min-height:44px;align-items:center;text-decoration:none;color:inherit}
+.project-row:has(.project-open:hover){background:color-mix(in srgb,var(--ink) 4%,transparent)}
+.project-row .outcome-tag[data-status="Needs you"]{--status:#ab2033}
+.project-row .outcome-tag[data-status="Blocked"]{--status:#885500}
+.project-row .outcome-tag[data-status="Working"]{--status:#195bab}
+.project-row .outcome-tag[data-status="Active"]{--status:#137356}
+[data-theme=dark] .project-row .outcome-tag[data-status="Needs you"]{--status:#ffa1aa}
+[data-theme=dark] .project-row .outcome-tag[data-status="Blocked"]{--status:#ffce74}
+[data-theme=dark] .project-row .outcome-tag[data-status="Working"]{--status:#95caff}
+[data-theme=dark] .project-row .outcome-tag[data-status="Active"]{--status:#84ddba}
+@media(max-width:800px){
+ .line.project-row{gap:6px;flex-wrap:nowrap}
+ .line.project-row .project-open{gap:8px}
+ .line.project-row .project-open .truncate{white-space:normal;overflow-wrap:anywhere}
+ .line.project-row .project-arrow{display:none}
+ .line.project-row .outcome-tag{padding:4px 8px;font-size:12px}
+}
+@media(min-width:801px){
+ .resizing-chat,.resizing-chat *{cursor:col-resize;user-select:none}
+ .ds-layout #tc-log.follow-latest{overflow-anchor:none}
+ .ds-layout #tc-log{scrollbar-gutter:stable;overscroll-behavior:contain}
+ .ds-layout #tc-log .tc-msg:not(.tc-highlight):hover{background:transparent}
+ .ds-layout #tc-log article.tc-msg .message-bubble{max-width:100%;overflow-wrap:anywhere}
+ .ds-layout #tc-log article.tc-msg p{max-width:100%;user-select:text}
+ .ds-layout #tc-log :is(pre,table){max-width:100%;overflow-x:auto}
+ .ds-layout #tc-log img{max-width:100%;height:auto}
+}
 /* Shared bubble and reply layout */
 #tc-log article.tc-msg>.grow{min-width:0;display:flex;flex-direction:column;align-items:flex-start}
 #tc-log article.tc-msg.from-owner{flex-direction:row-reverse}

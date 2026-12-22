@@ -652,6 +652,19 @@ window.maestroNetwork = (() => {
     finally{button.disabled=false;}
   });
 
+  function updateCard(h){
+    const u=h.update;
+    if(!u||h.os!=="Windows")return "";
+    const rows=[["Service",u.service],["Worker",h.version],["Companion",h.companion]];
+    return '<section class="host-release"><h3>Windows software</h3>'+
+      '<div class="host-versions"><small>Component</small><small>Installed</small><small>Available</small>'+
+      rows.map(([name,version])=>'<span>'+name+'</span><span>'+esc(version||"Unknown")+'</span><span>'+esc(u.version||"—")+'</span>').join("")+'</div>'+
+      '<p role="status"><b>'+esc(u.status)+'</b> '+esc(u.detail||"")+'</p>'+
+      (u.verified?'<small>Verified '+esc(new Date(u.verified*1000).toLocaleString())+'</small>':"")+
+      (u.active?'<progress aria-label="Update in progress"></progress>':"")+
+      (u.can_update?btn("machineUpdate","Update when idle","refresh-cw","primary",h.id):
+      ["waiting","preparing"].includes(u.status)?btn("machineCancel","Cancel update","","",h.id):"")+'</section>';
+  }
   function machines(){
     if(location.hash.split("/")[2]==="runtime")return cliPage();
     const cards=(state.machines||[]).map(h=>{
@@ -660,7 +673,7 @@ window.maestroNetwork = (() => {
       return '<section class="panel pad host-card"><div class="row"><h2>'+esc(h.name)+'</h2>'+pill(h.ready?"Ready":h.online?"Connected":"Offline",h.ready?"good":"")+'</div><small>'+esc(h.os+" · "+h.hostname+" · "+(h.id==="server"?"Server ":"Runtime ")+h.version)+'</small>'+
         '<p>'+esc(capabilities.join(" · "))+'</p><small>'+esc((h.tools||[]).join(" · ")||"Waiting for development tools")+'</small><h3>Agents · '+list.length+'</h3>'+
         list.map(a=>'<a class="host-line" href="'+href(a)+'">'+avatar(a)+'<span>'+esc(a.name)+'<small>'+esc(a.role)+'</small></span></a>').join("")+
-        (h.id==="server"?'<a href="#health/machines">Tools and retained worktrees ›</a>':"")+
+        updateCard(h)+(h.id==="server"?'<a href="#health/machines">Tools and retained worktrees ›</a>':"")+
         '<div class="cr-actions">'+(h.ready?btn("newDev","Add developer","plus","primary",h.id):'<small>Connect this machine to add developers.</small>')+
         (h.tools?.some(k=>cliGroups[k])?'<a href="'+cliLink(h)+'">Runtime settings ›</a>':"")+'</div></section>';
     }).join("");
@@ -696,6 +709,7 @@ window.maestroNetwork = (() => {
   }
 
   function accessList() {
+    if(!Array.isArray(state.peers))return '<p>Network access details are unavailable.</p>';
     return (
       title(
         "Connections",
@@ -781,6 +795,12 @@ window.maestroNetwork = (() => {
     );
   }
   function action(op, id) {
+    if(op==="machineUpdate"||op==="machineCancel"){
+      const h=state.machines.find(row=>row.id===id);
+      request("POST","operations",{action:"machine_update",host:id,digest:h.update.digest,
+        cancel:op==="machineCancel"?h.update.request:""}).then(()=>refresh(true)).catch(e=>toast(e.message));
+      return true;
+    }
     if(op==="newDev"){developer(id);return true;}
     if (op === "signOut")
       request("DELETE", "sessions/current")

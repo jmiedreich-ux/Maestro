@@ -59,7 +59,7 @@ FIELDS = {
 SUGGESTED = dict(initiative="act", delegate="expertise", follow_up="own",
                  obstacle="investigate", finish="verify", updates="decisions")
 HEADING = "Leadership preferences"
-INTRO = "Use these preferences within the approved scope. Specific project instructions and my current request take precedence."
+INTRO = "Use these preferences within the approved scope. Required standards remain in effect for this project."
 
 
 def snapshot(s):
@@ -70,13 +70,14 @@ def snapshot(s):
 def guidance(s, pid):
     if not pid:
         return ""
-    choices = s.get("_operations", {}).get("leadership", {})
-    values = {**choices.get("", {}), **choices.get(pid, {})}
+    from . import standards
+    rows=standards.resolve(s,pid,s["projects"][pid]["lead"],True)
+    values={k:r["value"] for k,r in rows.items()}
     lines = []
     for key, field in FIELDS.items():
         choice = field["choices"].get(values.get(key))
         if choice:
-            lines.append("- " + choice[1])
+            lines.append(("- Required · " if rows[key]["mode"]=="required" else "- ") + choice[1])
     return "# " + HEADING + "\n\n" + INTRO + "\n\n" + "\n".join(lines) if lines else ""
 
 
@@ -96,6 +97,8 @@ def save(s, pid, d):
               "The project or its Leader changed. Reopen Leadership.")
     choices = d.get("choices")
     validate(pid, choices)
+    from . import standards
+    standards.validate_change(s,pid,choices,True)
     saved = book.setdefault("leadership", {})
     if choices:
         saved[pid] = dict(choices)

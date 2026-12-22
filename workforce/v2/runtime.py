@@ -30,7 +30,7 @@ def available(a):
 
 
 def transition(s, op, d):
-    from network import conversations as c, machines, agent_files, topics
+    from network import conversations as c, machines, agent_files, topics, machine_update
     import model
     from . import routing
     if op == "v2_due":
@@ -73,7 +73,8 @@ def transition(s, op, d):
                 for room,messages in c.book(s)["rooms"].items() for m in messages
                 if m.get("v2_delivery")
                 for aid,status in m.get("deliveries",{m["target"]:m["status"]}).items()
-                if status in d.get("states",("waiting","delivering","answering"))]
+                if status in d.get("states",("waiting","delivering","answering"))
+                and (status!="waiting" or not machine_update.held(s,aid))]
     room = d["room"]
     kind, p, _ = c.scope(s, room)
     rows = c.book(s)["rooms"].setdefault(room, [])
@@ -117,6 +118,8 @@ def transition(s, op, d):
     restoring = d.get("restore")
     msg = None if restoring else next(v for v in rows if v["id"] == d["id"])
     aid = restoring or d.get("agent") or msg.get("target")
+    if not restoring and machine_update.held(s,aid):
+        return
     a = routing.participant(s,aid)
     if not aid or (not restoring and msg.get("deliveries",{msg.get("target"):msg.get("status")}).get(aid)!="waiting"):
         return
@@ -133,7 +136,7 @@ def transition(s, op, d):
     if task and task.get("agent")==aid and task.get("temporary") and task.get("state") in ("queued","running"):
         model.check(p and task.get("project")==p["id"] and task.get("room")==room,
                     "The temporary model belongs to a different assignment.")
-        route=governance.allowed_route(s,a,task["temporary"],governance.limits(s,p["id"]))
+        route=governance.allowed_route(s,a,task["temporary"],governance.limits(s,p["id"],aid))
     model.require_model(s, route)
     # The local session host runs in this process, independent of the V1 worker heartbeat.
     host_id="" if a.get("local") else a["host_id"]

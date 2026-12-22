@@ -196,7 +196,7 @@ def plan(s, p, task, when="Now", room="", paths=None, agent="", route=None):
     )
     target = p["lead"]
     if route:
-        allowed_route(s, s["agents"][target], route, limits(s, pid))
+        allowed_route(s, s["agents"][target], route, limits(s, pid, target))
     check(
         target in p["team"] and topics.capable(s, target),
         "Choose an available team member.",
@@ -264,7 +264,7 @@ def launch(s, x):
 
 def register(s, x, j, depth, paths, route):
     if route and depth:
-        allowed_route(s, s["agents"][j["agent"]], route, limits(s, x["project"]))
+        allowed_route(s, s["agents"][j["agent"]], route, limits(s, x["project"], j["agent"]))
     j.update(assignment=x["id"], depth=depth, paths=paths, temporary=route)
     x["jobs"].append(j["id"])
     if x.get("room"):
@@ -450,7 +450,7 @@ def eligible(s, j):
         return False
     if j.get("leader_turn") and j["agent"] != s["projects"][x["project"]]["lead"]:
         return False
-    pol = limits(s, x["project"])
+    pol = limits(s, x["project"], j["agent"])
     a = s["agents"][j["agent"]]
     runs = [t for t in s["jobs"].values() if t["state"] == "running"]
     same = [v for v in runs if v["project"] == j["project"]]

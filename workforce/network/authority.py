@@ -100,6 +100,10 @@ def apply(s, p, r, m, actor, request):
         and (op in ("schedule", "defer") or "when" not in request),
         "Unexpected action fields.",
     )
+    # Scope retries to this Captain message, agent, room and exact authorized action.
+    key_hash = digest([actor, r, m["id"], request])
+    if op in ("schedule", "begin") and key_hash in m.get("work_receipts", {}):
+        return dict(m["work_receipts"][key_hash])
     # Only publish the changes to Store after the entire request validates.
     trial = {**s, **{k: copy.deepcopy(s[k]) for k in ("_operations", "jobs", "events")}}
     work = ops.book(trial)
@@ -248,5 +252,7 @@ def apply(s, p, r, m, actor, request):
         for row in s["_talk"]["rooms"][r]:
             if row.get("completion"):
                 row["completion"]["closed"] = True
+    if op in ("schedule", "begin"):
+        m.setdefault("work_receipts", {})[key_hash] = receipt
     m["work_receipt"] = receipt
     return receipt

@@ -99,23 +99,30 @@ def snapshot(s, lib, scope):
         if body and body.strip():
             items.append((label, body.strip(), limit))
 
+    from . import guidance
+    def original(key,body):
+        return guidance.remaining(s,key,body or "")
+    approved, _ = guidance.active(s,aid,pid)
+    for row in approved:
+        if row["label"]!="Reference":
+            add(row["label"]+" · "+row["source"],row["text"])
     if p:
         add("Project", p["name"])
     if identity:
         add("Agent role · Unsaved" if new_role else "Agent role", identity)
     if aid:
-        personal = agent_files.personal(s, aid)
+        personal = agent_files.personal(s, aid, preview=True)
         if new_role:
             add("New role instructions", handbooks.ROLES.get(role))
         elif guide != "role." + aid:
-            add(agent + " · Role instructions", personal["Role"], 3600)
+            add(agent + " · Role instructions", original(f"file/{aid}/Role.md",personal["Role"]), 3600)
         if field != "skills":
             skills = scope.get("skills", personal["Skills"])
             check(isinstance(skills, str) and len(skills) <= 32000, "Check the agent’s responsibilities.")
             suffix = " · Unsaved" if skills != personal["Skills"] else ""
-            add(agent + " · Responsibilities" + suffix, skills, 1200)
+            add(agent + " · Responsibilities" + suffix, original(f"file/{aid}/Skills.md",skills), 1200)
         if aid in specialists.ROLES and field != "memory":
-            add(agent + " · Standing guidance", personal["Memory"])
+            add(agent + " · Standing guidance", original(f"file/{aid}/Memory.md",personal["Memory"]))
     elif role:
         add("Role instructions", handbooks.ROLES.get(role))
     if p or draft:
@@ -124,16 +131,17 @@ def snapshot(s, lib, scope):
                 continue
             value = (p or {}).get(key, "")
             changed = draft.get(key, value) != value
-            add(name + (" · Unsaved" if changed else ""), draft.get(key, value), 4000 if key == "rules" else 1800)
+            add(name + (" · Unsaved" if changed else ""), original(f"project/{pid}/{key}",draft.get(key, value)), 4000 if key == "rules" else 1800)
     if p and aid == p["lead"] and role == "Leader":
         if guide != "project." + pid:
-            add("Leader Rules", agent_files.read(agent_files.folder(aid, "projects", pid) / "Leader Rules.md"), 3600)
+            add("Leader Rules", original(f"file/{aid}/projects/{pid}/Leader Rules.md",
+                    agent_files.peek(aid, "projects", pid, name="Leader Rules")), 3600)
         if guide != "leadership":
             add("Leadership preferences", leader_preferences.guidance(s, pid))
     if guide != "Common":
-        add("Common instructions", settings_files.read("Common"), 3200)
+        add("Common instructions", original("file/_settings/Common.md",settings_files.read("Common")), 3200)
     if guide != "handbook":
-        add("Workspace handbook", s.get("handbook"), 3600)
+        add("Workspace handbook", original("handbook",s.get("handbook")), 3600)
     if p:
         for label, body in decisions(s, pid, lib):
             add(label, body, 1350)
@@ -153,14 +161,14 @@ def snapshot(s, lib, scope):
         guides.append("Context policy")
     for name in guides:
         if name != guide:
-            add(name, settings_files.read(name), 1600)
+            add(name, original("file/_settings/"+name+".md",settings_files.read(name)), 1600)
     if aid and lib:
         scopes = ["workspace"] + (["project/" + pid] if pid else [])
         with lib.tx() as db:
             for item in agent_skills.active(db, s, aid, scopes).values():
                 row = db.execute("SELECT extract FROM items WHERE id=?", (item["id"],)).fetchone()
                 if row:
-                    add("Skill · " + item["name"], row[0], 1200)
+                    add("Skill · " + item["name"], guidance.library_excerpt(s,lib,item["id"],row[0] or ""), 1200)
 
     # Reserve room for later sources, so one long handbook cannot crowd out decisions.
     remaining, sources = MAX_CHARS, []
@@ -169,7 +177,8 @@ def snapshot(s, lib, scope):
         part = body[:min(limit, remaining - reserve)].rstrip()
         remaining -= len(part)
         sources.append(dict(id="S" + str(i + 1), label=label, text=part, excerpt=part != body))
-    result = dict(helper=preference(s), project=p["name"] if p else "", agent=identity,
+    from . import mission
+    result = dict(mission=mission.load(),helper=preference(s), project=p["name"] if p else "", agent=identity,
                   sources=sources, omitted=len(items)-len(sources))
     result["version"] = hashlib.sha256(json.dumps([scope, result], sort_keys=True).encode()).hexdigest()
     return result

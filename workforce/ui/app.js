@@ -127,24 +127,32 @@ const badge = (j) =>
   );
 function projectRow(p) {
   const unread=window.talk?.updates(p.id)||0;
-  const cue=window.talk?.projectCue(p.id);
-  const asks=(state.talk?.requests||[]).filter(q=>q.project===p.id&&q.state==="open");
-  const review=asks.length>1?' data-talk="read-requests" data-value="'+esc(p.id)+'"':"";
-  const target=cue?window.talk.chatPath(cue[0]):p.id;
   const plans=Object.values(state.operations?.plans||{}).filter(x=>x.project===p.id);
-  const current=plans.filter(x=>!(["Completed","Next sprint","Backlog"].includes(x.state))).length;
-  const next=plans.filter(x=>x.state==="Next sprint").length;
-  const workCount=[current?current+" current":"",next?next+" planned":""].filter(Boolean).join(" · ")||"No current work";
+  const total=new Set(plans.map(x=>x.id)).size;
+  const workCount=total+(total===1?" assignment":" assignments");
+  const asks=p.status!=="active"?[]:(state.talk?.requests||[]).filter(q=>q.project===p.id&&q.state==="open"&&
+    q.author===p.lead&&q.room.startsWith("channel."+p.id+".")).sort((a,b)=>b.at-a.at);
+  const newest=asks[0];
+  const blocked=plans.some(x=>x.state==="Attention"||x.state==="Blocked"||
+    (["Active","Reviewing"].includes(x.state)&&x.reason&&!x.needs_decision&&!x.jobs?.some(id=>state.jobs[id]?.state==="running")));
+  const busy=J.some(j=>j.project===p.id&&j.state==="running")||
+    Object.entries(state.talk?.rooms||{}).some(([r,v])=>r.startsWith("channel."+p.id+".")&&v.answering);
+  const status=p.status!=="active"?(p.status==="paused"?"Paused":"Archived"):
+    newest?"Needs you":blocked?"Blocked":busy?"Working":"Active";
+  const direct=newest&&p.id+"/conversation/"+newest.room.split(".")[2]+"/focus/"+newest.message;
+  const badge=window.talk?.statusBadge({label:status})||pill(status);
+  const action=newest?'<a class="project-question" href="#'+esc(direct)+'" aria-label="Needs you · Open the latest question from '+esc(A[p.lead].name)+'">'+badge+'</a>':badge;
+  const other=asks.length>1?'<button type="button" class="link" data-talk="read-requests" data-value="'+esc(p.id)+'" aria-label="Review all requests">+'+(asks.length-1)+'</button>':"";
   const due=(state.talk?.deferred||[]).filter(x=>x.project===p.id&&x.attention).length;
   const n = vals(P).indexOf(p),
     jobs = J.filter((j) => j.project === p.id),
     pending = jobs.filter((j) => j.state === "queued").length;
-  return `<a class="line" ${review} href="#${esc(target)}">${square(["layers", "timer", "panels-top-left", "box", "orbit"][n % 5], n % 5)}<div class="grow"><h3 class="project-chat-title"><span class="truncate">${esc(p.name)}</span>${unread?'<span class="tc-count" aria-label="'+unread+' unread messages">'+unread+'</span>':""}</h3><small class="truncate">${esc(A[p.lead].name)} leads · ${due?due+" deferred due · ":""}${window.talk?workCount:jobs.length+" assignments"}</small></div><div class="stack">${p.team
+  return `<div class="line project-row"><a class="project-open" href="#${esc(p.id)}">${square(["layers", "timer", "panels-top-left", "box", "orbit"][n % 5], n % 5)}<div class="grow"><h3 class="project-chat-title"><span class="truncate">${esc(p.name)}</span>${unread?'<span class="tc-count" aria-label="'+unread+' unread messages">'+unread+'</span>':""}</h3><small class="truncate">${esc(A[p.lead].name)} leads · ${due?due+" deferred due · ":""}${window.talk?workCount:jobs.length+" assignments"}</small></div><div class="stack">${p.team
     .slice(0, 4)
     .map((x) => avatar(A[x]))
     .join(
       "",
-    )}</div>${cue ? window.talk.statusBadge(cue[1]) : window.talk ? pill(p.status==="active"?"Active":p.status==="paused"?"Paused":"Archived") : p.status === "active" ? (jobs.some((j) => j.state === "attention") ? pill("Needs review", "bad") : jobs.some((j) => j.state === "running") ? pill("Running", "run") : pill("Active", "good")) : pill(p.status === "paused" ? "Paused" : "Archived")}${ico("chevron-right")}</a>`;
+    )}</div></a>${action}${other}<a class="project-arrow" href="#${esc(p.id)}" aria-label="Open ${esc(p.name)}" tabindex="-1">${ico("chevron-right")}</a></div>`;
 }
 function roster(people) {
   return (

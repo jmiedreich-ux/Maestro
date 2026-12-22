@@ -518,7 +518,7 @@ window.talk = (() => {
       '<h3>Project</h3>'+more+'<div class="ds-manage">'+head+'</div></div>';
     const tools='<div class="ds-tabs">'+link(p.id,"Conversations",true)+tab("assignments","Work")+(tabs.some(x=>x[0]==="issues")?tab("issues","Issues"):"")+tab("files","Files")+tab("settings","Settings")+
       '<span class="grow"></span>'+dbtn("find","Search loaded messages","search")+dbtn("info","Conversation details","info","","aria-controls=ds-info")+'</div>';
-    return '<div class="ds-layout" data-project="'+esc(p.id)+'" data-closed="'+pref.closed+'" style="--ds-width:'+Number(pref.width)+'px">'+
+    return '<div class="ds-layout" data-project="'+esc(p.id)+'" data-closed="'+pref.closed+'">'+
       '<div id="ds-side"><div class="ds-project"><label><strong>'+esc(p.name)+'</strong>'+glyph("down")+'<select aria-label="Switch project" id="ds-project">'+vals(P).filter(v=>v.status!=="archived"||v.id===p.id).map(v=>'<option value="'+esc(v.id)+'" '+(v===p?"selected":"")+'>'+esc(projectLabel(v))+'</option>').join("")+'</select></label>'+
       (p.status==="archived"?"":dbtn("compose","New conversation","write",p.id))+'</div><label class="ds-search">'+glyph("search")+'<input id="ds-query" type="search" placeholder="Find a conversation" aria-label="Find a conversation or agent" value="'+esc(sideSearch)+'"></label>'+
       '<div id="ds-list">'+deskList(p)+'</div></div>'+
@@ -545,7 +545,9 @@ window.talk = (() => {
   function resizeList(w){
     const pref=deskPrefs(),el=$(".ds-layout");
     pref.width=Math.max(240,Math.min(520,Math.round(w),window.innerWidth-540));
+    const log=$("#tc-log"),pinned=log&&log.scrollHeight-log.clientHeight-log.scrollTop<4;
     el.style.setProperty("--ds-width",pref.width+"px");
+    if(pinned)log.scrollTop=log.scrollHeight;
     $("#ds-resize").setAttribute("aria-valuenow",pref.width);
   }
   document.addEventListener("pointerdown",e=>{
@@ -553,8 +555,9 @@ window.talk = (() => {
     if(!handle||e.button!==0)return;
     handle.setPointerCapture(e.pointerId);
     const origin=$("#ds-side").getBoundingClientRect().left;
+    document.body.classList.add("resizing-chat");e.preventDefault();
     handle.onpointermove=ev=>resizeList(ev.clientX-origin);
-    handle.onlostpointercapture=()=>{handle.onpointermove=null;persist();};
+    handle.onlostpointercapture=()=>{handle.onpointermove=null;document.body.classList.remove("resizing-chat");persist();};
   });
   document.addEventListener("keydown",e=>{
     if(e.target.id==="ds-resize"&&["ArrowLeft","ArrowRight"].includes(e.key)){
@@ -965,6 +968,45 @@ window.talk = (() => {
     if(initial&&saved?.review)window.leaderDesk?.resume(saved.review);
     persist();
   }
+  let stopWatchingLog=()=>{}, scrollingUntil=0;
+  // Track intent separately from layout. A streamed paragraph can change the
+  // distance from the bottom before the browser dispatches its scroll event.
+  function watchLayout(log,follow,latest,target){
+    stopWatchingLog();
+    let lastTop=log.scrollTop, frame=0;
+    const nearEnd=()=>log.scrollHeight-log.clientHeight-log.scrollTop<=3;
+    const report=()=>{if(nearEnd())notify=false;latest.hidden=!notify;};
+    const adjust=()=>{
+      frame=0;
+      if(!log.isConnected)return;
+      if(follow)log.scrollTop=log.scrollHeight;
+      else if(target?.isConnected)log.scrollTop+=target.getBoundingClientRect().top-log.getBoundingClientRect().top-20;
+      lastTop=log.scrollTop;report();
+    };
+    const layout=()=>{if(!frame&&(follow||target))frame=requestAnimationFrame(adjust);};
+    const pin=on=>{follow=on;log.classList.toggle("follow-latest",follow);};
+    pin(follow);
+    const cancel=()=>{target=null;pin(false);};
+    const scroll=()=>{
+      if(log.scrollTop<lastTop-1||(!nearEnd()&&Math.abs(log.scrollTop-lastTop)>1))cancel();
+      if(nearEnd())pin(true);
+      lastTop=log.scrollTop;report();
+      scrollingUntil=performance.now()+220;
+    };
+    const wheel=e=>{if(e.deltaY<0)cancel();};
+    const observer=new ResizeObserver(layout);
+    const observe=()=>{observer.disconnect();observer.observe(log);for(const child of log.children)observer.observe(child);};
+    const changes=new MutationObserver(()=>{observe();layout();});
+    changes.observe(log,{childList:true});
+    observe();report();layout();
+    log.addEventListener("scroll",scroll,{passive:true});
+    log.addEventListener("wheel",wheel,{passive:true});
+    stopWatchingLog=()=>{
+      observer.disconnect();changes.disconnect();cancelAnimationFrame(frame);
+      log.removeEventListener("scroll",scroll);log.removeEventListener("wheel",wheel);
+      stopWatchingLog=()=>{};
+    };
+  }
   function position(log){
     if(!loaded)return;
     const pos=positions.get(key());
@@ -984,12 +1026,7 @@ window.talk = (() => {
     if(target)jump=null;
     if(!document.hidden)paused=false;
     const latest=$("#tc-latest");
-    function checkBottom(){
-      if(log.scrollHeight-log.clientHeight-log.scrollTop<20)notify=false;
-      latest.hidden=!notify;
-    }
-    checkBottom();
-    log.onscroll=checkBottom;
+    watchLayout(log,!(row&&(target||!pos.bottom||notify)),latest,target?row:null);
   }
   function replyBar(){
     const bar=$("#tc-reply");
@@ -1226,6 +1263,7 @@ window.talk = (() => {
   }
   function chat(r, p, left, name, sub, right = "", extra = "") {
     if (room !== r) {
+      stopWatchingLog();
       room = r;
       thread = threads.get(r)||"";
       focus=null;
@@ -1447,6 +1485,7 @@ window.talk = (() => {
   async function update() {
     const token = ++generation;
     if (!$("#tc-log")) {
+      stopWatchingLog();
       window.maestroSession?.close();
       paused=false;
       window.chatView.setup();
@@ -1522,10 +1561,12 @@ window.talk = (() => {
   }
   // A heartbeat must not replace the textarea while the phone keyboard is open.
   function refreshFocused() {
-    if(document.activeElement===$("#tc-form textarea"))window.maestroSession?.refresh();
+    const interacting=performance.now()<scrollingUntil||document.body.classList.contains("resizing-chat")||
+      window.getSelection()?.anchorNode&&$("#tc-log")?.contains(window.getSelection().anchorNode)&&!window.getSelection().isCollapsed;
+    if(interacting||document.activeElement===$("#tc-form textarea"))window.maestroSession?.refresh();
     const log = $("#tc-log");
     if (path!==location.hash || !log || !room || !loaded ||
-        document.activeElement !== $("#tc-form textarea")) return false;
+        (!interacting&&document.activeElement !== $("#tc-form textarea"))) return false;
     capture();
     window.chatView.dock();
     mobileRefresh();
@@ -1572,7 +1613,8 @@ window.talk = (() => {
     $(".owner .avatar").textContent = state.owner.slice(0, 1).toUpperCase();
     update().catch((e) => toast(e.message));
     mobileRefresh();
-    if($("#ds-list")){
+    if($("#ds-list")&&$(".ds-layout")){
+      $(".ds-layout").style.setProperty("--ds-width",(Number(deskPrefs().width)||314)+"px");
       $("#ds-list").scrollTop=sideOffset;
       sizeComposer();
     }

@@ -447,6 +447,12 @@ def runtime_command(s, a, op, d):
     import releases
 
     aid = a["id"]
+    if aid in s.get("_machines",{}):
+        from network import machine_update
+        result=machine_update.runtime(s,a,op,d)
+        if result is not None:
+            return result
+        check(op!="queue_update","Use Update when idle under Machines for a paired Windows host.")
     state = a.get("update", {})
     active = any(
         j["agent"] == aid and j["state"] == "running" for j in s["jobs"].values()
@@ -541,6 +547,10 @@ def dispatch(s, actor, op, d, eligible=None):
                 ],
             )
         if op == "poll":
+            if s.get("_machines"):
+                from network.machine_update import held
+                if held(s,actor):
+                    return {}
             if a.get("update", {}).get("status") in ("waiting", "applying"):
                 return {}
             control = a.get("control", {})

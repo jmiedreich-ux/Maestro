@@ -162,7 +162,7 @@ def visible(m):
     return {
         k: v
         for k, v in m.items()
-        if k not in ("lease", "deadline", "revision", "route", "leader_offer", "work_offer", "v2_delivery")
+        if k not in ("lease", "deadline", "revision", "route", "leader_offer", "work_offer", "work_receipts", "v2_delivery")
     }
 
 

@@ -79,6 +79,7 @@ def runtime_save(s,d):
 
 
 def hosts(s):
+    from . import machine_update
     agents = s["agents"]
     local = [a for a in agents.values() if a.get("local")]
     local.sort(key=lambda a: a.get("seen", 0), reverse=True)
@@ -115,6 +116,7 @@ def hosts(s):
                 hostname=v["hostname"],
                 os="Windows",
                 version=a.get("installed", {}).get("version", "Unknown"),
+                update=machine_update.view(s,key),
                 online=online,
                 ready=ready and bool(v.get("catalog")),
                 desktop=ready and v.get("desktop", False),
@@ -256,7 +258,9 @@ def route(store, s, owner, request, artifact=None):
                         revision=str(v.get("revision",""))[:40],path=str(v.get("path",""))[:350],
                         files=v.get("files") if type(v.get("files")) is int else None,
                         error=str(v.get("error",""))[:140])
+        from . import machine_update
         return dict(
+            update=machine_update.presence(s,owner,d),
             workspaces=specs,
             members=[
                 i

@@ -217,6 +217,35 @@ def _schedule(s, p, room, actor, tool, args, owner_message):
     return dict(assignment=receipt["assignment"], receipt=receipt, dispatch=dispatch)
 
 
+def _schedule_many(s, p, room, actor, args, owner):
+    """Validate the whole request before publishing any plan or dispatch."""
+    from .team_tools import _validate
+    from copy import deepcopy
+
+    _validate("schedule_many", args)
+    items = args["items"]
+    titles = [" ".join(field(item, "objective", 6000).split()).casefold() for item in items]
+    check(len(set(titles)) == len(items) and all(titles), "Use a distinct objective for each assignment.")
+    trial = {**s, **{key: deepcopy(s[key]) for key in ("_operations", "jobs", "events")}}
+    trial["_talk"] = dict(s["_talk"], rooms=dict(s["_talk"]["rooms"]))
+    trial["_talk"]["rooms"][room] = deepcopy(s["_talk"]["rooms"][room])
+    responses, dispatch = [], []
+    for index, item in enumerate(items, 1):
+        try:
+            result = _schedule(trial, p, room, actor, "schedule", item, owner)
+        except ValueError as exc:
+            raise ValueError(f"Item {index}: {exc} No new assignments were saved.") from exc
+        dispatch.extend(result.pop("dispatch"))
+        responses.append(dict(index=index, objective=item["objective"], **result))
+    for key in ("_operations", "jobs", "events"):
+        s[key] = trial[key]
+    original = next(m for m in s["_talk"]["rooms"][room] if m["id"] ==
+                    (owner["id"] if isinstance(owner, dict) else owner))
+    changed = next(m for m in trial["_talk"]["rooms"][room] if m["id"] == original["id"])
+    original.update({key: changed[key] for key in ("work_offer", "work_receipt", "work_receipts") if key in changed})
+    return dict(results=responses, dispatch=dispatch)
+
+
 def _assign(s, p, room, args):
     recipient = field(args, "to").casefold()
     matches = [key for key in p["team"] if recipient in (key.casefold(), s["agents"][key]["name"].casefold())]
@@ -379,6 +408,8 @@ def apply(s, project, room, actor, tool, args, owner_message=None):
     check(actor == p["lead"] and actor in p["team"] and s["agents"][actor]["role"] == "Leader",
           "Only the project Leader can perform this action.")
     check(not work["paused"], "Resume the workspace before starting work.")
+    if tool == "schedule_many":
+        return _schedule_many(s, p, room, actor, args, owner_message)
     if tool in ("schedule", "defer", "start_sprint"):
         return _schedule(s, p, room, actor, tool, args, owner_message)
     if tool == "assign":

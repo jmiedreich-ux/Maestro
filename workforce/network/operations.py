@@ -6,7 +6,7 @@ from pathlib import Path
 from model import check, uid, approved_catalog
 from . import specialists as sp, agent_files, settings_files, leader_preferences, writing_context
 
-VERSION = "2.10.0"
+VERSION = "2.11.0"
 DEFAULTS = dict(
     minutes=0,
     projects=2,
@@ -41,10 +41,11 @@ def book(s):
     )
 
 
-def limits(s, pid=""):
-    cfg = s.get("_operations", {}).get("policies", {})
-    effective = {**DEFAULTS, **cfg.get("", {}), **(cfg.get(pid, {}) if pid else {})}
-    return {k:effective[k] for k in DEFAULTS}
+def limits(s, pid="", aid=""):
+    from . import standards
+    if not aid and pid:
+        aid = s.get("projects",{}).get(pid,{}).get("lead","")
+    return {k:v["value"] for k,v in standards.resolve(s,pid,aid).items()}
 
 
 def enqueue(s, kind, ref="", priority=5, delay=0):
@@ -241,6 +242,7 @@ class Scheduler:
 
 
 def overview(s, lib):
+    from . import standards, mission
     from . import governance as g
 
     b = book(s)
@@ -263,6 +265,7 @@ def overview(s, lib):
         advisory_roles=system["advisory_roles"],
         leader_rules={pid:agent_files.rules(s,pid) for pid in s["projects"]},
         leadership=leader_preferences.snapshot(s),
+        standards=standards.overview(s), mission=mission.status(),
         writing=writing_context.preference(s),
         revision=b["version"],
         timers={} if services else b["timers"],
@@ -330,6 +333,11 @@ def transition(s, lib, op, d):
     if op == "ops_final":
         return finalize(s, d)
     if op == "ops_context":
+        if d.get("view") in ("inventory","passages","standards"):
+            from . import guidance, standards
+            if d["view"]=="standards":
+                return standards.preview(s, d.get("project",""),d.get("agent",""))
+            return guidance.inspect(s,lib,d)
         if d.get("view") == "session":
             from v2.base import settings_preview
 
@@ -353,9 +361,18 @@ def transition(s, lib, op, d):
         check(not pid or pid in s["projects"], "Unknown project.")
         if act in ("document","save_document"):
             return settings_files.document(s,d)
+        if act=="machine_update":
+            from . import machine_update
+            return machine_update.request(s,d)
         if act=="runtime_settings":
             from . import machines
             return machines.runtime_save(s,d)
+        if act in ("inheritance","agent_override"):
+            from . import standards
+            return standards.save(s,d)
+        if act == "classify":
+            from . import guidance
+            return guidance.save(s,lib,d)
         if act == "leadership":
             leader_preferences.save(s, pid, d)
             log(s, "Leadership preferences", "Captain updated leadership preferences", pid)
@@ -403,6 +420,8 @@ def transition(s, lib, op, d):
                     )
                 else:
                     check(type(v) == bool, "Invalid policy value.")
+            from . import standards
+            standards.validate_change(s,pid,cfg)
             b["policies"][pid] = cfg
             b["version"] += 1
             settings_files.sync_execution(s,pid)

@@ -100,7 +100,7 @@ def execution(s, pid):
     return (
         "# "
         + scope
-        + " assignment settings\n\nOnly explicit choices are listed. A project inherits other values from the workspace. Zero removes an assignment capacity limit. The previous scheduler’s minutes and prefer_local values do not control live conversations.\n\n"
+        + " assignment settings\n\nOnly explicit choices are listed. Values follow Workspace → Agent → Project within the workspace standards. Zero removes an assignment capacity limit. The previous scheduler’s minutes and prefer_local values do not control live conversations.\n\n"
         + encode({k: v for k, v in cfg.items() if k in operations.DEFAULTS})
     )
 

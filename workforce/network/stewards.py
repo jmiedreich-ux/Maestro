@@ -83,7 +83,8 @@ def _review(role, source, cfg=None, kind="Library", knowledge_attempt=None):
     )
     from . import settings_files
     profile=cfg.get("operations",{}).get("duties",cfg.get("duty",DUTIES.get(role,"")))
-    guide=settings_files.read("Review")+"\n"+settings_files.read("Engineering judgment")
+    guide="\n".join(cfg["review_guides"]) if "review_guides" in cfg else (
+        settings_files.read("Review")+"\n"+settings_files.read("Engineering judgment"))
     if role==LIBRARIAN and kind in knowledge.KINDS and cfg.get("escalation_model"):
         guide+="\n"+knowledge.REQUEST
     elif code:
@@ -91,7 +92,8 @@ def _review(role, source, cfg=None, kind="Library", knowledge_attempt=None):
                 'line, finding, impact and check), limits (string), attention (Boolean), guidance (string) and optional leader_note (string).')
     elif role==DIRECTOR and kind in ("Monitoring","Sprint review","Leader review"):
         guide+='\nReturn JSON with report and optional leader_note for the project Leader.'
-    prompt="\n".join([role,kind,profile,guide,cfg.get("memory","")])
+    from . import mission
+    prompt=mission.include("\n".join([role,kind,profile,guide,cfg.get("memory",""),cfg.get("approved","")]))
     if cfg.get("model", "").startswith(("Codex / ", "Claude / ")):
         from . import providers, source_review
 

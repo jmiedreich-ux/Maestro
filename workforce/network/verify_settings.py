@@ -8,7 +8,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 import model
-from . import agent_files, leader_preferences, operations, settings_files
+from . import agent_files, guidance, leader_preferences, mission, operations, settings_files, standards
 from v2.base import session_material, settings_preview
 
 
@@ -52,18 +52,31 @@ def check_project(state, p, source):
         assert session["instructions"].endswith("Approved delivery paths: " + paths)
     if preview["readonly"]:
         assert not preview["delivery_paths"]
-    assert p.get("rules", "") in preview["instructions"]
+    assert preview["mission"] == mission.load()
+    assert session["instructions"].startswith(preview["mission"]["text"])
+    assert preview["standards"] == standards.preview(state, pid, aid)
+    assert guidance.remaining(state,"project/"+pid+"/rules",p.get("rules","")) in preview["instructions"]
     assert preview["role"] == docs["Role.md"]
     assert preview["memory"] == docs["Memory.md"]
     assert preview["rules"] == docs.get("Leader Rules.md", "")
+    # Exercise every real product choice on an isolated copy, even when
+    # a saved mandatory standard would suppress the project exception.
+    layer=dict(state,_operations=dict(state['_operations']))
+    layer["_operations"].pop("standards",None)
     for field, spec in leader_preferences.FIELDS.items():
         for key, (_, sentence) in spec["choices"].items():
             draft = {"": {field: key}, pid: {}}
-            result = settings_preview(state, aid, pid, draft)
+            result = settings_preview(layer, aid, pid, draft)
             assert sentence in result["leadership"] and sentence in result["instructions"]
             draft[pid][field] = "none"
-            assert not settings_preview(state, aid, pid, draft)["leadership"]
+            assert not settings_preview(layer, aid, pid, draft)["leadership"]
             assert result["options"] == session["options"]
+            fixed=dict(layer,_operations=dict(layer['_operations']))
+            operations.transition(fixed,None,"ops_action",dict(action="inheritance",mode="required",allow_agent=False,allow_project=False,
+                                      key=field,version=fixed["_operations"]["version"]))
+            locked=settings_preview(fixed,aid,pid,draft)
+            assert sentence in locked["leadership"]
+            assert next(v for v in locked["standards"] if v["key"]==field)["conflicts"]
     assert saved == state["_operations"]
     assert preview == operations.transition(state, None, "ops_context",
                                              dict(view="session", agent=aid, project=pid))

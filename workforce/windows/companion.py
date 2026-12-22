@@ -4,8 +4,9 @@ import asyncio, os, sys, json, time, tempfile, threading, subprocess, shutil, uu
 from pathlib import Path
 from logging.handlers import RotatingFileHandler
 
-HOME = Path(__file__).resolve().parent
-sys.path.insert(0, str(HOME))
+SOURCE = Path(__file__).resolve().parent
+HOME = Path(os.environ.get("MAESTRO_COMPANION_HOME", SOURCE)).resolve()
+sys.path.insert(0, str(SOURCE))
 import worker, relay, engines, releases
 
 VERSION = releases.VERSION
@@ -208,7 +209,129 @@ def workspace_status(rows):
     return reported
 
 
-async def presence(folder, manager):
+class Switch(Exception):
+    """The signed-in parent can now launch the selected release."""
+
+
+def update_file():
+    return HOME / "desktop-update.json"
+
+
+def read_update():
+    path=update_file()
+    return json.loads(path.read_text(encoding="utf8")) if path.exists() else {}
+
+
+def record(data):
+    f=update_file()
+    tmp=f.with_name("desktop-update."+uuid.uuid4().hex+".tmp")
+    tmp.write_text(json.dumps(data),encoding="utf8")
+    tmp.replace(f)
+
+
+def executable(pair):
+    if not pair:
+        return Path(os.environ.get("MAESTRO_BASE_PYTHON",sys.executable)), HOME
+    root=HOME/"releases"/pair["digest"]
+    releases.installed_pair(root,pair["target"],pair["digest"])
+    exe=HOME/"environments"/pair["digest"]/"Scripts"/"python.exe" if pair["isolated"] else Path(os.environ.get("MAESTRO_BASE_PYTHON",sys.executable))
+    return exe,root
+
+
+def prepare(update):
+    path=releases.stage_pair(HOME/"releases",update["files"],update["target"],update["digest"])
+    dependencies=(path/"requirements.txt").read_text(encoding="utf8")
+    if not all(re.fullmatch(r"[A-Za-z0-9._-]+==[A-Za-z0-9._+-]+",v.strip())
+               for v in dependencies.splitlines() if v.strip()):
+        raise ValueError("Unpinned dependency")
+    pair={k:update[k] for k in ("id","target","digest")}
+    pair["isolated"]=dependencies!=(HOME/"requirements.txt").read_text(encoding="utf8")
+    exe,src=executable(pair)
+    if pair["isolated"]:
+        env=exe.parents[1]
+        if env.resolve()!=env:
+            raise ValueError("Unexpected dependency directory.")
+        subprocess.run([sys.executable,"-I","-m","venv",str(env)],check=True,timeout=120)
+        subprocess.run([str(exe),"-I","-m","pip","--isolated","install","--disable-pip-version-check",
+                        "--only-binary=:all:","--no-input","-r",str(path/"requirements.txt")],
+                       cwd=path,check=True,timeout=300)
+    test=("import importlib.metadata as md, pathlib, claude_agent_sdk, releases, worker; "
+          "from v2.host import Host; from v2.desktop import Companion; "
+          "requirements=pathlib.Path('requirements.txt').read_text().splitlines(); "
+          "assert all(md.version(k)==v for k,v in (line.split('==') for line in requirements if line.strip())); "
+          "releases.verify_host(); releases.published()")
+    subprocess.run([str(exe),"-B","-c",test],cwd=src,check=True,timeout=60)
+    return pair
+
+
+def restore_previous(state):
+    record(dict(active=state.get("previous"),failed=state["active"]["id"]))
+
+
+def supervise(service):
+    # A second sign-in shortcut must never interpret the existing child's
+    # instance lock as a failed trial and roll back a healthy release.
+    import msvcrt
+    with open(HOME / "launcher.lock","a+b") as lock:
+        lock.seek(0)
+        try:
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
+            return 0
+        return supervise_child(service)
+
+
+def supervise_child(service):
+    # Never launch a program from the shared transport folder. State and worktrees
+    # belong to the interactive account and are never bundled into the release.
+    while True:
+        state=read_update()
+        active=state.get("active")
+        try:
+            python,src=executable(active)
+            env=dict(os.environ,MAESTRO_COMPANION_HOME=str(HOME),MAESTRO_BASE_PYTHON=sys.executable)
+            code=subprocess.call([str(python),"-B",str(src/"companion.py"),service,"--child"],cwd=src,env=env)
+        except (ValueError, OSError):
+            code=1
+        if code==42:
+            continue
+        if code and active and "previous" in state:
+            restore_previous(state)
+            continue
+        return code
+
+
+def occupied(manager):
+    return any(r.state in ("Working","Starting","Waiting on owner") or r.active for r in manager.rooms.values())
+
+
+async def update_desktop(update,manager,local):
+    if not update or occupied(manager):
+        return
+    action=update.get("action")
+    if action=="prepare":
+        try:
+            pair=await asyncio.to_thread(prepare,update)
+            local.update(prepared=pair)
+            local.pop("failed",None)
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+            logging.warning("Desktop staging failed (%s)",type(exc).__name__)
+            local["failed"]=update["id"]
+        record(local)
+    elif action=="activate":
+        pair=local.get("prepared") or {}
+        if pair.get("id")!=update["id"] or pair.get("digest")!=update["digest"]:
+            local["failed"]=update["id"]
+            record(local)
+            return
+        record(dict(active=pair,previous=local.get("active")))
+        raise Switch
+    elif action=="rollback" and (local.get("active") or {}).get("id")==update["id"]:
+        restore_previous(local)
+        raise Switch
+
+
+async def presence(folder, manager, ready, connected):
     """Keep machine discovery and agent health independent of chat traffic."""
     pool = {}
     due = 0
@@ -220,8 +343,13 @@ async def presence(folder, manager):
                     due = time.monotonic() + 300
                 reported = await asyncio.to_thread(workspace_status, [
                     (s.spec.agent_id, s.spec.project, s.spec.cwd) for s in manager.rooms.values()])
-                data = dict(info, desktop=desktop(), workspaces=reported)
+                local=read_update()
+                data = dict(info, desktop=desktop(), workspaces=reported,updater=1,busy=occupied(manager),
+                            ready=ready.is_set() and connected.is_set(),
+                            prepared=(local.get("prepared") or {}).get("id",""),
+                            active=(local.get("active") or {}).get("id",""),failed=local.get("failed",""))
                 reply = await asyncio.to_thread(exchange, folder, dict(op="presence", data=data))
+                await update_desktop(reply.get("update"),manager,local)
                 members = {aid for aid in reply["members"] if relay.valid_id(aid)}
                 for aid, (client, thread) in list(pool.items()):
                     if aid not in members:
@@ -235,6 +363,8 @@ async def presence(folder, manager):
                                               args=(client, cfg, client.stop), daemon=True)
                     pool[aid] = (client, thread)
                     thread.start()
+            except Switch:
+                raise
             except Exception as exc:
                 logging.warning("Presence unavailable (%s)", type(exc).__name__)
             await asyncio.sleep(6)
@@ -260,7 +390,7 @@ async def sessions(folder):
     try:
         async with asyncio.TaskGroup() as tasks:
             if folder.name != "MaestroMachines-MaestroPeer":
-                tasks.create_task(presence(folder, host.manager))
+                tasks.create_task(presence(folder, host.manager, ready, companion.online))
             tasks.create_task(companion.run())
             await companion.online.wait()
             await host.start()
@@ -296,8 +426,15 @@ def serve(service):
     )
     if candidates:
         os.environ["PATH"] = str(candidates[0].parent) + os.pathsep + os.environ["PATH"]
-    asyncio.run(sessions(folder))
+    code=0
+    try:
+        asyncio.run(sessions(folder))
+    except* Switch:
+        code=42
+    return code
 
 
 if __name__ == "__main__":
-    serve(sys.argv[1])
+    if len(sys.argv)==2 and sys.argv[1]!="MaestroPeer":
+        sys.exit(supervise(sys.argv[1]))
+    sys.exit(serve(sys.argv[1]))

@@ -1,6 +1,7 @@
 """Owner-only reading aid. Never dispatch a conversation or run a model inside SQLite."""
 import hashlib
 import json
+from . import mission
 import secrets
 import threading
 import time
@@ -91,7 +92,7 @@ def generate(data, cancel):
     payload = dict(model="qwen4-local", stream=False, temperature=0.1, max_tokens=1000,
                    chat_template_kwargs={"enable_thinking": False},
                    response_format={"type": "json_object"},
-                   messages=[dict(role="system", content=instruction),
+                   messages=[dict(role="system", content=mission.include(instruction)),
                              dict(role="user", content="\n".join(reversed(items)))])
     if cancel.is_set():
         return {}

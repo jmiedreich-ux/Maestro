@@ -65,10 +65,10 @@ def available(s, x, t, offered=False):
 def overview(s, x, exclude=""):
     pid = x["project"]
     p = s["projects"][pid]
-    pol = limits(s, pid)
     team = []
     related = []
     for aid in p["team"]:
+        pol = limits(s,pid,aid)
         a = s["agents"][aid]
         jobs = pending(s, aid, exclude)
         local = [j for j in jobs if j["project"] == pid]

@@ -1,8 +1,8 @@
 # Current Maestro development state
 
-Workforce Server 2.9.1 on `feature/maestro-workforce-v2` protects unsaved edits, separates writing suggestions by project and keeps search results consistent across Work views. Start with the [technical specification](https://claude.ai/artifact/4A5pdKnYR5d2V31rmSEcae#6e6a9a06-3442) and [Workforce instructions](../../workforce/README.md). For each release, advance the version of each changed component and verify the live numbers against the release tag and Windows manifests.
+Workforce Server 2.11.0 on `feature/maestro-workforce-v2` adds workspace standards, scoped guidance review, the protected mission, multiple assignments from one request, desktop chat improvements and coordinated Windows updates. Start with the [technical specification](https://claude.ai/artifact/4A5pdKnYR5d2V31rmSEcae#6e6a9a06-3442) and [Workforce instructions](../../workforce/README.md). At the end of every Maestro sprint, push the release to GitHub, update the live installations and verify the result. Follow the [sprint delivery steps](../../workforce/network/SPRINTS.md) without waiting for another request.
 
-The production service uses the original workspace and pairings. Keep the legacy server disabled and the temporary service stopped. Preserve the rollback backup. Use disposable copies for tests. The NucBox service and login companion both reported 0.7.0.
+The production service uses the original workspace and pairings. Keep the legacy server disabled and the temporary service stopped. Preserve the rollback backup. Use disposable copies for tests. The matching Windows Runtime and Desktop Companion release is 0.8.0.
 
 Stage 8 passed all five [comparison checks](../../workforce/v2/tests/benchmark.py) after moving Codex delivery to the local model picker. The AI Box returned the same nine models and effort options in 23 ms at the median. Keep account checks out of chat delivery. The earlier 32-turn test retained the decision and three ordered revisions through restart and sleep.
 

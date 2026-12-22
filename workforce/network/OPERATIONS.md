@@ -1,12 +1,22 @@
 # Workforce Server operations
 
-## Workforce Server 2.10.0
+## Workforce Server 2.11.0
 
 ### Leadership
 
-The Captain can set workspace preferences and override individual choices for each project. The current project Leader receives the selected sentences on the next project turn. The editor previews the same sentences. A project override follows the Leader role when the team changes. The separate Leader Rules file belongs to that person and project.
+Workspace defaults apply first. A personal exception follows the agent across projects. A project exception applies last and only to its own team. Workspace standards determine which overrides apply. Required choices cannot be replaced. Can tighten accepts stricter limits only. Defaults have separate Agent and Project permissions. Clearing an exception restores its parent. Restricting overrides preserves earlier saved values for inspection.
+
+The current project Leader receives the selected sentences on the next project turn. A project override follows the Leader role when the team changes. The separate Leader Rules file belongs to that person and project.
 
 The Workforce Server saves explicit choices in the workspace and generates the effective Markdown in the Leader’s project folder. Use Settings to change the generated preferences. They guide the model and leave scheduling, permissions, approvals, model selection and the project brief unchanged. Clearing preferences removes the additional guidance on subsequent turns.
+
+### Protected instructions and Markdown
+
+The release contains one [mission file](MISSION.md). Only product development changes this file and its matching digest in mission.py. A missing or damaged copy blocks new model requests with an explanation. The original workspace files remain editable. The mission is always in the model instructions, separate from selected sources. Writing results and approvals must match the current mission revision.
+
+The desktop guidance inventory lists workspace, agent and project documents, saved skills and Library Markdown. A derived combined report is read-only. Approval records store the original owner, project, content hash and exact character ranges. The system checks the current version and wording on approval. Changed sources require review again. Published Library guidance stays within the original audience. Private project instructions never become workspace defaults through a review.
+
+From the workforce directory, run **python -m network.verify_settings OFFICE_DB** against a trusted private snapshot alongside its agents directory. This compares rendered instructions against the agent preview and exercises required choices in a temporary copy. It never dispatches assignments.
 
 ### Writing assistance
 
@@ -26,13 +36,19 @@ In the project, open **Work → Next sprint**. Add an objective or select items 
 
 If someone changes the plan while you are editing it, review the latest list before trying again. Assignment counts include each objective once. Open **Execution history** for individual attempts. For the Maestro repository, **History → Source releases** shows the GitHub publishing tools.
 
+### Project status and cloud use
+
+Each project counts assignment records once, including completed work and future work. Individual attempts, reviews and delegation stay in history. An open question from the current Leader takes precedence over an obstacle or live work. Opening the question leaves it pending. Review findings never sign off a sprint. Only the Leader can sign off with an explicit disposition.
+
+There is no Maestro cloud task counter. Check **System Health → Cloud usage** for provider activity and available cost data. Provider quotas, approved models, host availability, owner decisions, project source permissions, conflicting paths and configured work capacity can still affect delivery. A specialist review timeout applies to its own request.
+
 ### Service health
 
 System Health → Services checks the session journal, team tools, reminders, phone alerts, architecture monitor, daily backups and context checks. When local Library services are enabled it also checks Library reviews and requested specialist work. Back up now completes after the database copies pass integrity checks and the agent documents are copied.
 
 ## Finding a setting
 
-The desktop settings frame uses the same workspace, project and agent navigation from all three entry points. The workspace opens on the last section or Leadership. The browser stores destination identifiers per owner and console. Draft text stays in the tab. System Health holds services, machine diagnostics, usage and the generated settings report.
+Workspace settings live in Settings, project settings in each project, and agent settings on each profile. Only the agent preview combines all three. The workspace opens on the last section or Leadership. The browser stores destination identifiers per owner and console. Draft text stays in the tab. System Health holds services, machine diagnostics, usage and the generated settings report.
 
 - **Work & reviews** separates shared rules from assignment defaults. An individual project choice can equal its parent and still be an exception. Inheriting removes only that choice.
 - **Brief & team** holds the project roster, objective and notes. **Team instructions** goes to the project team. **Leader rules** goes to the named Leader. **Source access** displays the project instructions alongside the technical read-only switch. An off switch confers no authority.

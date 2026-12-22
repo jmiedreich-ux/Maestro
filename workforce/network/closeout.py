@@ -85,7 +85,8 @@ def acknowledge(s,room,mid):
 
 
 def decision(p,m):
-    return m.get("request", {}).get("state") == "open" and not m.get("cleared")
+    return (m.get("author") == p["lead"] and m.get("request", {}).get("state") == "open"
+            and not m.get("cleared") and not m.get("resolved") and not m.get("feedback", {}).get("dismissed"))
 
 
 def signals(s):

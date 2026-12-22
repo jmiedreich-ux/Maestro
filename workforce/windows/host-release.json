@@ -1,11 +1,11 @@
 {
-  "version": "0.7.0",
+  "version": "0.8.0",
   "sha256": {
     "v2/__init__.py": "2a0b596e0487bc7f203b8c6843a2956ad027cb235aa51a5c99d4e01639d14ede",
-    "v2/base.py": "76e5d06512b0d671bbb9b8184f8bc5ecfe9adef537ab9cdcfd60df026c7977eb",
+    "v2/base.py": "3aa28963aca9936e8168a7c84c56f984c402997a3a4b7eb19b047f0d0aaccbd2",
     "v2/manager.py": "f34e4678cc5f304a687428c5747e1a379e81fff7f63c20f8df7d21d2205efbce",
     "v2/host.py": "badbc1e18a4591ec2d1da25e572e0c1fa483f01e58087e2b0a031a96437c5b11",
-    "v2/team_tools.py": "bc94abb6b9e7c67914dd37710bdb7c2b16da489d4820157e0475cdf1ff31edee",
+    "v2/team_tools.py": "e801272d8fc09025bace37aaf3eb07c07841ca632b36f2ead643ba953098ca1d",
     "v2/link.py": "1a327001e3de0348acea803cd845acb802df60e3018754b204eafedc92f5c3dc",
     "v2/desktop.py": "ab0f67e6c77888ce8981c5ea39c77756e53cdc3c886d7817c41a24c960df5505",
     "v2/codex.py": "e9d064a630fcf7a9b9ce3fbb902f92700541c413c0a1177850f2b5bd3cf9dd3f",
@@ -15,7 +15,7 @@
     "v2/worktrees.py": "0acd18a4d5afbf161771efefebda483cf3a29cbec657c183498703e88bec102f",
     "v2/versions.py": "6a8250e48469babf8c8af563bb7a432136cb8fddfcce1fe2fb2c2be5922f8801",
     "v2/qwen.py": "276f49f5287e22c979d56a35d9359508e919b8941ef147e71123a0e2c8b81328",
-    "companion.py": "4ce696b7af0ab785c23dc955cec3a1a3138f074f02fbcec3d02e90811402f3cb",
+    "companion.py": "7c2a0df97bc4d54a05229e8b492f6d79f691f239473e443f9a8ba7721d7f62cf",
     "requirements.txt": "9f4aec1bb7b71ad6dc8aa91a18d79e860a4fd9faa59486ebf54c0d25d5f57a6e"
   }
 }

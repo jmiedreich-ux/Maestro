@@ -42,6 +42,8 @@ def requests(s, room=None, include_closed=False):
             if not r.startswith("channel.") and not m.get("v2_question"):
                 continue
             if (not q or q["state"] == "superseded" or m.get("cleared")
+                    or (q["state"] == "open" and r.startswith("channel.") and
+                        (m["author"] != p["lead"] or m.get("resolved") or m.get("feedback", {}).get("dismissed")))
                     or not include_closed and not pending(m)):
                 continue
             yield dict(**q, project=pid, room=r, message=m["id"], author=m["author"],

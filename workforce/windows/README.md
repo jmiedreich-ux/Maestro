@@ -1,6 +1,6 @@
 # Maestro Runtime for Windows x64
 
-## V2 host packages 0.7.0
+## V2 host packages 0.8.0
 
 From the workforce folder, run these commands after finalizing the worker and session host sources.
 
@@ -11,11 +11,19 @@ python windows/build.py --upgrade --output Maestro-Upgrade.zip
 python windows/build.py --companion --output Maestro-Companion.zip
 ```
 
-Commit both checksum records, `release.json` and `windows/host-release.json`. These are integrity checks. The packages are unsigned. The dashboard worker update still transfers only the three worker modules. Use the matching Upgrade archive for changes to the embedded service host, and update the companion separately. The MaestroPeer service follows the protected checkout procedure in the network README.
+Keep both checksum records, `release.json` and `windows/host-release.json`, with the release. Both packages are unsigned. The Workforce Server checks the worker and host digests and sends updates over the existing private Fabric connection. The MaestroPeer service follows the protected checkout procedure in the network README.
+
+### First upgrade from 0.7.0 or earlier
+
+Existing 0.7.0 services only know how to receive the worker. Wait for all machine work to finish, run the matching **Upgrade** package as an administrator once, then replace the companion program files in its existing folder. Preserve its virtual environment, sessions, worktrees, startup shortcut and the service pairing. Verify both versions and each agent’s connection. Use the existing private server address.
+
+### Later updates
+
+With Workforce Server 2.11 and matching 0.8.0 update support on both sides, open **Machines** on a phone or desktop and select **Update when idle**. One request covers all the agents on that Windows machine. You can cancel while waiting or staging. The desktop must be signed in. The companion checks pinned dependencies before the service switches. Changed dependencies require access to the Python package source. Maestro keeps the previous software until the new service, desktop and enabled workers check in. If verification fails, the updater restores the last working combination. Follow the result in Machines. A disconnected host must reconnect to report progress or finish recovery.
+
+### Installation details
 
 Run Setup or Upgrade from the desktop that will run the companion. The installer creates the private exchange folder under ProgramData for the signed-in desktop user, the service, SYSTEM and local administrators. For an existing folder, the installer verifies access and leaves permissions unchanged. A failed check stops an upgrade before the service stops. The MaestroPeer installer performs the same setup when CLI support is enabled.
-
-An older service without the V2 host modules will reject a dashboard-only update during its trial. Run the matching full Upgrade first. Verify the service version and the separate companion version before assigning work.
 
 Extract the companion in a private writable user folder. Preserve the existing sessions and worktrees when updating. With Python 3.13 installed, run the following commands there using the signed-in Windows account. Replace SERVICE_NAME with the existing service name such as MaestroPeer or MaestroRuntime- followed by its agent ID. The service and companion must use the same protected exchange folder described below.
 

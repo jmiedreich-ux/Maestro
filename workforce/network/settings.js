@@ -102,9 +102,9 @@ window.maestroSettings=(()=>{
   function leadershipValues(def,pid,local){
     const inherited=pid?def.choices[""]||{}:{};
     return entries(def.fields).map(([id,f])=>{
-      const key=local[id]||inherited[id];
+      const key=pid?(window.maestroGuidance.canEdit(id,"project")&&local[id]||window.maestroGuidance.inherit(id,P[pid],inherited)):local[id];
       const [label,instruction]=f.choices[key]||["Leader decides",""];
-      const from=local[id]?(pid?"This project":"Workspace"):pid?"From workspace":"No preference";
+      const from=local[id]&&(!pid||window.maestroGuidance.canEdit(id,"project"))?(pid?"This project":"Workspace"):pid?"Inherited":"No preference";
       return {id,f,label,instruction,from};
     });
   }
@@ -124,8 +124,10 @@ window.maestroSettings=(()=>{
     effort:["Maximum effort","The highest reasoning effort allowed for a temporary model."],
   };
   function resolved(pid,key){
-    const {defaults,policies}=ops(),local=policies[pid]||{},base=pid?policies[""]||{}:{};
+    const {defaults,policies,standards}=ops(),local=policies[pid]||{},base=pid?policies[""]||{}:{};
     const custom=Object.hasOwn(local,key);
+    const actual=standards.projects?.[pid]?.[key];
+    if(pid&&actual)return {...actual,custom,from:"From "+actual.owner.toLowerCase()+(actual.varies?" · Varies by agent":"")};
     return {value:custom?local[key]:base[key]??defaults[key],parent:base[key]??defaults[key],
       from:custom?(pid?"Project override":"Workspace setting"):pid?"From workspace":"Built-in default",custom};
   }
@@ -133,25 +135,27 @@ window.maestroSettings=(()=>{
   function work(pid){
     const cfg=ops().system;
     const group=keys=>keys.map(key=>{
-      const {value,parent,from,custom}=resolved(pid,key);
-      const detail=policies[key][1]+(custom?" Restoring "+(pid?"the workspace choice":"the default")+" would give "+display(parent)+".":"");
-      return row(policies[key][0],detail,'<div class="pf-value"><b>'+esc(display(value))+'</b><small>'+from+'</small></div>'+
-        (!pid||P[pid].status!=="archived"?action("policy",custom?"Edit":"Change",key):""));
+      const {value,parent,from,custom,conflicts=[],varies}=resolved(pid,key);
+      const detail=[policies[key][1],custom?"Clearing this exception restores "+display(parent)+".":"",
+        varies?"Showing the Leader’s value. Check each profile for individual values.":"",...conflicts].filter(Boolean).join(" ");
+      return row(policies[key][0],ops().standards.modes[window.maestroGuidance.rule(key).mode]+" · "+detail,'<div class="pf-value"><b>'+esc(display(value))+'</b><small>'+from+'</small></div>'+
+        (!pid||P[pid].status!=="archived"&&(custom||window.maestroGuidance.canEdit(key,"project"))?action("policy",custom?"Edit":"Change",key):""));
     }).join("");
-    return intro("Work & reviews",pid?"This project follows the workspace until you change an individual value.":"Set shared limits and choose the starting values for new work. These limits do not apply to ordinary chat.")+
+    return intro("Work & reviews",pid?"This project inherits each agent’s settings. Project exceptions apply to this project only.":"Set shared limits and choose the starting values for new work. These limits do not apply to ordinary chat.")+
       (cfg?card("Workspace only",row("Assignments per project","Counts distinct assignments running inside each project.",'<b>'+display(cfg.assignments_per_project)+'</b>')+
         row("Review timeout","Applies to independent reviews and skill tests.",'<b>'+(cfg.review_seconds%60===0?cfg.review_seconds/60+' minutes':cfg.review_seconds+' seconds')+'</b>')+
         row("Advisory roles",cfg.advisory_roles.join(", ")||"None")+
         row("Leader actions","Commands available in conversations with the Captain.",'<b>'+cfg.leader_actions.length+' enabled</b>'),
         pid?navigate("#settings/work","Workspace rules"):action("system","Edit rules")):note("Workspace rules are unavailable. No values were reset."))+
-      card("Assignment capacity · "+(pid?"Project choices":"Projects can override"),group(["projects","parallel","assignments"]))+
-      card("Temporary models · "+(pid?"Project choices":"Projects can override"),group(["routing","allowed","escalate","effort"]));
+      card("Assignment capacity · "+(pid?"Project choices":"Workspace choices"),group(["projects","parallel","assignments"]))+
+      card("Temporary models · "+(pid?"Project choices":"Workspace choices"),group(["routing","allowed","escalate","effort"]));
   }
   const numeric=(name,label,value,min=0)=>'<label>'+esc(label)+'<input type="number" step="1" name="'+name+'" required min="'+min+'" value="'+Number(value)+'"></label>';
   function changePolicy(key){
     const pid=route==="settings"?"":route, o=ops(), scope=pid?P[pid].name:"Workspace";
     const {value,parent,custom}=resolved(pid,key);
-    const [title,help]=policies[key],inherit=pid?"workspace":"built-in default";
+    const [title,help]=policies[key],inherit=pid?"the agent":"built-in default";
+    const fixed=pid&&!window.maestroGuidance.canEdit(key,"project");
     let input;
     if(typeof value==="number")input=numeric("value","Limit",value)+'<small>Zero removes this limit.</small>';
     else if(typeof value==="boolean")input=select("value","Setting",[{id:"true",name:"On"},{id:"false",name:"Off"}],String(value));
@@ -162,9 +166,9 @@ window.maestroSettings=(()=>{
       const models=new Set([...supported,...value]);
       input=Array.from(models,m=>check("model",m+(supported.has(m)?"":" · saved, unavailable"),esc(m),value.includes(m))).join("")||"<p>No approved models reported.</p>";
     }
-    const options='<label class="pf-choice"><input type="radio" name="mode" value="inherit" '+(custom?"":"checked")+'>Inherit from '+inherit+' · '+esc(display(parent))+'</label>'+
-      '<label class="pf-choice"><input type="radio" name="mode" value="custom" '+(custom?"checked":"")+'>Set for '+esc(scope)+'</label>';
-    show(title,'<div class="pf-form pf-system"><p>'+esc(help)+'</p>'+options+'<fieldset '+(custom?"":"disabled")+'>'+input+'</fieldset></div>',"Save",async(d,f)=>{
+    const options='<label class="pf-choice"><input type="radio" name="mode" value="inherit" '+(custom&&!fixed?"":"checked")+'>Inherit from '+inherit+' · '+esc(display(parent))+'</label>'+
+      '<label class="pf-choice"><input type="radio" name="mode" value="custom" '+(fixed?"disabled":custom?"checked":"")+'>Set for '+esc(scope)+'</label>';
+    show(title,'<div class="pf-form pf-system"><p>'+esc(help)+'</p>'+options+'<fieldset '+(custom&&!fixed?"":"disabled")+'>'+input+'</fieldset></div>',"Save",async(d,f)=>{
       const settings={...o.policies[pid]};
       if(d.mode==="inherit")delete settings[key];
       else settings[key]=key==="allowed"?f.getAll("model"):typeof value==="number"?Number(d.value):typeof value==="boolean"?d.value==="true":d.value==="default"?"":d.value;

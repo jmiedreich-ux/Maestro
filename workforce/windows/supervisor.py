@@ -1,4 +1,4 @@
-"""Stable service host. Only the versioned worker changes during a dashboard update."""
+"""Stable service host. Try the worker and session host together and retain the previous release."""
 
 from pathlib import Path
 import json, logging, os, subprocess, sys, tempfile, time
@@ -32,6 +32,12 @@ def folder(root, meta):
 
 
 def validate(root, meta):
+    if "pair" in meta:
+        current = dict(meta)
+        digest = current.pop("pair")
+        if not releases.valid({"version":current["version"],"digest":digest}):
+            raise ValueError("Invalid release digest")
+        return releases.installed_pair(root / "data" / "combined" / digest, current, digest)
     source = folder(root, meta)
     if source != root and (
         source.is_symlink()
@@ -64,8 +70,20 @@ def activate(root, client, request, state, probe):
     target = request["target"]
     outcome = "failed"
     try:
+        if request.get("rollback"):
+            previous = state.get("previous")
+            if previous and state.get("request")==action:
+                validate(root,previous)
+                state=dict(current=previous,request=action,outcome="rolled back")
+                save(root / "data" / "active.json",state)
+                return state
+            raise ValueError("No matching previous release.")
         package = client.call("fetch_release", request=action)
-        stage(root, package, target)
+        if request.get("pair"):
+            releases.stage_pair(root / "data" / "combined",package["pair_files"],target,request["pair"])
+            target=dict(target,pair=request["pair"])
+        else:
+            stage(root, package, target)
         outcome = "rolled back"
         if probe(target):
             state = dict(current=target, previous=current)
@@ -117,7 +135,7 @@ def supervise(client, stop, root=ROOT):
         # An older dashboard update can otherwise shadow a freshly installed
         # worker. Leave the old pointer intact for installer rollback.
         current = state["current"]
-        if releases.valid(current) and tuple(map(int, current["version"].split("."))) < tuple(map(int, default["version"].split("."))):
+        if releases.valid({k:v for k,v in current.items() if k!="pair"}) and tuple(map(int, current["version"].split("."))) < tuple(map(int, default["version"].split("."))):
             state = dict(current=default)
     while not stop.is_set():
         req = data / "requested.json"

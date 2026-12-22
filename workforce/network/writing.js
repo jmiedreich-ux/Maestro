@@ -248,7 +248,7 @@ window.maestroWriting=(()=>{
         context=data;
         const {helper}=data;
         get("[data-scope]").textContent=[project.hidden&&data.project,data.agent].filter(Boolean).join(" · ")||"Writing context";
-        sources.innerHTML='<div class="mw-source-tools"><p>Expand a title to read the passage. Only checked sources are included.</p>'+
+        sources.innerHTML=window.maestroGuidance.mission(data.mission)+'<div class="mw-source-tools"><p>The mission always applies. Choose any additional sources below.</p>'+
           '<button type="button" class="link" data-toggle-sources></button></div>'+
           data.sources.map(s=>'<div class="mw-ref"><input type="checkbox" '+(!selections.has(projectKey())||selections.get(projectKey()).has(passage(s))?"checked ":"")+'value="'+esc(s.id)+'" aria-label="Include '+esc(s.label)+'">'+
             '<details><summary>'+esc(s.label)+(s.excerpt?' · Excerpt':'')+'</summary><pre>'+esc(s.text)+'</pre></details></div>').join("");
@@ -278,14 +278,14 @@ window.maestroWriting=(()=>{
       get(".mw-sources").open=false;
       flags.replaceChildren();
       if(!items.length){
-        flags.textContent=included().length?"No conflicts flagged in the selected sources.":"No sources selected for comparison.";
+        flags.textContent=included().length?"No conflicts flagged in the selected sources.":"No conflicts flagged against the mission.";
         return;
       }
       const title=document.createElement("strong");
       title.textContent=items.length===1?"Possible conflict":items.length+" possible conflicts";
       flags.append(title);
       for(const item of items){
-        const ref=context.sources.find(s=>s.id===item.source);
+        const ref=item.source==="mission"?context.mission:context.sources.find(s=>s.id===item.source);
         const section=document.createElement("section");
         section.innerHTML='<b>'+esc(item.label)+'</b><p>'+esc(readable(item.explanation))+'</p>'+
           (item.passage?'<details open><summary>Draft or request</summary><pre>'+esc(item.passage)+'</pre></details>':"")+
@@ -295,6 +295,10 @@ window.maestroWriting=(()=>{
           jump.type="button";jump.className="link";jump.textContent="Find in sources";
           jump.onclick=()=>{
             const box=Array.from(sources.querySelectorAll("input")).find(el=>el.value===ref.id);
+            if(ref.id==="mission"){
+              get(".mw-sources").open=true;const el=sources.querySelector(".mg-mission");el.open=true;
+              el.querySelector("summary").focus();return;
+            }
             if(!box)return;
             get(".mw-sources").open=true;
             const passage=box.parentElement.querySelector("details");

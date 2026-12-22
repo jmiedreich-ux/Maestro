@@ -22,7 +22,7 @@ Each participant has a separate provider session in each conversation. The CLI r
 
 ## How to inspect and change the rules
 
-Open **Settings → Server operations → Rules & Markdown**. Choose a document, preview it, edit the Markdown and save. The editor shows the actual path. A stale revision fails without replacing the current file. Disk files are private and included in the workspace backup. Never commit live workspace documents.
+On desktop, open **Settings** for workspace standards, the project for its team instructions, or the agent profile for personal guidance. Choose **Review guidance** to classify saved passages. **What [agent name] gets** shows the result. A stale revision fails without replacing the current file. Disk files are private and included in the workspace backup. Never commit live workspace documents.
 
 - **System** controls Leader operations, advisory roles, project source restrictions, assignment concurrency and the specialist review timeout. Opening System removes the old chat limits and retains other preferences and custom notes. A fenced JSON block supplies the values. Prose outside it is guidance for the reader.
 - **Source check** controls patch limits, verification and runtime output size.
@@ -33,6 +33,8 @@ Open **Settings → Server operations → Rules & Markdown**. Choose a document,
 ## Transport contract
 
 Live direct replies arrive through the agent’s Codex thread. The hub records completed items and publishes the last completed answer in the conversation. A chat reply has no special JSON format.
+
+A project Leader may use `schedule_many` for a list of distinct objectives requested in one Captain message. Each item specifies `now`, `next_sprint` or `backlog`. The server validates the owner message, room, role and permitted operation for every item. An invalid item prevents the batch from creating work. Matching retries return earlier assignment receipts. A single `schedule` uses the same receipt check. Scheduling work in Maestro grants no additional source access and creates no external GitHub issues.
 
 Agents use the team tools to delegate work, report evidence and request review. The Leader signs off and asks the owner for decisions. A delivery receipt supplies the Git link.
 

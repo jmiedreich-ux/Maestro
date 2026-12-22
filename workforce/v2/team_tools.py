@@ -28,6 +28,10 @@ TOOLS = [
     _tool("list_work", "List work and assignment IDs in this project."),
     _tool("schedule", "Start work now or queue it for later.", ("objective", "when"),
           objective=TEXT, when=dict(type="string", enum=["now", "next_sprint", "backlog"])),
+    _tool("schedule_many", "Create separate assignments from one owner request. Each item has an objective and timing. Returns one receipt per assignment. No GitHub writes.",
+          ("items",), items=dict(type="array", minItems=1, items=dict(type="object",
+          properties=dict(objective=TEXT, when=dict(type="string", enum=["now", "next_sprint", "backlog"])),
+          required=["objective", "when"], additionalProperties=False))),
     _tool("defer", "Move an existing assignment to a later queue.", ("assignment", "when"),
           assignment=TEXT, when=dict(type="string", enum=["next_sprint", "backlog"])),
     _tool("start_sprint", "Start the queued sprint."),
@@ -58,6 +62,12 @@ def _validate(name, args):
             raise ValueError("Missing " + key + ".")
     for key, value in args.items():
         spec = fields[key]
+        if name == "schedule_many":
+            if not isinstance(value, list) or not value:
+                raise ValueError("Supply at least one assignment.")
+            for item in value:
+                _validate("schedule", item)
+            continue
         expected = {"string": str, "boolean": bool, "integer": int, "array": list}[spec["type"]]
         if (type(value) is not expected or ("enum" in spec and value not in spec["enum"])
                 or (expected is list and not all(isinstance(x, str) for x in value))):

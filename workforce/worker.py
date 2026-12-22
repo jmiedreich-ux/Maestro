@@ -852,6 +852,8 @@ def serve(client, cfg, stop=None):
         if not hasattr(releases, "verify_host"):
             raise RuntimeError("Use the full Windows Upgrade package before updating the worker.")
         releases.verify_host()
+        if getattr(updater,"meta",{}).get("pair") and not hasattr(releases,"installed_pair"):
+            raise RuntimeError("Install the matching Windows service before a coordinated update.")
         from v2.desktop import Bridge
     client.fabric_guide = bool(cfg.get("certificate") and updater and not updater.probe)
     if os.name=="nt" and client.fabric_guide:

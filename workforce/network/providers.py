@@ -364,6 +364,8 @@ def validate(policy, models, efforts, consent):
 
 
 def invoke(name, effort, prompt, source, images=(), runtime_options=None, workspace_spec=None):
+    from . import mission
+    prompt = mission.include(prompt)
     from . import settings_files
     provider, model = name.split(" / ", 1)
     info = metadata(True)
