@@ -91,27 +91,35 @@ window.workforceOps=(()=>{
       summary("Component ownership · "+owners.length,lines(owners.map(([k,v],i)=>button("owner",k,String(i))+note(name(v.primary)+(v.secondary?" · secondary "+name(v.secondary):"")+(v.manual?" · Captain override":""))))||note("Waiting for a mapped component"))+'</div>');
   }
 
-  function planForm(p,job,when="Next sprint",issue=null){
+  function planForm(p,job,when="Next sprint",issue=null,existing=null){
     const cfg=config(p.id),agents=choices(p);
     if(!agents.length)return toast("No available agents.");
     const version=ops().plan_versions[p.id],busy=!!ops().sprints?.[p.id]?.current;
     const rooms=[{id:"channel."+p.id+".general",name:"General"},...Object.entries(state.talk.topics||{})
       .filter(([,v])=>v.project===p.id&&v.state!=="Completed").map(([id,v])=>({id,name:v.title}))];
     const timing=["Next sprint","Backlog",{id:"Now",name:busy?"Add to current sprint now":"Start now"}];
+    const savedRoom=existing?.room||existing?.origin_room;
+    const savedRoute=existing?.route?.model?existing.route:job?.temporary;
+    const initial=existing?window.workDesk.objective(existing):issue?.title||"";
     const setup=job?select("agent","Temporary contributor",agents,job.agent):
       (issue?note("GitHub #"+issue.number+" · The issue stays open. Its link travels with this assignment."):"")+
-      field("task","What should the team deliver?",issue?.title||"",true)+select("when","When",timing,when)+
-      '<small id="op-when"></small>'+select("room","Conversation",rooms,rooms[0].id)+
+      field("task","What should the team deliver?",initial,true)+select("when","When",timing,when)+
+      '<small id="op-when"></small>'+select("room","Conversation",rooms,savedRoom||rooms[0].id)+
       note(name(p.lead)+" leads the work and replies in this project conversation.");
     const custom='<div id="op-routes"></div>'+note("A temporary model applies only to this task. Cloud use may be billed.");
-    const extras=job?custom:summary("Files and temporary model",(p.repo?field("paths","Files or folders the team can edit, one per line","",true,true)+note("Leave empty for read-only work."):"")+custom);
-    show(job?"Task settings":issue?"Plan issue #"+issue.number:"Add work",'<div class="wk-form">'+setup+extras+'</div>',job?"Apply":"Save",async d=>{
+    const extras=job?custom:summary("Files and temporary model",(p.repo?field("paths","Files or folders the team can edit, one per line",existing?.paths?.join("\n")||"",true,true)+note("Leave empty for read-only work."):"")+custom);
+    show(job?"Task settings":issue?"Customize issue #"+issue.number:"Add work",'<div class="wk-form">'+setup+extras+'</div>',job?"Apply":"Save",async d=>{
         const data={action:job?"delegate":"plan",id:job?.assignment,job:job?.id,project:p.id,agent:d.agent||p.lead,task:d.task,paths:(d.paths||"").split("\n").map(x=>x.trim()).filter(Boolean),when:d.when};
         if(!job)Object.assign(data,{room:d.room,plan_version:version});
-        if(issue)Object.assign(data,{issue:issue.number,repository:p.repo});
         if(d.choice&&d.choice!=="default"){
           const [runtime,model]=JSON.parse(d.choice);data.route={runtime,model,level:d.level==="default"?"":d.level||""};
         }else if(job?.temporary?.model)data.route={};
+        if(issue){
+          return window.githubDesk.submit({project:p.id,repository:p.repo,plan_version:version,
+            when:d.when==="Now"?(busy?"Current sprint":"Start now"):d.when,
+            issues:[{number:issue.number,updated:issue.updated,assignment:existing?.id||""}],
+            custom:{task:data.task,room:data.room,paths:data.paths,route:data.route||{}}},null,true);
+        }
         const result=await call(data);
         if(!job&&result.id){
           const plan=ops().plans[result.id];
@@ -143,13 +151,17 @@ window.workforceOps=(()=>{
           }
         }
       }
-      $("#op-routes").innerHTML=select("choice","Task model",routes,job?.temporary?.model?JSON.stringify([job.temporary.runtime,job.temporary.model]):"default")+'<div id="op-effort"></div>';
+      $("#op-routes").innerHTML=select("choice","Task model",routes,savedRoute?.model?JSON.stringify([savedRoute.runtime,savedRoute.model]):"default")+'<div id="op-effort"></div>';
       const pick=modal.querySelector("[name=choice]");
+      if(existing&&savedRoute&&!routes.some(r=>r.id===JSON.stringify([savedRoute.runtime,savedRoute.model]))){
+        pick.insertBefore(new Option("Choose a replacement for "+savedRoute.model,"",true,true),pick.firstChild);
+        pick.value="";
+      }
       pick.onchange=()=>{
-        if(pick.value==="default"){$("#op-effort").innerHTML="";return;}
+        if(!pick.value||pick.value==="default"){$("#op-effort").innerHTML="";return;}
         const [runtime,m]=JSON.parse(pick.value);
         const available=a.control.catalog[runtime].models[m].filter(withinLimit);
-        $("#op-effort").innerHTML=available.length?select("level","Reasoning effort",[{id:"default",name:"Automatic (up to medium)"},...available],job?.temporary?.level||"default"):"";
+        $("#op-effort").innerHTML=available.length?select("level","Reasoning effort",[{id:"default",name:"Automatic (up to medium)"},...available],savedRoute?.level||"default"):"";
       };
       pick.onchange();
     }

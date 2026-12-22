@@ -1,6 +1,6 @@
 # Workforce Server operations
 
-## Workforce Server 2.12.0
+## Workforce Server 2.13.0
 
 ### Following a project
 
@@ -33,6 +33,14 @@ From the workforce directory, run **python -m network.verify_settings OFFICE_DB*
 The editor previews the role, project brief, applicable Leader Rules and preferences, handbook, assigned guides, active lessons and saved decisions. It excludes superseded decisions, private chats and unrelated projects. Only messages marked as decisions in the selected project are eligible. Long sources may be excerpted and the editor shows the number omitted. The server rechecks the preview before sending the chosen sources with the field, request and prior review. Possible conflicts cite those sources. The owner decides which edits to keep.
 
 Requests run outside the workspace database. Closing writing help discards the pending result. A provider may finish an already submitted request. Using a suggestion changes only the open form, which keeps its existing save and validation behavior.
+
+### Schedule GitHub issues
+
+Open a project’s **Issues** on a phone or desktop. Choose **Schedule** on the list or issue page. Select the existing destination to move planned work. Use **Select** to choose several open issues. **Select all** covers schedulable rows on the filtered page. Filtering removes hidden selections. Each issue has one assignment. Moving a planned issue preserves its objective, conversation, scope and model.
+
+**Backlog** saves for later. **Next sprint** waits for the Captain to start the sprint. **Undo** in the confirmation restores the last planning change, including queue order, while the plan is unchanged. **Current sprint** is available during an active sprint and sends only the selected items to its Leader immediately. A dispatched assignment cannot be recalled with Undo. Started issues link to their work. To adjust an individual issue before dispatch, choose **Customize assignment**.
+
+The server checks the project, open issue versions and plan again before saving a batch together. A changed or closed issue requires a refresh. Scheduling does not update GitHub. The Leader receives the link and a snapshot of GitHub text as reference material. Work shows it separately from the objective. When a discussion exceeds 100 comments or 16,000 characters, the reference links to the full thread. Issue text grants no source permissions.
 
 ### Plan a sprint
 

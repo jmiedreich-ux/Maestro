@@ -112,15 +112,19 @@ def issue(x, detail=False):
     )
 
 
-def issues(repo, state="open", page=1):
+def issue_page(repo, state, page):
     check(
         state in ("open", "closed") and 1 <= page <= 10000, "Select a valid issue page."
     )
-    rows = api(
+    return api(
         "repos/"
         + repository(repo)
         + f"/issues?state={state}&sort=updated&per_page=50&page={page}"
     )
+
+
+def issues(repo, state="open", page=1):
+    rows = issue_page(repo, state, page)
     return dict(
         items=[issue(x) for x in rows if "pull_request" not in x], more=len(rows) == 50
     )

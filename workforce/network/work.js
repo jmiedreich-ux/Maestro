@@ -65,7 +65,7 @@ window.workDesk=(()=>{
     if(!repo)return null;
     const ref="github.com/jmiedreich-ux/"+repo+"/issues/"+number;
     return plans(p).filter(x=>x.source_issue===number&&x.source_repo==="jmiedreich-ux/"+repo||
-      x.task.toLowerCase().split(/[\s#?)]/).some(part=>part.endsWith("/"+ref)))
+      !x.source_issue&&x.task.toLowerCase().split(/[\s#?)]/).some(part=>part.endsWith("/"+ref)))
       .sort((a,b)=>Number(a.state==="Completed")-Number(b.state==="Completed")||b.created-a.created)[0];
   }
   function navigation(p,tabs,active,tools=""){
@@ -303,6 +303,7 @@ window.workDesk=(()=>{
       (x.route?.model?small("Temporary model · "+x.route.model):"")+(tab==="history"?context:"")+activity+
       '<div class="wk-actions">'+(stopped?"":historyLink)+
       (active&&x.state==="Attention"?button("resume","Resume with "+leader(p),x.id,"primary"):"")+'</div>'+
+      (x.issue_reference?.text?'<details class="wk-extra" data-stable="github-'+x.id+'"><summary>GitHub description and comments · '+esc(stamp(Date.parse(x.issue_reference.updated)/1000))+'</summary><div class="gh-reference">'+esc(x.issue_reference.text)+'</div></details>':"")+
       files+window.workforceOps.evidence(p,x)+
       (tasks.length?'<details class="wk-extra" data-stable="tasks-'+x.id+'"><summary>Task records · '+tasks.length+'</summary>'+taskRows+'</details>':"")+'</article>';
   }
@@ -458,5 +459,5 @@ window.workDesk=(()=>{
       document.querySelectorAll(".wk-cards").forEach(c=>c.scrollTop=q.tops?.[c.parentNode.dataset.lane]||0);
     }
   }
-  return {board,lifecycle,navigation,url,linkedIssue,searchBox,restore};
+  return {board,lifecycle,navigation,url,linkedIssue,objective,searchBox,restore};
 })();

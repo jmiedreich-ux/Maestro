@@ -693,7 +693,7 @@ class Workspace(model.Store):
             if actor:
                 raise PermissionError
             result = operations.transition(s, getattr(self, "library", None), op, d)
-            if op in ("ops_tick", "ops_final", "ops_action"):
+            if op in ("ops_tick", "ops_final", "ops_action", "ops_issue_move"):
                 progress(s)
             return result
         if op == "fabric":

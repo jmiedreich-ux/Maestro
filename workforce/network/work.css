@@ -183,9 +183,9 @@
 .wk-issue-row {display:flex;align-items:center;gap:12px;min-width:0;padding-right:18px}
 .wk-issue-row[hidden],.wk-issues-list [hidden] {display:none}
 .wk-issue-row+.wk-issue-row {border-top:1px solid var(--border)}
-.wk-issue-row>a:first-child {display:flex;align-items:baseline;gap:18px;flex:1;min-width:0;padding:16px 0 16px 18px;color:var(--ink);text-decoration:none}
-.wk-issue-row>a:first-child span {font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px;min-width:40px}
-.wk-issue-row>a:first-child:hover b {color:var(--purple)}
+.wk-issue-row>.gh-title {display:flex;align-items:baseline;gap:18px;flex:1;min-width:0;padding:16px 0 16px 18px;color:var(--ink);text-decoration:none}
+.wk-issue-row>.gh-title span {font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px;min-width:40px}
+.wk-issue-row>.gh-title:hover b {color:var(--purple)}
 .wk-issue-row b {display:block}
 .wk-issues-list {overflow:hidden;margin-bottom:12px}
 .wk-issue-view>.wk-actions {justify-content:space-between;margin:12px 0}
@@ -233,8 +233,8 @@
   .wk-issues-tools {gap:8px;flex-wrap:wrap}
   .wk-issues-tools .wk-search {order:3;max-width:none;flex-basis:100%}
   .wk-issue-row {flex-wrap:wrap;padding:12px 14px;gap:6px}
-  .wk-issue-row>a:first-child {padding:0;flex:1 1 80%;gap:10px}
-  .wk-issue-row>a:first-child span {min-width:32px}
+  .wk-issue-row>.gh-title {padding:0;flex:1 1 80%;gap:10px}
+  .wk-issue-row>.gh-title span {min-width:32px}
   .wk-issue-link {order:3;margin-left:42px}
   .wk-issue-view article {padding:16px}
   .wk-detail-top {gap:8px}
@@ -244,4 +244,97 @@
   .wk-board .wk-tabs a,.wk-tabs span {font-size:12px}
   .wk-board .wk-tabs span {display:none}
   .wk-detail-top small {width:100%}
+}
+
+/* Plan issues in place. Selection stays anchored to the filtered list. */
+.gh-reference {white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;margin:12px 0}
+.wk-issue-row>.gh-title>div {min-width:0}
+#gh-content .gh-plan {
+  display:inline-flex;justify-content:center;align-items:center;gap:6px;flex:none;
+  border:1px solid var(--border);border-radius:9px;background:var(--mc-card);
+  color:var(--ink);font-size:14px;font-weight:550;padding:7px 11px;min-height:36px;
+  box-shadow:none;white-space:nowrap
+}
+#gh-content .gh-plan .icon {width:15px;height:15px;transform:rotate(90deg)}
+#gh-content .gh-plan:is([data-scheduled=true],:hover,:focus-visible) {
+  background:color-mix(in srgb,var(--purple) 9%,var(--mc-card));color:var(--purple);
+  border-color:color-mix(in srgb,var(--purple) 25%,var(--border))
+}
+#gh-content button[aria-busy=true] {opacity:.65;cursor:progress}
+.gh-batch,.gh-result {display:flex;align-items:center;gap:12px;color:var(--ink);
+  background:var(--mc-card);border:1px solid var(--border);border-radius:12px;
+  box-shadow:0 6px 25px #0f102216;padding:8px 14px}
+.gh-batch {position:sticky;z-index:5;top:8px;justify-content:space-between;margin-bottom:12px}
+.gh-batch button {font-size:14px;min-height:40px}
+.gh-batch .primary {margin-left:auto}
+.gh-result {position:fixed;z-index:55;inset:auto auto 24px 50%;transform:translateX(-50%);
+  max-width:calc(100vw - 30px);width:max-content;font-size:14px;line-height:1.4;flex-wrap:wrap}
+.gh-result button,.gh-result .wk-link {font-size:14px;min-height:34px;display:inline-flex;align-items:center}
+.gh-result .icon {width:17px;height:17px}
+.wk-issue-row:has(.gh-check) {gap:0}
+.wk-issue-row:has(.gh-check) .gh-title {padding-left:0}
+.wk-issue-row.gh-selected {background:color-mix(in srgb,var(--purple) 8%,var(--mc-card))}
+.wk-issue-row .gh-check {display:flex;align-items:center;justify-content:center;
+  width:52px;min-height:44px;align-self:stretch;cursor:pointer;margin:0}
+.gh-check input[type=checkbox] {width:18px;height:18px;margin:0;cursor:pointer}
+dialog.gh-picker {
+  position:fixed;inset:auto;max-height:calc(100dvh - 24px);margin:0;
+  width:min(342px,100vw - 24px);max-width:none;padding:10px;background:var(--mc-card);
+  border-radius:16px;border:1px solid var(--border);color:var(--ink);
+  box-shadow:0 12px 52px #07071a30,0 3px 8px #07071a0b
+}
+dialog.gh-picker::backdrop {background:transparent}
+.gh-pick-title,.gh-custom {display:flex;gap:10px;align-items:center;justify-content:space-between}
+.gh-pick-title {font-size:14px;color:var(--muted);padding:0 2px 3px 12px}
+dialog.gh-picker button {
+  display:flex;align-items:center;justify-content:flex-start;text-align:left;gap:12px;padding:11px 12px;
+  box-shadow:none;border:none;color:var(--ink);background:transparent;line-height:1.35;
+  border-radius:10px;font-size:15px;font-weight:500
+}
+dialog.gh-picker button[data-dest] {width:100%}
+dialog.gh-picker [data-dest] .icon {color:var(--purple)}
+dialog.gh-picker [data-dest] span {flex:1}
+dialog.gh-picker .gh-pick-title button {width:40px;justify-content:center}
+dialog.gh-picker .gh-pick-title {border-bottom:1px solid var(--border);margin-bottom:5px}
+dialog.gh-picker [data-dest]:focus-visible {outline:2px solid var(--purple);outline-offset:-2px}
+#gh-content .gh-plan[disabled] {cursor:wait;opacity:.65}
+#gh-content .gh-result .gh-wait {height:8px;width:78px;max-width:25vw;margin:0}
+#gh-content .gh-result .gh-wait i {height:100%}
+dialog.gh-picker button:disabled {opacity:.55}
+dialog.gh-picker button:is(:hover,:focus-visible):enabled {background:var(--mc-panel);color:var(--purple)}
+dialog.gh-picker button .icon {width:18px;height:18px;flex:none;color:var(--muted)}
+dialog.gh-picker button b {display:block;font-weight:600}
+dialog.gh-picker button small,.gh-picker-note {display:block;color:var(--muted);font-size:13px;font-weight:400;line-height:1.45;margin:2px 0 0}
+.gh-picker-note {font-size:12px;padding:6px 12px 8px}
+.gh-custom {border-top:1px solid var(--border);margin-top:6px;padding-top:5px;flex-wrap:wrap;gap:0}
+.gh-custom .wk-link {padding:8px 12px}
+@media(max-width:800px){
+  #gh-content .wk-heading {align-items:center;gap:6px;flex-wrap:wrap}
+  #gh-content .wk-heading>div:first-child {flex-basis:96px}
+  #gh-content .wk-heading .wk-actions {width:auto;gap:9px;justify-content:flex-end}
+  #gh-content .wk-issues-tools {align-items:center;gap:8px}
+  #gh-content .wk-issues-tools .wk-tabs a {padding:10px 12px}
+  #gh-content .wk-issue-row {display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding:14px}
+  #gh-content .wk-issue-row[hidden] {display:none}
+  #gh-content .wk-issue-row>.gh-title {align-items:baseline;padding:0;gap:9px}
+  #gh-content .gh-title>span {font-size:12px;min-width:36px}
+  #gh-content .gh-title b {font-size:15px;line-height:1.42}
+  #gh-content .gh-title small {font-size:12px}
+  #gh-content .wk-issue-row .gh-plan,#gh-content .wk-issue-row .wk-issue-link {margin-left:45px;justify-self:start}
+  #gh-content .gh-plan,#gh-content .wk-issue-link,#gh-content .gh-batch button,#gh-content [data-bulk] {min-height:44px}
+  #gh-content .wk-issue-row:has(.gh-check) {grid-template-columns:44px minmax(0,1fr);padding-left:2px;gap:2px}
+  #gh-content .gh-check {width:44px}
+  #gh-content .gh-check input {height:21px;width:21px}
+  #gh-content .gh-batch {top:max(8px,env(safe-area-inset-top));padding:5px 9px;gap:5px}
+  #gh-content .gh-batch button {font-size:14px;padding-inline:6px}
+  .gh-result {bottom:calc(76px + env(safe-area-inset-bottom));gap:0 14px;width:min(420px,100% - 24px);
+    max-width:none;justify-content:space-between;padding:10px 14px 4px;box-shadow:0 4px 36px #06071640}
+  .gh-result span {flex:1 0 100%;font-weight:600}
+  .gh-result button,.gh-result a.wk-link {min-height:44px}
+  dialog.gh-picker {bottom:0;left:0;width:100%;max-height:90dvh;border-radius:20px 20px 0 0;
+    padding:10px 12px calc(10px + env(safe-area-inset-bottom))}
+  dialog.gh-picker::backdrop {background:#09091777}
+  dialog.gh-picker button {min-height:44px;font-size:16px}
+  dialog.gh-picker button small {font-size:14px}
+  dialog.gh-picker .gh-picker-note {font-size:13px}
 }

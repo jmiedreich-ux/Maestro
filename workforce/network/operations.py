@@ -6,7 +6,7 @@ from pathlib import Path
 from model import check, uid, approved_catalog
 from . import specialists as sp, agent_files, settings_files, leader_preferences, writing_context
 
-VERSION = "2.12.0"
+VERSION = "2.13.0"
 DEFAULTS = dict(
     minutes=0,
     projects=2,
@@ -325,6 +325,16 @@ def overview(s, lib):
 def transition(s, lib, op, d):
     from . import governance as g, handbooks
 
+    if op.startswith("ops_issue_"):
+        from . import issue_work
+
+        if op == "ops_issue_check":
+            return issue_work.validate(s, d)
+        if op == "ops_issue_move":
+            return issue_work.schedule(s, d["request"], d["issues"])
+        if op == "ops_issue_undo":
+            return issue_work.undo(s, d)
+        raise ValueError("Unknown issue action.")
     if op == "ops_audit":
         book(s)["audit"] = handbooks.audit(s, lib)
         return {}
@@ -442,9 +452,10 @@ def transition(s, lib, op, d):
 
 
 def mount(api, hub):
-    from . import writing
+    from . import writing, issue_work
 
     writing.mount(api, hub)
+    issue_work.mount(api, hub)
 
     @api.get("/operations")
     def status():

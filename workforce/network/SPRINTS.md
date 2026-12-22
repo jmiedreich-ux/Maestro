@@ -24,6 +24,12 @@ The Captain sets the default in More → Primary Leader when multiple Leaders ar
 
 Tap the conversation title on mobile to switch conversations or go to Work, Issues, Files or More. Tap a message to act on it. The bottom More menu includes Library, Home, theme and sign out. The Approvals count includes proposed milestones.
 
+## Workforce Server 2.13.0
+
+Open **Project → Issues** to schedule one or several issues without leaving the list. The project Leader receives one assignment per issue. **Current sprint** hands the work over immediately. Backlog and Next sprint are reversible planning changes. See [Schedule GitHub issues](OPERATIONS.md#schedule-github-issues).
+
+Verified in an isolated workspace with real GitHub reads and agent execution disabled. The checks covered issue details, desktop keyboard navigation, narrow phone layouts, filtered selection, reusing assignments, preserving custom settings, undo, a stale retry and handing selected work to the active sprint without launching the rest of the queue. The Windows Runtime and Desktop Companion stay at 0.8.0.
+
 ## Workforce Server 2.12.0
 
 The UX sprint followed a developer returning to a project, investigating work and changing the instructions a team uses. The starting point was 2.11.0.
