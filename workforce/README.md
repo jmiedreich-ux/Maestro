@@ -1,4 +1,4 @@
-# Maestro Workforce Server 2.14.0
+# Maestro Workforce Server 2.15.0
 
 ## Pick up work
 
@@ -27,6 +27,8 @@ A setting lives with its owner. Choose **Settings** for the workspace, open a pr
 **Required** is an instruction every applicable agent receives. **Recommended** gives a default approach. **Reference** supplies background. Maestro enforces the structured work settings in software. The agent interprets the written instructions. The versioned Maestro mission and five principles come with the product, remain read-only and apply to every agent and Help with AI request.
 
 ## Work and project conversations
+
+In **General**, a short [summary beside the names](network/COMMUNICATIONS.md#reading-general) tells you what a folded exchange was about. Select the counts under the title to find earlier or hidden messages.
 
 The Leader can create several distinct assignments from one request. Each has its own receipt. Only an unresolved question from the project Leader gives a project a red **Needs you** badge. Select the badge to open that question. **Blocked** means the Leader is handling an obstacle. **Working** means work is running. **Active** means the project is available. The assignment count includes completed and queued work once each.
 

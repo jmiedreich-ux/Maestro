@@ -86,8 +86,7 @@ nav a,
   font-weight: 500;
   overflow-wrap: anywhere;
 }
-.tc-side a:hover,
-.tc-msg:hover {
+.tc-side a:hover {
   background: #f8f8fc;
 }
 .tc-side .selected {
@@ -512,7 +511,7 @@ nav a,
 [data-theme="dark"] :is(#tc-form select,.tc-head select,#rtResult:not(:empty)) {background:var(--mc-panel);color:var(--ink);border-color:var(--border)}
 [data-theme="dark"] :is(.line,.tc-event,.stack .avatar) {border-color:var(--border)}
 [data-theme="dark"] :is(.tc-day,.tc-side a,.tc-item,.tc-plan p,.tc-msg p) {color:var(--ink)}
-[data-theme="dark"] :is(.tc-msg:hover,.tc-side a:hover,a.line:hover,.click:hover,button:hover,.tc-block,pre) {background:var(--mc-panel)}
+[data-theme="dark"] :is(.tc-side a:hover,a.line:hover,.click:hover,button:hover,.tc-block,pre) {background:var(--mc-panel)}
 [data-theme="dark"] .link {color:var(--purple);background:transparent}
 [data-theme="dark"] .primary {background:#7351d3;color:#fff;border-color:#8765eb}
 [data-theme="dark"] .danger,[data-theme="dark"] #err,[data-theme="dark"] .tc-event.warning .grow {color:#ff9ca8}
@@ -653,7 +652,6 @@ html #mc-panel.drawer {
 
 [data-theme="dark"] .tc-mention {color:#cebdff;background:#453069}
 [data-theme="dark"] :is(.hero,.tc-chat,.tc-shell) {color:var(--ink)}
-[data-theme="dark"] .tc-msg:hover {background:transparent}
 [data-theme="dark"] :is(dialog, .tc-chat) .link {color:var(--purple); background:transparent}
 [data-theme="dark"] #tc-form:not(:focus-within) {border-color:var(--mc-line)}
 [data-theme="dark"] #tc-form .row button.primary {color:white}
@@ -695,8 +693,8 @@ html #mc-panel.drawer {
 #tc-form #tc-suggest button {width:100%;height:auto;min-height:44px;padding:9px 14px;justify-content:flex-start;border-radius:12px;text-align:left;background:transparent;color:var(--ink);border:none}
 #tc-form #tc-suggest button[aria-selected=true] {background:var(--light);color:var(--purple)}
 #tc-form #tc-suggest button:disabled {opacity:.55}
-#tc-reply {text-align:center;overflow-wrap:anywhere}
-#tc-reply button {white-space:normal}
+#tc-reply {text-align:left;overflow-wrap:anywhere}
+#tc-reply button {white-space:normal;justify-content:flex-start;text-align:left}
 .tc-quote {font-size:13px;color:var(--mc-faint,var(--muted));overflow-wrap:anywhere;margin:4px 0}
 .tc-new {position:relative}
 #tc-latest {position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:4;background:var(--mc-panel,white);color:var(--ink);border-radius:24px;white-space:nowrap;box-shadow:0 2px 10px #0002}

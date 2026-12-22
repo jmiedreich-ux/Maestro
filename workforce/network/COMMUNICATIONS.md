@@ -8,6 +8,19 @@ Every project opens to its shared Project chat. Messages without a specific conv
 
 Drag the divider or focus it and use the arrow keys. The toggle beside the title collapses or restores the list. List width, visibility and pins are stored with this browser's workspace preferences. The sidebar searches conversations and people. Search in the top bar filters loaded messages. The details button opens project links and participants. More actions on a message includes threads and decisions where available.
 
+## Reading General
+
+A folded row shows who spoke, a short summary, the message count and the time of the last message. Open the row to see the originals. **Earlier question** means a newer version replaced it. **Follow discussion** keeps a team exchange expanded. **Show team replies** expands all loaded exchanges on this device.
+
+**AI** marks a summary written by local Qwen4. Check the original messages before acting on it. **Excerpt** quotes a message while the summary is pending or unavailable. The summary itself never marks messages read.
+
+Select the counts below the title to see what’s outside the current view.
+
+- **Folded** counts collapsed discussions. Each one can contain several messages.
+- **Earlier** counts messages outside the loaded history. General opens with up to 60 recent messages. Load earlier messages to read further back. Messages do not expire with age.
+- **Filtered out** counts loaded messages excluded by a search or a participant filter. Choose **Clear filters** to show them again.
+- **Hidden** counts messages removed with **Hide read history**. Choose **Restore hidden messages** to bring them back across devices.
+
 ## Phone chat
 
 Tap the conversation title or swipe right across the messages. One sheet contains reading actions, conversation settings, project navigation, search, the conversation list and the agent lists. Use the pencil for a new conversation.

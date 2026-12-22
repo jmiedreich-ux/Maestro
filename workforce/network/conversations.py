@@ -195,7 +195,7 @@ def summary(s):
             last=latest["at"] if latest else 0,
             version=topics.index(s).get(room, {}).get("version", 0),
             feedback=sum(m.get("feedback", {}).get("version", 0) for m in rows),
-            cleared=sum(bool(m.get("cleared")) for m in raw),
+            cleared=sum(1 for m in raw if m.get("cleared") and project_chat.discussion(m)),
             answering=sum(m.get("status") == "answering" for m in rows),
             unread=len(unseen),
             mentions=sum(m["mention"] for m in unseen),
@@ -332,7 +332,13 @@ def owner(s, op, d):
                 for m in page:
                     if m.get("reply_to") in excerpts:
                         m["activity_quote"] = excerpts[m["reply_to"]]
-            return dict(messages=page, more=len(selected) > 60)
+            if view == "discussion" and room == project_room(p["id"]):
+                from . import recap
+                for m in page:
+                    source = recap.fold_source(room, m)
+                    if source:
+                        m["fold_key"] = source[0]
+            return dict(messages=page, more=len(selected) > len(page), total=len(rows))
         if op == "seen":
             ids = set(d["ids"])
             for m in rows:
@@ -668,12 +674,12 @@ class Workspace(model.Store):
                     msg.update(status="failed", failure="The previous chat session ended. Send a new direct message.")
             data["legacy_replies_retired"] = True
         inbox.migrate(s)
-        if op in ("inbox", "recap_snapshot"):
+        if op in ("inbox", "recap_snapshot", "fold_snapshot"):
             if actor:
                 raise PermissionError
-            if op == "recap_snapshot":
+            if op != "inbox":
                 from . import recap
-                return recap.snapshot(s, d)
+                return recap.fold_snapshot(s, d) if op == "fold_snapshot" else recap.snapshot(s, d)
             result = inbox.operate(s, d)
             book(s)["view_revision"] = book(s).get("view_revision", 0) + 1
             return result

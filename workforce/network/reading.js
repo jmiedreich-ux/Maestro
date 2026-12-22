@@ -2,6 +2,75 @@
 window.conversationReading = function({action, agentName, getRoom, jumpTo, savePlace, invalidate, toggleAll, showingAll}) {
   const api = window.maestroNetwork.request;
   const token = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b=>b.toString(16).padStart(2,"0")).join("");
+  // The server derives the text from the current General view. Only opaque source
+  // keys travel back up. Never write generated captions to drafts or chat history.
+  const captions=new Map(), nearby=new Set();
+  let observer, captionTimer, busy=false;
+  function captionLabel(text){
+    return '<span class="fold-ai" title="AI summary by local Qwen4">AI</span><span>'+esc(text)+'</span>';
+  }
+  function caption(items){
+    const last=items.findLast(m=>!m.feedback?.dismissed);
+    const keys=items.map(m=>m.fold_key);
+    const key=keys.length<=60&&keys.every(Boolean)?keys.join("."):"";
+    const entry=captions.get(key);
+    const ready=entry?.text&&entry.until>Date.now();
+    const sample=(last?.feedback?.note||last?.text||"").replace(/\s+/g," ").trim();
+    const preview=sample?'<span class="fold-preview">Excerpt</span><span>'+
+      esc(sample.length<=100?sample:sample.slice(0,99).replace(/\s+\S*$/,"")+"…")+'</span>':"Report dismissed";
+    return '<span class="fold-copy" data-source="'+esc(key)+'">'+(ready?captionLabel(entry.text):preview)+'</span>';
+  }
+  function queueCaptions(delay=120){
+    if(!busy&&!captionTimer&&nearby.size&&!document.hidden)captionTimer=setTimeout(fetchCaptions,delay);
+  }
+  async function fetchCaptions(){
+    captionTimer=0;
+    if(busy||document.hidden)return;
+    const r=getRoom();
+    const wanted=[...nearby].filter(el=>el.isConnected&&!el.closest("[hidden]")&&
+      !(captions.get(el.dataset.source)?.until>Date.now())).reverse().slice(0,12);
+    if(!wanted.length)return;
+    busy=true;
+    const groups=wanted.map(el=>el.dataset.source.split("."));
+    try{
+      const result=await api("POST","conversations/"+r+"/headlines",{groups});
+      if(getRoom()!==r)return;
+      for(const [key,text] of Object.entries(result)){
+        if(text===null)continue;
+        captions.set(key,{text,until:Date.now()+(text?86400000:120000)});
+        if(captions.size>512)captions.delete(captions.keys().next().value);
+      }
+      for(const el of nearby)applyCaption(el);
+    }catch{
+      // Excerpts stay readable during a connection failure.
+      if(getRoom()===r)for(const el of wanted)captions.set(el.dataset.source,{until:Date.now()+30000});
+    }finally{
+      busy=false;
+      queueCaptions(1800);
+    }
+  }
+  function applyCaption(el){
+    const entry=captions.get(el.dataset.source);
+    if(entry?.text&&entry.until>Date.now()&&el.isConnected&&!el.querySelector(".fold-ai"))el.innerHTML=captionLabel(entry.text);
+  }
+  function watchCaptions(log){
+    observer?.disconnect();
+    observer=null;
+    nearby.clear();
+    if(!log){clearTimeout(captionTimer);captionTimer=0;return;}
+    const lines=log.querySelectorAll(".fold-copy[data-source]:not([data-source=''])");
+    if(!lines.length)return;
+    observer=new IntersectionObserver((entries,source)=>{
+      if(source!==observer)return;
+      for(const item of entries){
+        if(item.isIntersecting){nearby.add(item.target);applyCaption(item.target);}
+        else nearby.delete(item.target);
+      }
+      queueCaptions();
+    },{root:log,rootMargin:"420px 0px"});
+    for(const line of lines)observer.observe(line);
+  }
+  document.addEventListener("visibilitychange",()=>queueCaptions());
   const operation = d => api("POST","conversations/inbox",{operation:token(),...d});
   const time = seconds => new Date(seconds*1000).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
   const qlist = () => state.talk.requests || [];
@@ -236,6 +305,6 @@ window.conversationReading = function({action, agentName, getRoom, jumpTo, saveP
       cmd("search","Find in conversation")+(r.startsWith("channel.")?cmd("all",showingAll(r)?"Fold team discussions":"Show all team messages"):"");
     return part==="quick"?essential:part==="more"?other:essential+other;
   }
-  return {handle,controls,sync,cmd,clear(){stop();saved=null;returnTo=null;last.clear()},
+  return {handle,controls,sync,cmd,caption,watchCaptions,clear(){watchCaptions(null);captions.clear();stop();saved=null;returnTo=null;last.clear()},
     back:()=>returnTo?cmd("return","← Back to summary","","link"):""};
 };

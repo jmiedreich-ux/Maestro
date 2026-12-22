@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
@@ -81,6 +81,14 @@ class Inbox(BaseModel):
     record: bool = True
 
 
+FoldKey = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+Fold = Annotated[list[FoldKey], Field(min_length=1, max_length=60)]
+
+
+class FoldGroups(BaseModel):
+    groups: list[Fold] = Field(min_length=1, max_length=12)
+
+
 class Summary(BaseModel):
     scope: Literal["room", "project"]
     room: str = ""
@@ -123,8 +131,13 @@ def mount(api, store):
     def change(op, **d):
         return store.run(op, d)
 
-    from .recap import Summaries
+    from .recap import Headlines, Summaries
     summaries = Summaries(store)
+    headlines = Headlines(store)
+
+    @api.post("/conversations/{room}/headlines")
+    def team_headlines(room: str, d: FoldGroups):
+        return headlines.read(room, d.groups)
 
     @api.post("/conversations/inbox")
     def inbox(d: Inbox):

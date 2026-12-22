@@ -24,6 +24,12 @@ The Captain sets the default in More → Primary Leader when multiple Leaders ar
 
 Tap the conversation title on mobile to switch conversations or go to Work, Issues, Files or More. Tap a message to act on it. The bottom More menu includes Library, Home, theme and sign out. The Approvals count includes proposed milestones.
 
+## Workforce Server 2.15.0
+
+[General](COMMUNICATIONS.md#reading-general) pairs participants with short local AI summaries and explains which messages are outside the current view. You can load earlier messages, restore hidden history and clear filters from the counts under the title. Agent bubbles use a readable width with left-aligned quotes. Hovering leaves the row unchanged.
+
+Browser checks used a disposable copy of real discussions in light and dark themes. They covered keyboard access, opening the original, search, filtering, loading older messages, restoring hidden history and widths from 320 to 1885 pixels. Checks also covered disabled local AI, private chats and cross-project access. The Windows Runtime and Desktop Companion remain at 0.9.0.
+
 ## Workforce Server 2.14.0
 
 The project Leader can [update linked issues](OPERATIONS.md#github-updates-from-the-leader) without another approval. Runtime and Desktop Companion 0.9.0 add separate tool fields for a repository-safe note, private verification and a direct delivery commit. The live V2 service handles retries independently of agent work.

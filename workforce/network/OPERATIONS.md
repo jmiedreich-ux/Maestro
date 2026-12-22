@@ -1,8 +1,12 @@
 # Workforce Server operations
 
-## Workforce Server 2.14.0
+## Workforce Server 2.15.0
 
 ### Following a project
+
+[General](COMMUNICATIONS.md#reading-general) shows how many discussions are folded and how many messages are older, hidden or filtered out. A folded exchange is still in chat. Only messages that can be restored to chat count as hidden.
+
+The signed-in view requests short summaries for nearby discussions. The hub checks the current messages and local Qwen4 setting, then runs one exchange at a time outside the workspace transaction. A summary stays in memory for up to a day. A correction or a different set of messages changes the summary key. If the model is unavailable or disabled, or its supporting phrase cannot be found in the exchange, the row shows an excerpt. A matching phrase does not guarantee an accurate summary. No cloud model, agent turn or chat post is involved.
 
 Home separates open Leader questions from approvals, ordinary unread messages and the state of the team's work. Use the project name to open General, the question badge to read a request, or the assignment to see its objective and attempts. Earlier flags remain available through the chat actions menu. The project count comes from the assignment list. Repeated attempts do not add assignments.
 
