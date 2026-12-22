@@ -261,6 +261,9 @@
   border-color:color-mix(in srgb,var(--purple) 25%,var(--border))
 }
 #gh-content button[aria-busy=true] {opacity:.65;cursor:progress}
+.wk-refs [data-gh-work] {display:inline-flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
+.wk-refs .gh-current,.wk-refs .gh-sync,.wk-issue-view .gh-sync {font-size:13px;color:var(--muted);line-height:1.45}
+.wk-issue-view .gh-sync {display:block;margin-top:8px}
 .gh-batch,.gh-result {display:flex;align-items:center;gap:12px;color:var(--ink);
   background:var(--mc-card);border:1px solid var(--border);border-radius:12px;
   box-shadow:0 6px 25px #0f102216;padding:8px 14px}

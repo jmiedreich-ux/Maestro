@@ -269,7 +269,7 @@ window.workDesk=(()=>{
     }else if(!room&&p.status!=="archived")links.push(link("#"+p.id,"Project chat"));
     if(x.source_issue){
       const same=x.source_repo==="jmiedreich-ux/"+window.githubDesk.repoOf(p)?.toLowerCase();
-      links.push(link(same?"#"+p.id+"/issues/issue/"+x.source_issue:"https://github.com/"+x.source_repo+"/issues/"+x.source_issue,"GitHub #"+x.source_issue));
+      links.push(link(same?"#"+p.id+"/issues/issue/"+x.source_issue:"https://github.com/"+x.source_repo+"/issues/"+x.source_issue,"GitHub #"+x.source_issue)+(same?window.githubDesk.workStatus(x):""));
     }
     return links.length?'<div class="wk-refs">'+links.join("")+'</div>':"";
   }

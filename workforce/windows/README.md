@@ -1,6 +1,8 @@
 # Maestro Runtime for Windows x64
 
-## V2 host packages 0.8.0
+## V2 host packages 0.9.0
+
+The Leader can supply verification evidence, a published revision and a separate public issue note. The Workforce Server handles GitHub access. The Windows host needs no additional credentials.
 
 From the workforce folder, run these commands after finalizing the worker and session host sources.
 

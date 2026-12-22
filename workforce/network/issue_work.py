@@ -99,7 +99,9 @@ def references(repo, item):
     text = "\n\n".join(filter(None, parts))
     if len(text) > 16000 or count > 100:
         text = text[:16000] + "\n\nFull discussion continues on GitHub · " + url
-    return dict(number=n, title=item["title"], text=text, updated=item["updated_at"])
+    from .issue_sync import scope
+    return dict(number=n, title=item["title"], text=text, updated=item["updated_at"],
+                github_id=item["id"], scope=scope(item))
 
 
 def read_issues(repo, d):

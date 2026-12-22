@@ -576,6 +576,7 @@ def complete(s, x):
 
 
 def finish(s, cohort, message):
+    from . import issue_sync
     from .conversations import notice
 
     pid = cohort[0]["project"]
@@ -606,6 +607,7 @@ def finish(s, cohort, message):
             reason="",
             receipt=message,
         )
+        issue_sync.completed(s, v)
     if cohort[0]["sprint"]:
         title = "Sprint " + str(ss["number"]) + " complete"
         ss["history"].append(

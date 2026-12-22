@@ -8,7 +8,7 @@ window.githubDesk=(()=>{
   const destination=x=>["Backlog","Next sprint"].includes(x?.state);
   function linked(p,x){
     const a=window.workDesk.linkedIssue(p,x.number);
-    return x.state==="open"&&a?.state==="Completed"?null:a;
+    return x.state==="open"&&a?.state==="Completed"&&!(a.issue_sync?.pending&&a.issue_sync.outcome==="verified")?null:a;
   }
   const available=(p,x,a)=>repo?.issues&&!repo.archived&&p.status==="active"&&x.state==="open"&&(!a||destination(a));
   const current=p=>state.operations.sprints[p.id];
@@ -22,7 +22,7 @@ window.githubDesk=(()=>{
       return '<button type="button" class="gh-plan" data-scheduled="'+!!a+'" data-place="'+x.number+'" aria-haspopup="dialog" aria-label="'+esc(label+' · issue #'+x.number)+'" '+(busy?'disabled':'')+'>'+label+ico("chevron-right")+'</button>';
     }
     if(!a)return "";
-    const label=a.state==="Completed"?"Completed in Work":
+    const label=a.issue_sync?.pending?"Updating GitHub":a.state==="Completed"?"Completed in Work":
       a.sprint&&a.sprint===current(p)?.current?"Current sprint":workspaceUX.stage(a);
     return '<a class="wk-issue-link" href="'+window.workDesk.url(a)+'">'+esc(label)+' '+ico("chevron-right")+'</a>';
   }
@@ -230,7 +230,7 @@ window.githubDesk=(()=>{
         '<div class="wk-actions">'+controls(p,x)+
         (writable?action("edit","Edit")+(x.state==="open"?action("close","Close issue"):action("reopen","Reopen")):"")+
         '<a class="wk-link" rel="noopener noreferrer" target="_blank" href="https://github.com/jmiedreich-ux/'+esc(name)+'/issues/'+x.number+'">View on GitHub ↗</a></div>'+
-        window.workDesk.lifecycle(linked(p,x))+window.maestroSettings.prose(x.body||"No description.")+'</article></section>';
+        syncLine(window.workDesk.linkedIssue(p,x.number),x.state)+window.workDesk.lifecycle(linked(p,x))+window.maestroSettings.prose(x.body||"No description.")+'</article></section>';
     }
     const path=hash(),tab=path.split("/")[2]||"open",id=Number(path.split("/")[3]||1);
     const can=listing?.items.some(x=>available(p,x,linked(p,x)));
@@ -272,6 +272,7 @@ window.githubDesk=(()=>{
       if(!repo.issues){draw(render(p));return;}
       const data=await get(base+"/issues/"+(tab==="issue"?id:tab+"/"+id));
       if(turn!==generation)return;
+      lastRead=Date.now();receiptsSeen=revision(pid);
       if(tab==="issue")issue=data;
       else {listing=data;fromList.set(pid,path);}
       draw(render(P[pid]));
@@ -287,10 +288,81 @@ window.githubDesk=(()=>{
       await window.leaderDesk.draft(d.leader,title+" · "+d.message,{op:"github_sprint",head:p.head,tree:p.tree,restore:p.restore,message:d.message});
     });
   }
+  // A saved receipt is history. Prefer GitHub's latest state if somebody
+  // subsequently closed or reopened the issue outside the workspace.
+  const statuses=new Map();
+  let lastRead=0,checking=false,receiptsSeen="";
+  function syncLine(x,remote){
+    if(!x?.issue_sync)return "";
+    const info=x.issue_sync;
+    const reasons={blocked:"Blocked",partial:"In progress",limited:"Follow-up needed",
+      unverified:"Verification outstanding",local:"Waiting for publication",delivery:"Delivery unconfirmed"};
+    const text=!info.pending&&remote&&info.state&&remote!==info.state?
+      (remote==="closed"?"Closed on GitHub":"Reopened on GitHub"):
+      info.state==="open"&&reasons[info.outcome]?reasons[info.outcome]+" · update posted":info.status;
+    return '<small class="gh-sync" role="status">'+esc(text)+'</small>';
+  }
+  function workStatus(x){
+    const key=x.source_repo+"/"+x.source_issue,row=statuses.get(key);
+    const fresh=row&&row.change===x.issue_sync?.changed;
+    const status=fresh&&row.state;
+    const label=status&&!x.issue_sync?.state?" · "+(status==="open"?"Open":"Closed"):"";
+    queueMicrotask(refreshVisible);
+    return '<span data-gh-work="'+esc(x.id)+'" data-stable="github-status-'+esc(x.id)+'">'+
+      '<span class="gh-current">'+label+'</span>'+syncLine(x,status)+'</span>';
+  }
+  function revision(pid){
+    return Object.values(state.operations.plans).filter(x=>x.project===pid&&x.issue_sync)
+      .reduce((stamp,x)=>Math.max(stamp,x.issue_sync.changed),0);
+  }
+  async function refreshVisible(){
+    if(document.hidden||checking||busy||picker||selecting||document.querySelector("dialog[open]"))return;
+    const origin=hash(),[pid,where,section,id="1"]=origin.split("/");
+    if(!["assignments","issues"].includes(where)||!window.workDesk||!P[pid])return;
+    const name=repoOf(P[pid]);
+    if(!name)return;
+    const base="/"+encodeURIComponent(name)+"/issues/";
+    const el=document.querySelector("[data-gh-work]");
+    const x=el&&state.operations.plans[el.dataset.ghWork];
+    const stamp=revision(pid);
+    const now=Date.now(),turn=generation;
+    if(where==="issues"){
+      if(!repo||(!issue&&!listing)||origin+"|"+name!==key)return;
+      if(stamp===receiptsSeen&&now-lastRead<60000)return;
+      if(document.activeElement?.matches("#gh-content input")||window.getSelection()?.toString())return;
+      checking=true;
+      lastRead=now;receiptsSeen=stamp;
+      try{
+        const data=await get(base+(issue?id:(section||"open")+"/"+id));
+        if(turn!==generation||hash()!==origin||selecting||picker||busy||document.querySelector("dialog[open]"))return;
+        if(issue)issue=data;else listing=data;
+        repaint();
+      }catch{/* Preserve the last successful read and the user's place. */}
+      finally{checking=false;}
+    }else if(x&&x.project===pid&&x.source_repo==="jmiedreich-ux/"+name.toLowerCase()){
+      const k=x.source_repo+"/"+x.source_issue,prior=statuses.get(k);
+      if(prior&&prior.change===x.issue_sync?.changed&&now-prior.at<60000)return;
+      checking=true;
+      try{
+        const item=await get(base+x.source_issue);
+        statuses.set(k,{at:now,state:item.state,change:x.issue_sync?.changed});
+        if(hash()===origin&&el.isConnected&&state.operations.plans[x.id]?.issue_sync?.changed===x.issue_sync?.changed){
+          const label=x.issue_sync?.state?"":" · "+(item.state==="open"?"Open":"Closed");
+          window.livePatch(el,'<span class="gh-current">'+label+'</span>'+syncLine(x,item.state));
+        }
+      }catch{statuses.set(k,{at:now,change:x.issue_sync?.changed});}
+      finally{checking=false;}
+    }
+  }
+  setInterval(refreshVisible,15000);
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden){lastRead=0;statuses.clear();refreshVisible();}});
   function screen(p,name){
     const token=hash()+"|"+name;
     if(key!==token){key=token;content=loading();load(hash());}
-    else if(repo&&(issue||listing))content=render(p);
+    else if(repo&&(issue||listing)){
+      content=render(p);
+      if(receiptsSeen!==revision(p.id))queueMicrotask(refreshVisible);
+    }
     queueMicrotask(filter);
     return '<div id="gh-content">'+content+'</div>';
   }
@@ -360,5 +432,5 @@ window.githubDesk=(()=>{
     };
     picker.onchange=update;update();
   }
-  return {repoOf,screen,fromMessage,redirect,loading,submit};
+  return {repoOf,screen,fromMessage,redirect,loading,submit,workStatus};
 })();

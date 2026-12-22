@@ -4,7 +4,7 @@ import hashlib, json, re
 from pathlib import Path
 
 FILES = ("worker.py", "engines.py", "relay.py")
-VERSION = "0.8.0"
+VERSION = "0.9.0"
 ROOT = Path(__file__).resolve().parent
 HOST_MODULES = ("__init__", "base", "manager", "host", "team_tools", "link", "desktop",
                 "codex", "claude", "decisions", "host_files", "worktrees", "versions")

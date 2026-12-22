@@ -14,7 +14,7 @@ The private hub can publish selected application source to the same V2 branch. I
 
 Open the Maestro project → Work → History → Source releases. Inspect the changed files and submit a review. The Captain can inspect each patch and approve one commit. Refresh after an external branch change and reconcile independently before continuing. A failed or interrupted delivery requires checking GitHub before retrying. Compare the remote head, parent and tree before repairing the cache.
 
-Restore proposes a new commit of a previous Network tree. It preserves history and changes GitHub source only. It never installs that version, replaces live files or changes the workspace database. The next sprint always reflects the deployed source. Issue changes have their own review.
+Restore proposes a new commit of a previous Network tree. It preserves history and changes GitHub source only. It never installs that version, replaces live files or changes the workspace database. The next sprint always reflects the deployed source. Manual issue changes have their own review. Linked assignments use [Leader sign-off](OPERATIONS.md#github-updates-from-the-leader).
 
 The deployment launcher enables network.github_link.enabled only on the production hub. Other installations default to disabled. Source publication excludes launchers, host addresses, credentials, workspace state and generated files. Link an active project before assigning a GitHub issue. Describe the work in the review and keep the issue open until completion has been verified.
 
@@ -23,6 +23,12 @@ The deployment launcher enables network.github_link.enabled only on the producti
 The Captain sets the default in More → Primary Leader when multiple Leaders are enabled, or from a Leader profile in Workforce. Changing it affects general chat, new projects and proposal defaults. Current projects, drafts and explicit conversation links retain their recipients. The default conveys no additional authority. If unavailable because of a role change or revocation, another enabled Leader is selected when possible.
 
 Tap the conversation title on mobile to switch conversations or go to Work, Issues, Files or More. Tap a message to act on it. The bottom More menu includes Library, Home, theme and sign out. The Approvals count includes proposed milestones.
+
+## Workforce Server 2.14.0
+
+The project Leader can [update linked issues](OPERATIONS.md#github-updates-from-the-leader) without another approval. Runtime and Desktop Companion 0.9.0 add separate tool fields for a repository-safe note, private verification and a direct delivery commit. The live V2 service handles retries independently of agent work.
+
+Checks in a disposable workspace covered partial, blocked, limited and unverified work, a verified resolution with a published commit, an already-closed issue, restart recovery and the linked issue state in Work. GitHub reads used real project issues. The checks stopped before sending comments or changing issue state.
 
 ## Workforce Server 2.13.0
 

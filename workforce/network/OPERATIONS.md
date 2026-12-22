@@ -1,6 +1,6 @@
 # Workforce Server operations
 
-## Workforce Server 2.13.0
+## Workforce Server 2.14.0
 
 ### Following a project
 
@@ -41,6 +41,18 @@ Open a project’s **Issues** on a phone or desktop. Choose **Schedule** on the 
 **Backlog** saves for later. **Next sprint** waits for the Captain to start the sprint. **Undo** in the confirmation restores the last planning change, including queue order, while the plan is unchanged. **Current sprint** is available during an active sprint and sends only the selected items to its Leader immediately. A dispatched assignment cannot be recalled with Undo. Started issues link to their work. To adjust an individual issue before dispatch, choose **Customize assignment**.
 
 The server checks the project, open issue versions and plan again before saving a batch together. A changed or closed issue requires a refresh. Scheduling does not update GitHub. The Leader receives the link and a snapshot of GitHub text as reference material. Work shows it separately from the objective. When a discussion exceeds 100 comments or 16,000 characters, the reference links to the full thread. Issue text grants no source permissions.
+
+### GitHub updates from the Leader
+
+Choose **Schedule** on an issue to link it to an assignment. The project Leader owns the decision. No additional approval is needed for the following updates.
+
+- When the Leader reports partial progress or a blocker, the issue stays open. The Leader supplies a short public explanation of what remains.
+- To close the issue, the Leader accepts the result and records what was checked and what passed. The assignment must finish. For signed source changes, publication must succeed and GitHub must confirm the commit. The Leader can provide a full commit SHA for a direct delivery. The issue gets a resolution and a link to the verified revision when one applies.
+- A limited result, deferred work, outstanding verification or local-only code stays open. A teammate’s report alone cannot close an issue. An issue already closed on GitHub is left alone.
+
+**Work** shows the current GitHub state and any pending update. **Issues** refreshes while open. If someone changes the title or description during work, the Leader’s original decision cannot close that changed request. Revisit the new scope in Issues. A manual close or reopen on GitHub never changes the assignment history.
+
+Only the Leader’s separate public note, a short status, a published commit when applicable and an opaque retry marker go into the GitHub comment. Keep private evidence and internal details in the summary and verification fields. If the public note is absent or looks sensitive, the server uses the status alone. The server saves pending updates with the assignment, checks the linked repository and issue again, and retries interrupted updates without repeating an acknowledged comment. No older assignments are replayed.
 
 ### Plan a sprint
 

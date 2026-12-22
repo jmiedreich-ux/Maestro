@@ -932,6 +932,11 @@ class Workspace(model.Store):
             report = specialists.providers.host_catalog(tools)
             d = dict(d, _session_catalog=(report, time.time()))
         out = super().run(op, d, key, local=local)
+        if (op in ("v2_delivery_result", "ops_final", "ops_action")
+                or op == "v2_tool" and d.get("tool") in ("sign_off", "report", "defer")):
+            sync = getattr(self, "issue_worker", None)
+            if sync:
+                sync.wake()
         if local and op == "finish":
             self.notify()
         return out

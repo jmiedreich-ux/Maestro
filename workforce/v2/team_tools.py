@@ -16,6 +16,9 @@ def _tool(name, description, required=(), **fields):
 
 TEXT = {"type": "string"}
 STRINGS = {"type": "array", "items": TEXT}
+ISSUE_NOTE = dict(type="string", description=(
+    "Project Leader only. One public sentence for the linked GitHub issue, up to 420 characters. "
+    "Explain the resolution, remaining work or blocker. No private information, links or mentions."))
 TOOLS = [
     _tool("send_message", "Message a teammate in this project.", ("to", "text"),
           to=TEXT, text=TEXT, expect_reply={"type": "boolean"}),
@@ -24,7 +27,7 @@ TOOLS = [
     _tool("assign", "Delegate a task with its permitted source paths.", ("to", "task"),
           to=TEXT, task=TEXT, paths=STRINGS, assignment=TEXT),
     _tool("report", "Report progress or a blocker to the Leader.", ("assignment", "status", "summary"),
-          assignment=TEXT, status=dict(type="string", enum=["done", "blocked", "partial"]), summary=TEXT),
+          assignment=TEXT, status=dict(type="string", enum=["done", "blocked", "partial"]), summary=TEXT, issue_note=ISSUE_NOTE),
     _tool("list_work", "List work and assignment IDs in this project."),
     _tool("schedule", "Start work now or queue it for later.", ("objective", "when"),
           objective=TEXT, when=dict(type="string", enum=["now", "next_sprint", "backlog"])),
@@ -36,9 +39,12 @@ TOOLS = [
           assignment=TEXT, when=dict(type="string", enum=["next_sprint", "backlog"])),
     _tool("start_sprint", "Start the queued sprint."),
     _tool("request_review", "Ask for an independent review.", ("assignment",), assignment=TEXT, focus=TEXT),
-    _tool("sign_off", "Record the Leader's assessment and any deferred work.",
-          ("assignment", "disposition", "summary"), assignment=TEXT, disposition=TEXT, summary=TEXT,
-          deferred=STRINGS),
+    _tool("sign_off", "Record the Leader's assessment. For a linked issue, give verification and an issue_note. Verified, completed work automatically closes it. LIMITED leaves it open.",
+          ("assignment", "disposition", "summary"), assignment=TEXT,
+          disposition=dict(type="string", enum=["ACCEPTED", "LIMITED"]), summary=TEXT, deferred=STRINGS,
+          verification=dict(type="string", description="Private evidence of the checks you actually performed and their results. Omit for unverified work."),
+          revision=dict(type="string", description="Full published commit SHA for a direct Git delivery. Maestro supplies its own delivery receipt."),
+          issue_note=ISSUE_NOTE),
     _tool("deliver", "Deliver the selected assignments to the specified target.",
           ("assignments", "target"), assignments=STRINGS, target=TEXT),
     _tool("read_room", "Read earlier messages in this conversation.", before=TEXT, count={"type": "integer"}),

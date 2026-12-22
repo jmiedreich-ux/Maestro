@@ -4,7 +4,7 @@ import time
 import model
 from model import check, field, uid
 from network import acceptance, authority, delivery, governance as g, leader_session, operations
-from network import conversations
+from network import conversations, issue_sync
 
 
 def _project(s, project, room, actor):
@@ -141,6 +141,19 @@ def reporting_job(s, project, room, actor, args):
 
 
 def _report(s, p, room, actor, args):
+    # Leaders can report the outcome of delegated work even after their own
+    # dispatch job has ended. This does not finish or change a teammate's job.
+    if actor == p["lead"] and args.get("status") in ("blocked", "partial"):
+        x = operations.book(s)["plans"].get(args.get("assignment"))
+        if x and x.get("source_issue"):
+            x = _plan(s, p, room, x["id"])
+            check(x["state"] in ("Active", "Reviewing", "Attention"), "Choose active work.")
+            field(args, "summary", 32000)
+            if not any(j["agent"] == actor and j["state"] == "running" for j in _jobs(s, x)):
+                x.setdefault("leader_reports", []).append(dict(at=time.time(), status=args["status"],
+                                                              summary=args["summary"]))
+                issue_sync.queue(s, x, args["status"], args.get("issue_note"))
+                return dict(assignment=x["id"], status=args["status"], dispatch=[])
     j = reporting_job(s, p, room, actor, args)
     x = _plan(s, p, room, j["assignment"])
     status, summary = args["status"], field(args, "summary", 32000)
@@ -162,6 +175,12 @@ def _report(s, p, room, actor, args):
         j.setdefault("reports", []).append(dict(status=status, summary=summary, at=time.time()))
     x["progress"] = time.time()
     text = f"Assignment {x['id']} · {status}\n{summary}"
+    if x.get("source_issue") and status in ("blocked", "partial"):
+        if actor == p["lead"]:
+            issue_sync.queue(s, x, status, args.get("issue_note"))
+        else:
+            text += ("\nThis report is private. If the linked issue is blocked or incomplete, "
+                     "report that status on the assignment with a public issue_note.")
     return dict(assignment=x["id"], status=status,
                 dispatch=[_dispatch(p["lead"], text)] if actor != p["lead"] else [])
 
@@ -320,10 +339,21 @@ def _sign(s, p, room, actor, args):
     job = _leader_job(s, p, x, summary)
     acceptance.signoff(x, job, dict(disposition=disposition, summary=summary, deferred="\n".join(notes)))
     x["signed_commits"] = _commits(s, x)
+    if x.get("source_issue"):
+        proof = field(args, "verification", 4000, True)
+        revision = field(args, "revision", 40, True).lower()
+        check(not revision or issue_sync.SHA.fullmatch(revision), "Use the full published commit SHA.")
+        x["issue_signoff"] = dict(job=job["id"], verification=proof, revision=revision,
+                                 note=issue_sync.public_note(args.get("issue_note")))
+        if disposition == "LIMITED" or notes:
+            issue_sync.queue(s, x, "limited", x["issue_signoff"]["note"])
     rows = delivery.cohort(s, x["sprint"] or x["id"])
     if not any(leader_session.artifacts(s, row) for row in rows):
         g.complete(s, x)
-    return dict(assignment=x["id"], state=x["state"], disposition=disposition, dispatch=[])
+    answer = dict(assignment=x["id"], state=x["state"], disposition=disposition, dispatch=[])
+    if x.get("source_issue"):
+        answer["github"] = x.get("issue_sync", {}).get("status", "Waiting for completion and delivery")
+    return answer
 
 
 def _delivery(s, p, room, actor, args):
@@ -385,6 +415,7 @@ def finalize(s, event, result):
     if result.get("error"):
         for x in rows:
             x.update(state="Reviewed", reason=result["message"])
+            issue_sync.queue(s, x, "delivery")
             x.pop("merge", None)
         if rows[0]["sprint"]:
             g.sprint(s, rows[0]["project"])["state"] = "Active"
@@ -399,6 +430,8 @@ def apply(s, project, room, actor, tool, args, owner_message=None):
     work = operations.book(s)
     if tool == "list_work":
         rows = [dict(id=x["id"], task=x["task"], state=x["state"], sprint=x["sprint"],
+                     **(dict(issue=x["source_issue"], github=x.get("issue_sync", {}).get("status", ""))
+                        if x.get("source_issue") else {}),
                      paths=x["paths"], jobs=[dict(id=j["id"], agent=j["agent"], state=j["state"])
                                              for j in _jobs(s, x)])
                 for x in work["plans"].values() if x["project"] == p["id"]]

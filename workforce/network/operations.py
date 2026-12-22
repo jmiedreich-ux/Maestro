@@ -6,7 +6,7 @@ from pathlib import Path
 from model import check, uid, approved_catalog
 from . import specialists as sp, agent_files, settings_files, leader_preferences, writing_context
 
-VERSION = "2.13.0"
+VERSION = "2.14.0"
 DEFAULTS = dict(
     minutes=0,
     projects=2,
@@ -325,6 +325,9 @@ def overview(s, lib):
 def transition(s, lib, op, d):
     from . import governance as g, handbooks
 
+    if op in ("ops_issue_next", "ops_issue_current", "ops_issue_receipt"):
+        from . import issue_sync
+        return issue_sync.transition(s, op, d)
     if op.startswith("ops_issue_"):
         from . import issue_work
 

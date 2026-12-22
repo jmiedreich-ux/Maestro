@@ -13,6 +13,7 @@ class Services:
         self.last_backup = 0
         self.last_audit = 0
         self.failures = set()
+        self.issues = None
         self.library_enabled = (hub.library.root / "local.enabled").is_file()
 
     def status(self):
@@ -29,6 +30,8 @@ class Services:
             "Backups": running and "backup" not in self.failures,
             "Context checks": running and "audit" not in self.failures,
         }
+        if self.issues:
+            health["GitHub issue updates"] = not self.issue_task.done() and not self.issues.failed
         if self.library_enabled:
             team = hub.library.team
             health["Library reviews"] = bool(team and team.thread.is_alive() and "library" not in team.errors)
@@ -60,6 +63,19 @@ class Services:
         self.hub.changed()
 
     async def run(self):
+        from network import github_link, issue_sync
+        if not github_link.enabled:
+            return await self.maintain()
+        self.issues = self.hub.store.issue_worker = issue_sync.Worker(self.hub.store)
+        self.issue_task = asyncio.create_task(self.issues.run())
+        try:
+            await self.maintain()
+        finally:
+            self.hub.store.issue_worker = None
+            self.issue_task.cancel()
+            await asyncio.gather(self.issue_task, return_exceptions=True)
+
+    async def maintain(self):
         hub = self.hub
         hub.library.services = self
         hub.library.start(hub.store.notify, advisory=True)

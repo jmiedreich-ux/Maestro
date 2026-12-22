@@ -1,4 +1,4 @@
-# Maestro Workforce Server 2.13.0
+# Maestro Workforce Server 2.14.0
 
 ## Pick up work
 
@@ -64,7 +64,7 @@ Open **Work** for a visual queue. Choose **Add work** to save an idea in **Backl
 
 On desktop, drag cards to reorder them or move them between Backlog and Next sprint. On a phone, swipe between columns or tap a stage at the top. Each planned card also has a move button. Starting work takes a separate action.
 
-In **Issues**, choose **Schedule** beside an open issue, or use **Select** to schedule several together. Pick **Backlog** to save work for later or **Next sprint** to plan it. **Current sprint** sends the work immediately to the project Leader when a sprint is active. The GitHub issues stay open.
+In **Issues**, choose **Schedule** beside an open issue, or use **Select** to schedule several together. Pick **Backlog** to save work for later or **Next sprint** to plan it. **Current sprint** sends the work immediately to the project Leader when a sprint is active. Scheduling leaves the GitHub issues open. Once the Leader verifies the outcome, Maestro posts a resolution and closes each completed issue. Partial or blocked work stays open. [Follow an issue through completion](network/OPERATIONS.md#github-updates-from-the-leader).
 
 Select a planned issue’s destination to move it again. **Customize assignment** lets you change the objective, conversation, editable files and temporary model. Open **Work** to see the linked issue and the description and comments captured when scheduled.
 

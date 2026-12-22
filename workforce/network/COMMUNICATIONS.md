@@ -77,7 +77,7 @@ Timed reminders use device local time and appear under Deferred. Later today add
 
 ## Issues
 
-Issues reads open and closed GitHub issues directly. Choose Issues in a linked project. To link a repository, edit the project repository reference. GitHub stores issue state. Creating, editing, closing and reopening use the existing review flow. Assign work starts a separate Maestro assignment flow.
+Issues reads open and closed GitHub issues directly. Choose Issues in a linked project. To link a repository, edit the project repository reference. GitHub stores issue state. Manual changes still use the review flow. Scheduling creates a linked assignment. The [Leader’s verified outcome](OPERATIONS.md#github-updates-from-the-leader) updates GitHub automatically.
 
 ## Leader routing and GitHub drafts
 
