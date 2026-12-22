@@ -354,8 +354,9 @@ window.maestroSession = (() => {
         const article = document.createElement("article");
         article.className = "tc-msg from-agent v2-running";
         article.dataset.stable = "turn-"+key;
-        article.innerHTML = '<div class="grow"><div class="message-bubble"><div class="tc-author"><b>'+
-          escape(participant(turn.agent).name)+'</b></div><div class="v2-items"></div></div></div>';
+        article.dataset.color = window.talk.speakerColor(turn.agent);
+        article.innerHTML = '<div class="grow"><div class="message-bubble">'+
+          window.talk.agentByline(turn.agent,turn.at)+'<div class="v2-items"></div></div></div>';
         node = article.querySelector(".v2-items");
         node.dataset.v2Key = key;
         log.append(article);
@@ -409,7 +410,7 @@ window.maestroSession = (() => {
         }
       }
       if(!t)continue;
-      if (!v.turns.has(key)) v.turns.set(key,{key,session:s,id:t,agent,items:new Map(),live:false});
+      if (!v.turns.has(key)) v.turns.set(key,{key,session:s,id:t,agent,at:e.at,items:new Map(),live:false});
       const turn=v.turns.get(key), items=turn.items;
       if (type==="turn.started") turn.messages=d.message_ids;
       if (!earlier && seq>high && v.initialized && !turn.done) turn.live=true;

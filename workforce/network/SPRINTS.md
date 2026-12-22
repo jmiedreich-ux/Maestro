@@ -24,6 +24,12 @@ The Captain sets the default in More → Primary Leader when multiple Leaders ar
 
 Tap the conversation title on mobile to switch conversations or go to Work, Issues, Files or More. Tap a message to act on it. The bottom More menu includes Library, Home, theme and sign out. The Approvals count includes proposed milestones.
 
+## Workforce Server 2.16.2
+
+Desktop agent replies start 20 pixels from the conversation divider, aligned with the message box. A curved tab holds the agent’s initial, name, local time and date. The same header is used during live replies and when reading saved messages. The phone layout and the Captain’s bubbles keep their existing headers.
+
+Browser checks covered both themes, short and long replies, quotes, the message menu and AI topic links. Seven widths from 320 to 1888 pixels were checked against recorded conversations.
+
 ## Workforce Server 2.16.1
 
 Desktop agent replies expand with their text and the available chat space. On wide screens, long replies line up with the right edge of the Captain’s messages. Short replies stay compact. Phone and Captain bubble widths are unchanged.

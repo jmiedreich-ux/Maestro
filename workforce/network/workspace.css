@@ -250,9 +250,9 @@
   .ux-ready #view>.tc-shell #tc-scope {width:auto;max-width:205px}
   .ux-ready #view>.tc-shell #tc-form {margin:12px 18px 18px}
   .ux-ready #view>.tc-shell #tc-form textarea {font-size:15px}
-  .ux-ready .tc-shell #tc-log {padding-inline:clamp(14px,2.4vw,42px)}
+  .ux-ready .tc-shell #tc-log {padding-inline:20px clamp(14px,2.4vw,42px)}
   .ux-ready .tc-shell #tc-log article.tc-msg {line-height:1.55}
-  .ux-ready .tc-shell #tc-log article.tc-msg .message-bubble {border-radius:15px}
+  :where(.ux-ready .tc-shell) #tc-log article.tc-msg .message-bubble {border-radius:15px}
   .ux-ready .tc-shell .v2-model {font-size:12px}
 }
 @media(max-width:1050px) {
