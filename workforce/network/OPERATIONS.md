@@ -1,6 +1,14 @@
 # Workforce Server operations
 
-## Workforce Server 2.11.0
+## Workforce Server 2.12.0
+
+### Following a project
+
+Home separates open Leader questions from approvals, ordinary unread messages and the state of the team's work. Use the project name to open General, the question badge to read a request, or the assignment to see its objective and attempts. Earlier flags remain available through the chat actions menu. The project count comes from the assignment list. Repeated attempts do not add assignments.
+
+The desktop rail keeps project navigation separate from workspace tools. **Jump to** searches available destinations in the loaded workspace. It does not send search text to providers. Returning to Conversations from within a project restores the most recent shared topic in this tab if it is still open. Private conversations are never used for that route.
+
+The Library shows a brief subject for generated engineering decisions with a Problem section. This is derived for the Captain's view. It does not change the document, filename, visibility, agent manifest or approval state.
 
 ### Leadership
 

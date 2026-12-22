@@ -1,7 +1,7 @@
 /* Captain controls. The hub calculates the preview and applies the reviewed version. */
 window.leaderDesk = (() => {
   const request = (method,path,data) => window.maestroNetwork.request(method,path,data);
-  const labels = {github_sprint:"Network sprint",github_issue:"GitHub issue",create_project:"Create project",edit_project:"Edit project",project_status:"Change project status",create_agent:"Create agent",runtime:"Manage runtime",assign:"Assign work",reassign:"Reassign work",retry:"Retry assignment",close:"Close assignment",milestone:"Propose milestone",decision:"Record decision",note:"Add project note",learn:"Save guidance"};
+  const labels = {github_sprint:"Source release",github_issue:"GitHub issue",create_project:"Create project",edit_project:"Edit project",project_status:"Change project status",create_agent:"Create agent",runtime:"Manage runtime",assign:"Assign work",reassign:"Reassign work",retry:"Retry assignment",close:"Close assignment",milestone:"Propose milestone",decision:"Record decision",note:"Add project note",learn:"Save guidance"};
   const fields={repo:"Repository reference",job:"Assignment",level:"Effort",team:"Team members",goal:"Objective",runtime:"Runtime",text:"Text",action:"Action",model:"Model ID"};
   const scopeLabels={preference:"Workspace preference",practice:"Leader practice",project:"Project convention"};
   const label=k=>fields[k]||k[0].toUpperCase()+k.slice(1).replaceAll("_"," ");
@@ -12,12 +12,13 @@ window.leaderDesk = (() => {
   const stamp=t=>new Date(t*1000).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
   const queue=()=>state.leadership;
   const pending=()=>queue()?.pending?.length||0;
+  const waiting=()=>pending()+Object.values(state.talk.plans).flat().filter(x=>x.status==="Proposed").length;
   function badge(){
-    const n=pending();
+    const n=waiting();
     return n?'<span class="tc-count">'+n+'</span>':"";
   }
   function chatButton(){
-    return '<a class="lp-short" href="#approvals" aria-label="Approvals, '+pending()+' pending" title="Approvals">'+ico("list-checks")+badge()+'</a>';
+    return '<a class="lp-short" href="#approvals" aria-label="Approvals, '+waiting()+' pending" title="Approvals">'+ico("list-checks")+badge()+'</a>';
   }
   function inline(id){
     if(!id)return "";
@@ -33,9 +34,9 @@ window.leaderDesk = (() => {
   }
   function screen(){
     const tab=location.hash.split("/")[1]||"pending", q=queue();
-    const tabs=[["pending","Pending ("+pending()+")"],["history","History"],["lessons","Guidance"]];
+    const tabs=[["pending","Pending ("+waiting()+")"],["history","History"],["lessons","Guidance"]];
     const head=title("Approvals","Review Leader proposals before changes take effect.","")+
-      '<div class="tc-tabs lp-tabs">'+tabs.map(([k,t])=>'<a class="'+(tab===k?"selected":"")+'" href="#approvals/'+k+'">'+t+'</a>').join("")+'</div>';
+      '<div class="tc-tabs lp-tabs">'+tabs.map(([k,t])=>'<a class="'+(tab===k?"selected":"")+'" '+(tab===k?'aria-current="page"':'')+' href="#approvals/'+k+'">'+t+'</a>').join("")+'</div>';
     if(tab==="lessons"){
       return head+panel("Approved guidance",q.lessons.slice().reverse().map(x=>
         '<button type="button" class="lp-row" data-lp="lesson" data-ref="'+esc(x.id)+'"><div class="grow"><b>'+esc(scopeLabels[x.scope])+'</b><p>'+esc(x.preview)+'</p><small>'+esc(project(x.project))+' · '+esc(person(x.leader))+'</small></div>'+ico("chevron-right")+'</button>').join("")||empty("Approved lessons will appear here."),cmd("learn","Add guidance","","link"));
@@ -43,9 +44,9 @@ window.leaderDesk = (() => {
     if(tab==="history")return head+panel("Recent decisions",q.recent.map(row).join("")||empty("No proposals decided yet."));
     const plans=Object.values(P).flatMap(p=>(state.talk.plans[p.id]||[]).filter(x=>x.status==="Proposed").map(x=>
       '<a class="line" href="#'+esc(p.id)+'/roadmap"><div class="grow"><b>'+esc(x.text)+'</b><small>'+esc(p.name)+' · Review on Roadmap</small></div>'+ico("chevron-right")+'</a>'));
-    return head+panel("Waiting for you",q.pending.map(row).join("")||empty(matchMedia("(max-width:800px)").matches?"You’re all caught up.":"No pending changes. Ask a Leader in Messages to draft a proposal."))+
+    return head+(q.pending.length?panel("Proposals",q.pending.map(row).join("")):"")+
       (plans.length?panel("Roadmap proposals",plans.join("")):"")+
-      '<div class="lp-guide"><h2>Ask a Leader</h2><p>Try “Draft a project for the mobile rollout” or “Show me what needs attention.” Only approved changes take effect.</p><div class="actions">'+leadOptions().map(a=>'<a class="link" href="#messages/'+esc(a.id)+'/all">'+ico("message-square")+' Message '+esc(a.name)+'</a>').join("")+'</div></div>';
+      (!waiting()?panel("No pending approvals",'<div class="pad">Changes that need your approval will appear here. <a class="link" href="#approvals/history">View past decisions</a></div>'):"");
   }
   const value=v=>esc(Array.isArray(v)?v.join(", ")||"None":v===""?"Empty":String(v));
   function effect(e,i){
@@ -131,7 +132,7 @@ window.leaderDesk = (() => {
   function renderEdit(){
     const who=editing.id?'<small>Leader · '+esc(person(editing.leader))+'</small>':
       '<label>Leader<select name="leader" required>'+options(leadOptions().map(a=>[a.id,a.name]),editing.leader,false)+'</select></label>';
-    showPanel(editing.id?"Modify proposal":"New proposal",
+    showPanel(editing.id?"Modify proposal":editing.actions.length===1&&editing.actions[0].op==="learn"?"Add guidance":"New proposal",
       who+'<label>Summary<input required maxlength="180" name="summary" value="'+esc(editing.summary)+'"></label>'+
       editing.actions.map((d,i)=>'<section class="lp-step lp-editor" data-step="'+i+'"><div class="row"><h3>Step '+(i+1)+'</h3>'+
         (editing.actions.length>1?cmd("remove","Remove",i,"link"):"")+'</div><label>Operation<select class="lp-type">'+options(Object.keys(catalog).map(k=>[k,labels[k]]),d.op,false)+'</select></label>'+

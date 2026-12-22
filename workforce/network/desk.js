@@ -94,7 +94,7 @@ window.settingsDesk=(()=>{
     const arrow=(dir,hint,sign)=>'<button type="button" data-step="'+dir+'" aria-label="'+hint+'" '+(!valid(stack[index+dir])?"disabled":"")+'>'+sign+'</button>';
     return '<div class="ms-recent" role="navigation" aria-label="Recent settings">'+arrow(-1,"Back in settings","←")+arrow(1,"Forward in settings","→")+
       '<span>Recent</span>'+recent.slice(0,3).map(x=>'<a href="'+esc(x)+'" title="'+esc(label(x))+'">'+esc(label(x))+'</a>').join("")+
-      (recent.length?'<select aria-label="Recent settings history" data-go><option value="">More</option>'+recent.map(x=>'<option value="'+esc(x)+'">'+esc(label(x))+'</option>').join("")+'<option value="clear">Clear history</option></select>':'<small>Places you visit appear here</small>')+'</div>';
+      (recent.length?'<select aria-label="Recent settings history" data-go><option value="">More</option>'+recent.map(x=>'<option value="'+esc(x)+'">'+esc(label(x))+'</option>').join("")+'<option value="clear">Clear history</option></select>':'<small>Recent settings will appear here</small>')+'</div>';
   }
   function chrome(c){
     const {p,a,scope,page}=c,selected=parent[page]||page;

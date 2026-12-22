@@ -8,36 +8,61 @@ window.libraryDesk=(()=>{
   const summary=x=>esc(x.kind+" · "+audience(x.scope)+" · v"+x.version);
   const bytes=n=>n>=1048576?(n/1048576).toFixed(1)+" MiB":Math.ceil(n/1024)+" KiB";
   const when=t=>new Date(t*1000).toLocaleString();
+  const tabNames={files:"Files",skills:"Skills",components:"Components",experience:"Experience"};
+  function navigation(selected){
+    return '<div class="tc-tabs ux-library" role="navigation" aria-label="Library">'+
+      Object.entries(tabNames).map(([id,name])=>'<a href="#library'+(id==="files"?"":"/"+id)+'" '+
+        (id===selected?'aria-current="page" class="selected"':'')+'>'+name+'</a>').join("")+'</div>';
+  }
+  let skillQuery="", category="";
   function list(data){
     const only=routeKey==="#library/skills";
     const items=data.items.filter(x=>only?x.kind==="Skill"&&x.status==="Published":!scope||scope===x.scope);
-    const rows=items.map(x=>'<a class="line" href="#library/'+esc(x.id)+'" data-search="'+esc([x.name,x.kind,x.status,audience(x.scope)].join(" ").toLowerCase())+'"><div class="grow"><b>'+esc(x.name)+'</b><small>'+summary(x)+'</small></div>'+pill(x.status,x.status==="Published"?"good":"")+ico("chevron-right")+'</a>').join("");
-    const teams=data.ownership.map((o,i)=>'<div class="line"><div class="grow"><b>'+esc(o.component)+'</b><small>'+esc(P[o.project]?.name)+" · "+esc(P[o.project]?.team.includes(o.agent)?A[o.agent]?.name:"Needs an owner")+'</small><small>'+esc(o.paths)+'</small></div>'+button("owner","Edit",i)+'</div>').join("");
-    if(only)return window.experience.link("library","‹ Library")+title("Skills","Open a published guide to assign it to an agent.")+
-      panel("Published · "+items.length,rows||empty("No published skills yet."),button("refresh","Refresh"));
-    return title("Library","",window.experience.link("library/components","Components")+window.experience.link("library/experience","Experience")+button("upload","Add file","","primary"))+
-      '<div class="lib-find"><input aria-label="Search library" id="lib-query" type="search" placeholder="Search name, status or collection" value="'+esc(query)+'"><select id="lib-scope" aria-label="Filter by audience"><option value="">All collections</option>'+scopes().map(x=>'<option value="'+esc(x.id)+'" '+(scope===x.id?"selected":"")+'>'+esc(x.name)+'</option>').join("")+'</select></div>'+
-      panel("Files",rows+'<div class="empty" id="lib-empty">No matching files</div>','<div class="actions">'+window.experience.link("library/skills","Skills")+button("refresh","Refresh")+"</div>")+
-      panel("Component ownership",teams||empty("Assign responsibility within a project."),button("owner","Assign"))+
-      '<p class="lib-foot">'+esc(data.local?"Local reviews · "+data.model:"Local reviews unavailable")+'</p>';
+    const rows=items.map(x=>'<a class="line" href="#library/'+esc(x.id)+'" data-kind="'+esc(x.kind)+'" data-search="'+
+      esc([x.name,x.subject,x.kind,x.status,audience(x.scope)].join(" ").toLowerCase())+'"><div class="grow"><b>'+
+      esc(x.subject||x.name)+'</b><small>'+summary(x)+' · '+esc(new Date(x.at*1000).toLocaleDateString())+
+      '</small></div>'+pill(x.status,x.status==="Published"?"good":"")+ico("chevron-right")+'</a>').join("");
+    const teams=data.ownership.map((o,i)=>'<div class="line"><div class="grow"><b>'+esc(o.component)+'</b><small>'+
+      esc(P[o.project]?.name)+" · "+esc(P[o.project]?.team.includes(o.agent)?A[o.agent]?.name:"Needs an owner")+
+      '</small><small>'+esc(o.paths)+'</small></div>'+button("owner","Edit",i)+'</div>').join("");
+    const filters=only?"":'<select id="lib-scope" aria-label="Filter by audience"><option value="">All collections</option>'+
+      scopes().map(x=>'<option value="'+esc(x.id)+'" '+(scope===x.id?"selected":"")+'>'+esc(x.name)+'</option>').join("")+
+      '</select><select id="lib-category" aria-label="File type"><option value="">All types</option>'+
+      Array.from(new Set(data.items.map(x=>x.kind))).sort().map(k=>'<option '+(category===k?"selected":"")+'>'+esc(k)+'</option>').join("")+'</select>';
+    return title("Library",only?"Open a published skill to assign it to an agent.":"Find shared files and guidance. Open a pending file to review it before publishing.",
+      only?"":button("upload","Add file","","primary"))+navigation(only?"skills":"files")+
+      '<div class="lib-find"><input aria-label="Search library" id="lib-query" type="search" placeholder="Find '+(only?"a skill":"a file, topic or status")+
+      '" value="'+esc(only?skillQuery:query)+'">'+filters+'</div>'+
+      panel(only?"Published skills":"Files",rows+'<div class="empty" id="lib-empty">No matches. Try a different search or filter.</div>',
+        '<div class="actions"><small id="lib-total" role="status"></small>'+button("refresh","Refresh")+"</div>")+
+      (only?"":panel("Component ownership",teams||empty("Assign responsibility within a project."),button("owner","Assign"))+
+        '<p class="lib-foot">'+esc(data.local?"Local reviews · "+data.model:"Local reviews unavailable")+'</p>');
   }
   function detail(x){
-    const role=(r)=>'<section class="lib-note"><b>'+esc(r.role)+'</b><small>'+esc([r.status,r.model,when(r.at),r.goal].filter(Boolean).join(" · "))+'</small><p>'+esc(r.answer|| (r.status==="Failed"?"Local review failed. Retry when the model is available.":""))+'</p>'+(r.status==='Ready'&&valid?button('lesson','Draft lesson',r.id):'')+'</section>';
+    const role=(r)=>'<section class="lib-note"><b>'+esc(r.role)+'</b><small>'+esc([r.status,r.model,when(r.at),r.goal].filter(Boolean).join(" · "))+'</small><div class="pf-prose">'+window.talk.formatted(r.answer||(r.status==="Failed"?"Local review failed. Retry when the model is available.":""))+'</div>'+(r.status==='Ready'&&valid?button('lesson','Draft lesson',r.id):'')+'</section>';
     const valid=x.status==="Published"||x.status==="Pending";
     const controls=x.status==="Uploading"?button("upload","Resume",x.id)+button("cancel","Cancel upload",x.id):
       button("download","Download",x.id)+(x.status==="Pending"?(x.basis===x.latest?button("publish","Publish",x.id,"primary"):button("rebase","Review changed version",x.id)):"")+(valid?button("archive","Archive",x.id):"");
-    return '<a class="link" href="#library">‹ Library</a>'+title(x.name,summary(x))+
-      '<section class="panel pad"><b>'+esc(x.status+" · "+bytes(x.bytes))+'</b><p>'+esc(x.source||"No source note")+'</p><small>Submitted by '+esc(x.creator?A[x.creator]?.name:"Captain")+'</small><div class="actions">'+controls+'</div></section>'+
+    return '<a class="link" href="#library">‹ Library</a>'+title(x.subject||x.name,summary(x))+
+      '<section class="panel pad"><b>'+esc(x.status+" · "+bytes(x.bytes))+'</b><p>'+esc(x.subject?x.name:x.source||"No source note")+'</p><small>Submitted by '+esc(x.creator?A[x.creator]?.name:"Captain")+'</small><div class="actions">'+controls+'</div></section>'+
+      (x.extract?'<details class="panel pad"><summary>Read document</summary>'+window.maestroSettings.prose(x.extract)+'<details><summary>Plain text</summary><pre class="gh-patch">'+esc(x.extract)+'</pre></details></details>':"")+
       window.agentSkills.detail(x)+
       (x.extract?panel("Specialist reviews",x.reviews.map(role).join("")+
       (valid?'<div class="lib-note"><small>New shared text revisions go to the Librarian. Reviews use excerpts and may use cloud models. Verify findings against the source.</small><div class="actions">'+button("curate","Ask Librarian",x.id)+button("evaluate","Ask Director",x.id)+button("fidelity","Code & fidelity",x.id)+'</div></div>':""),button("refresh","Refresh")):"")+
-      (x.extract?'<details class="panel pad"><summary>Source preview</summary><pre class="gh-patch">'+esc(x.extract)+'</pre></details>':"")+
-      '<details class="panel pad"><summary>Version and activity</summary><p>SHA-256 · '+esc(x.sha)+'</p>'+x.events.map(e=>'<small>'+esc(when(e.at)+" · "+e.action+" · "+(e.actor?A[e.actor]?.name:"Captain"))+'</small>').join("")+'</details>';
+      '<details class="panel pad"><summary>Version and activity</summary>'+(x.subject&&x.source?'<p>'+esc(x.source)+'</p>':'')+'<p>SHA-256 · '+esc(x.sha)+'</p>'+x.events.map(e=>'<small>'+esc(when(e.at)+" · "+e.action+" · "+(e.actor?A[e.actor]?.name:"Captain"))+'</small>').join("")+'</details>';
   }
   let current;
   function filterRows(){
-    if(routeKey==="#library/skills")return;
-    document.querySelectorAll("#lib-page [data-search]").forEach(el=>el.hidden=!el.dataset.search.includes(query.toLowerCase()));
+    const only=routeKey==="#library/skills";
+    const key=(only?skillQuery:query).trim().toLowerCase();
+    const rows=document.querySelectorAll("#lib-page [data-search]");
+    let count=0;
+    for(const el of rows){
+      el.hidden=(!only&&category&&el.dataset.kind!==category)||!el.dataset.search.includes(key);
+      if(!el.hidden)count++;
+    }
+    const label=document.querySelector("#lib-total");
+    if(label)label.textContent=count+" of "+rows.length;
   }
   async function load(){
     const key=routeKey,turn=++generation;
@@ -59,8 +84,9 @@ window.libraryDesk=(()=>{
     return '<div id="lib-page">'+cache+'</div>';
   }
   addEventListener("hashchange",()=>{if(!location.hash.startsWith("#library")){routeKey="";generation++;}});
-  document.addEventListener("input",e=>{if(e.target.id==="lib-query"){query=e.target.value;filterRows();}});
-  document.addEventListener("change",e=>{if(e.target.id==="lib-scope"){scope=e.target.value;load();}});
+  document.addEventListener("input",e=>{if(e.target.id==="lib-query"){if(routeKey==="#library/skills")skillQuery=e.target.value;else query=e.target.value;filterRows();}});
+  document.addEventListener("change",e=>{if(e.target.id==="lib-scope"){scope=e.target.value;load();}
+    if(e.target.id==="lib-category"){category=e.target.value;filterRows();}});
   const sha=async b=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",b)),v=>v.toString(16).padStart(2,"0")).join("");
   function encode(b){let s="";for(let i=0;i<b.length;i+=8192)s+=String.fromCharCode(...b.subarray(i,i+8192));return btoa(s);}
   function progress(text){const el=modal.querySelector("#lib-progress");if(el)el.textContent=text;}
@@ -150,7 +176,7 @@ window.libraryDesk=(()=>{
     }catch(e){toast(e.message);}finally{b.disabled=false;}
   });
   setInterval(()=>{if(route==="library"&&!document.hidden&&!modal.open&&current?.reviews?.some(r=>["Running","Queued"].includes(r.status)))load();},5000);
-  return {screen,reload:load};
+  return {screen,navigation,reload:load};
 })();
 
 // Keep enrichment off the chat surface. All mutations are explicit Captain actions.
@@ -175,7 +201,7 @@ window.experience=(()=>{
       const info=[P[x.project]?.name,x.state,x.role,x.skills,x.references?.length?x.references.length+" references":"",x.working_revision?.slice(0,8),"Attempt "+x.attempt,x.engine?.runtime,x.engine?.model||"Model unspecified",x.engine?.level,x.seconds!=null?x.seconds+"s":"",fmt(x.ended)].filter(Boolean).join(" · ");
       return row(j?.task.slice(0,90)||x.job,info,j?.attempt===x.attempt?jobLink(j):"");
     }).join("");
-    return link("library","‹ Library")+title("Experience","Completed work and verified outcomes")+
+    return title("Library","See what an agent has worked on and which skills have evidence.")+window.libraryDesk.navigation("experience")+
       '<label>Agent<select id="exp-agent">'+vals(A).map(x=>'<option value="'+esc(x.id)+'" '+(x.id===who?"selected":"")+'>'+esc(x.name)+'</option>').join("")+'</select></label>'+
       window.agentSkills.profile(a)+fold("All assessed skills",list(m.skills))+
       panel("Work history",jobs||empty("No completed work yet."))+
@@ -317,7 +343,7 @@ window.mcl=(()=>{
     const cards=d.items.map((x,i)=>d.items.findIndex(y=>y.name===x.name&&y.package===x.package)===i?card(x,i):"").join("");
     const opp=d.opportunities.map(x=>line(x.reason,Object.entries(x.locations).map(([pid,p])=>P[pid]?.name+" / "+p).join(" · "))).join("");
     const reviews=d.reviews.map(x=>line(x.status+" · "+when(x.at)+" · "+x.model,x.answer)).join("");
-    return window.experience.link("library","‹ Library")+title("Components","Maestro.Components",act("sync","Sync GitHub"))+
+    return title("Library","Find reusable controls and packages in Maestro.Components.",act("sync","Sync GitHub"))+window.libraryDesk.navigation("components")+
       '<div class="lib-find"><input type="search" id="mcl-query" aria-label="Find components" placeholder="Search controls, packages or platforms" value="'+esc(query)+'"></div>'+
       (cards||empty("Sync the GitHub catalog to load components."))+'<p id="mcl-empty" hidden>No matches</p>'+
       fold("Reuse opportunities · "+d.opportunities.length,(opp||empty("No matching names or identical files in current project maps."))+

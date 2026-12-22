@@ -242,11 +242,11 @@ def application(node, port, mobile=None):
                 .read_text(encoding="utf-8")
                 .replace(
                     "</head>",
-                    '<link rel="stylesheet" href="/talk.css"><link rel="stylesheet" href="/session.css"><link rel="stylesheet" href="/review.css"><link rel="stylesheet" href="/settings.css"><link rel="stylesheet" href="/work.css"><link rel="stylesheet" href="/desk.css"><link rel="stylesheet" href="/guidance.css"><link rel="manifest" href="/manifest.webmanifest"></head>',
+                    '<link rel="stylesheet" href="/talk.css"><link rel="stylesheet" href="/session.css"><link rel="stylesheet" href="/review.css"><link rel="stylesheet" href="/settings.css"><link rel="stylesheet" href="/work.css"><link rel="stylesheet" href="/desk.css"><link rel="stylesheet" href="/guidance.css"><link rel="stylesheet" href="/workspace.css"><link rel="manifest" href="/manifest.webmanifest"></head>',
                 )
                 .replace(
                     '<script src="/app.js">',
-                    '<script src="/network.js"></script><script src="/operations.js"></script><script src="/reading.js"></script><script src="/session.js"></script><script src="/talk.js"></script><script src="/library.js"></script><script src="/github.js"></script><script src="/review.js"></script><script src="/settings.js"></script><script src="/writing.js"></script><script src="/guidance.js"></script><script src="/desk.js"></script><script src="/work.js"></script><script src="/app.js">',
+                    '<script src="/network.js"></script><script src="/operations.js"></script><script src="/reading.js"></script><script src="/session.js"></script><script src="/talk.js"></script><script src="/library.js"></script><script src="/github.js"></script><script src="/review.js"></script><script src="/settings.js"></script><script src="/writing.js"></script><script src="/guidance.js"></script><script src="/desk.js"></script><script src="/work.js"></script><script src="/workspace.js"></script><script src="/app.js">',
                 )
             )
             return web.Response(text=index, content_type="text/html")
@@ -267,7 +267,7 @@ def application(node, port, mobile=None):
             "network.js",
             "operations.js",
             "settings.js",
-            "desk.js", "guidance.js", "guidance.css",
+            "desk.js", "guidance.js", "guidance.css", "workspace.css", "workspace.js",
             "settings.css",
             "desk.css",
             "work.js",
@@ -292,7 +292,7 @@ def application(node, port, mobile=None):
                 "network.js",
                 "operations.js",
                 "settings.js",
-                "desk.js", "guidance.js", "guidance.css",
+                "desk.js", "guidance.js", "guidance.css", "workspace.css", "workspace.js",
                 "settings.css",
                 "desk.css",
                 "work.js",
@@ -314,7 +314,7 @@ def application(node, port, mobile=None):
                 "network.js",
                 "operations.js",
                 "settings.js",
-                "desk.js", "guidance.js", "guidance.css",
+                "desk.js", "guidance.js", "guidance.css", "workspace.css", "workspace.js",
                 "settings.css",
                 "desk.css",
                 "work.js",

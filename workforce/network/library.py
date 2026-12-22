@@ -16,6 +16,17 @@ def uid():
     return secrets.token_hex(12)
 
 
+def decision_subject(entry, problem):
+    """Give a generated lesson a readable title without renaming the file."""
+    if not problem or entry["kind"] != "Lesson" or not re.fullmatch(
+        r"Engineering decision [0-9a-f]+\.md", entry["name"]
+    ):
+        return
+    text = " ".join(problem.partition("\n## ")[0].split())
+    if text:
+        entry["subject"] = text if len(text) <= 132 else text[:132].rsplit(" ", 1)[0] + "…"
+
+
 def valid_hash(x):
     return isinstance(x, str) and re.fullmatch("[0-9a-f]{64}", x)
 
@@ -348,13 +359,23 @@ class Library:
             raise PermissionError
         with self.tx(op not in ("catalog", "get", "manifest", "detail")) as db:
             if op == "catalog":
-                rows = [
-                    dict(x)
-                    for x in db.execute(
-                        "SELECT id,name,scope,kind,creator,bytes,version,status,at,sha FROM items WHERE status!='Cancelled' ORDER BY at DESC"
-                    )
-                    if self.available(s, x, a)
-                ]
+                rows = []
+                # Only the Captain catalog needs display titles. Keep the lookup
+                # names and the agent file contract intact.
+                marker = "## Problem\n"
+                column = "" if a else """, CASE WHEN kind='Lesson' AND name LIKE 'Engineering decision %.md'
+                    AND instr(extract, :marker)>0 THEN
+                    substr(extract, instr(extract, :marker)+length(:marker), 360) END AS sample"""
+                for x in db.execute(
+                    "SELECT id,name,scope,kind,creator,bytes,version,status,at,sha"
+                    + column + " FROM items WHERE status!='Cancelled' ORDER BY at DESC",
+                    {"marker": marker},
+                ):
+                    if not self.available(s, x, a):
+                        continue
+                    entry = dict(x)
+                    decision_subject(entry, entry.pop("sample", None))
+                    rows.append(entry)
                 if a:
                     return dict(items=rows)
                 return dict(
@@ -404,6 +425,8 @@ class Library:
             if op == "detail":
                 result = dict(x)
                 result.pop("parts")
+                if not a:
+                    decision_subject(result, (x["extract"] or "").partition("## Problem\n")[2][:360])
                 current = db.execute(
                     "SELECT id FROM items WHERE scope=? AND name=? AND status='Published'",
                     (x["scope"], x["name"]),

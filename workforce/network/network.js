@@ -94,7 +94,9 @@ window.maestroNetwork = (() => {
     f.escalation_model.onchange=update;update();
   }
   async function modelForm(x,send){
+    const origin=location.hash, priorModal=modal.firstElementChild;
     const info=await catalog(),names=info.enabled;
+    if(origin!==location.hash||priorModal!==modal.firstElementChild)return;
     if(x.id==="librarian")return librarianForm(x,info,send);
     if(!names.length)throw Error("Enable an available model in Settings.");
     const unavailable=[x.model,x.sprint_model].filter(m=>m&&!names.includes(m));
@@ -152,14 +154,20 @@ window.maestroNetwork = (() => {
   const href=(a,section="overview")=>"#team/"+esc(a.id)+"/"+section;
   function summary(a){
     const local=!!a.history;
-    const model=local?a.model:a.runtime==="Host inventory"?"No model":a.model||a.control?.route?.model||(a.needsModel?"Not selected":a.runtime+" default");
+    const model=local?a.model:a.runtime==="Host inventory"?"Host inventory":a.model||a.control?.route?.model||(a.needsModel?"Not selected":a.runtime+" default");
     const connected=local?a.online:!!(a.enabled&&online(a));
-    const status=pill(connected?"Online":"Offline",connected?"good":"");
+    const status=pill(!local&&!a.enabled?"Disabled":connected?"Online":"Offline",connected?"good":"");
     const jobs=local?a.history:J.filter(j=>j.agent===a.id);
     const current=jobs.find(j=>j.state==="running"||j.status==="Running")||jobs.find(j=>j.state==="queued"||j.status==="Queued");
     const trials=testsFor(a).flatMap(t=>t.runs);
-    let activity=local?(a.status==="Offline"?"Unavailable":a.status):!a.enabled?"Disabled":a.control?.blocked?"Check runtime":a.control?.mode==="stopped"?"Stopped":!connected?"Unavailable":jobs.some(j=>j.state==="attention")?"Needs attention":"Idle";
+    let activity=local?(a.status==="Offline"?"Unavailable":a.status):!a.enabled?"Disabled":a.control?.blocked?"Check runtime":a.control?.mode==="stopped"?"Stopped":!connected?"Unavailable":"Idle";
+    if(!local && a.enabled && connected && activity==="Idle"){
+      const reviews=vals(state.operations.plans).filter(x=>P[x.project]?.lead===a.id && x.state==="Reviewing");
+      if(reviews.length)activity=reviews.length===1?"1 assignment in review":reviews.length+" assignments in review";
+    }
     if(current)activity=[current.status||(current.state==="running"?"Working":"Queued"),P[current.project]?.name].filter(Boolean).join(" · ");
+    if(!current&&!local&&connected&&Object.entries(state.talk.rooms).some(([r,v])=>
+      v.answering && r.startsWith("dm.") && r.endsWith("."+a.id)))activity="Replying";
     if(trials.some(x=>x.status==="Running"))activity="Testing skills";
     else if(trials.some(x=>x.status==="Queued"))activity="Test queued";
     if(a.needsModel&&a.enabled)activity="Choose a model";
@@ -178,8 +186,10 @@ window.maestroNetwork = (() => {
     if(selected)return profile(selected,tab);
     const cards=agents=>agents.sort((a,b)=>Number(b.id===state.leadership?.primary)-Number(a.id===state.leadership?.primary))
       .map(a=>'<a class="panel wf-card" href="'+href(a)+'">'+identity(a)+'</a>').join("");
-    return title("Workforce",agents.length+(agents.length===1?" agent":" agents"),btn("newDev","Add developer","plus","primary")+(phone()?"":btn("agent","Other roles","user-plus")))+
-      [["Workspace",[...(state.specialists||[]),...vals(A).filter(a=>a.mcl)]],["Team",vals(A).filter(a=>!a.mcl)]].map(([label,list])=>list.length?'<section class="wf-group"><h2>'+label+'</h2><div class="wf-grid">'+cards(list)+'</div></section>':"").join("");
+    return title("Workforce","Open a profile to see responsibilities, skills and current work.",btn("newDev","Add developer","plus","primary")+(phone()?"":btn("agent","Add another role","user-plus")))+
+      [["Team",vals(A).filter(a=>!a.mcl)],["Workspace",[...(state.specialists||[]),...vals(A).filter(a=>a.mcl)]]]
+        .map(([label,list])=>list.length?'<section class="wf-group"><h2>'+label+'<span class="ux-total">'+list.length+'</span></h2><div class="wf-grid">'+cards(list)+'</div></section>':"").join("")+
+        (agents.length?"":empty("Add a developer on a connected machine or start with a Leader."));
   }
   const testsFor=a=>(state.skillTests||[]).filter(t=>t.agent===a.id);
   function testButton(a,label,extra=""){
@@ -198,7 +208,13 @@ window.maestroNetwork = (() => {
   async function trial(b){
     const a=A[b.dataset.trial]||state.specialists.find(a=>a.id===b.dataset.trial);
     const test=b.dataset.test,source=b.dataset.source;
-    const info=await catalog(),models=info.enabled;
+    const origin=location.hash, priorModal=modal.firstElementChild;
+    b.setAttribute("aria-busy","true");
+    let info;
+    try{info=await catalog();}
+    finally{b.removeAttribute("aria-busy");}
+    if(origin!==location.hash||!b.isConnected||priorModal!==modal.firstElementChild)return;
+    const models=info.enabled;
     if(!models.length)throw Error("Enable an available model in Settings.");
     const guides=(state.skillBook?.assigned[a.id]||[]).filter(x=>x.active).map(x=>state.skillBook.guides[x.id]).filter(x=>x.scope==="workspace");
     const prior=a.history?.find(x=>x.id===source);
@@ -674,14 +690,18 @@ window.maestroNetwork = (() => {
         '<p>'+esc(capabilities.join(" · "))+'</p><small>'+esc((h.tools||[]).join(" · ")||"Waiting for development tools")+'</small><h3>Agents · '+list.length+'</h3>'+
         list.map(a=>'<a class="host-line" href="'+href(a)+'">'+avatar(a)+'<span>'+esc(a.name)+'<small>'+esc(a.role)+'</small></span></a>').join("")+
         updateCard(h)+(h.id==="server"?'<a href="#health/machines">Tools and retained worktrees ›</a>':"")+
-        '<div class="cr-actions">'+(h.ready?btn("newDev","Add developer","plus","primary",h.id):'<small>Connect this machine to add developers.</small>')+
+        '<div class="cr-actions">'+(h.ready?btn("newDev","Add developer","plus","primary",h.id):'<small>'+(h.online?"Development tools are unavailable. Check the runtime on this machine.":"Connect the Runtime Client to add developers.")+'</small>')+
         (h.tools?.some(k=>cliGroups[k])?'<a href="'+cliLink(h)+'">Runtime settings ›</a>':"")+'</div></section>';
     }).join("");
-    return title("Machines","Manage developers and their workspaces.",btn("inviteMachine","Add machine","plus"))+'<div class="host-grid">'+cards+'</div><section class="panel pad"><h2>Network access</h2>'+accessList()+'</section>';
+    return title("Machines","See where agents run. Choose a connected machine to add a developer.",btn("inviteMachine","Add machine","plus"))+'<div class="host-grid">'+cards+'</div><section class="panel pad"><h2>Network access</h2>'+accessList()+'</section>';
   }
   function developer(id){
     const hosts=(state.machines||[]).filter(x=>x.ready);
-    if(!hosts.length)return toast("No development machines are connected.");
+    if(!hosts.length){
+      show("Add developer",'<p>Connect a development machine before choosing a model.</p><a class="link" href="#machines">Open Machines</a>');
+      modal.querySelector("a").onclick=()=>modal.close();
+      return;
+    }
     const projects=vals(P).filter(p=>p.status!=="archived");
     show("Add developer",'<div class="host-form">'+field("name","Name")+select("host","Machine",hosts,id||hosts[0].id)+
       '<div id="dev-route"></div>'+field("skills","Responsibilities","",true,true)+
@@ -711,11 +731,7 @@ window.maestroNetwork = (() => {
   function accessList() {
     if(!Array.isArray(state.peers))return '<p>Network access details are unavailable.</p>';
     return (
-      title(
-        "Connections",
-        "Each machine has its own access. Workers can host multiple agents.",
-        btn("inviteMachine", "Invite machine", "plus", "primary"),
-      ) +
+      '<p>Consoles open Maestro. Workers run agents. Revoking access disconnects that device.</p>' +
       ["console", "worker"]
         .map((role) =>
           panel(

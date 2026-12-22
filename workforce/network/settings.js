@@ -361,6 +361,9 @@ window.maestroSettings=(()=>{
   },true);
 
   const serviceHelp={
+    scheduler:"Runs scheduled checks and maintenance.",
+    specialists:"Handles reviews and requests for specialist advice.",
+    architecture:"Tracks changes in project structure and shared components.",
     "Agent messages":"Delivers replies and updates conversations.",
     "Team tools":"Connects agents to the tools they share.",
     Reminders:"Wakes conversations when reminders are due.",
@@ -374,10 +377,11 @@ window.maestroSettings=(()=>{
   function services(){
     const o=ops(),s=o.services||{},checks=entries(s.health||o.health||{});
     const failed=checks.filter(([,ok])=>!ok);
-    const status=checks.length?failed.length?failed.length+" need attention":"All "+checks.length+" running":"Waiting for status";
+    const status=checks.length?failed.length?failed.length+(failed.length===1?" service to check":" services to check"):"All "+checks.length+" running":"Waiting for status";
     const date=t=>t?new Date(t*1000).toLocaleString():"No run recorded";
     return card("Workforce Server "+o.version,checks.sort((a,b)=>Number(a[1])-Number(b[1])).map(([name,ok])=>
-      row(name,serviceHelp[name]||"",pill(ok?"Running":"Check service",ok?"good":"warn"))).join("")+
+      row(({scheduler:"Scheduled work",specialists:"Specialist reviews",architecture:"Architecture and components"})[name]||name,serviceHelp[name]||"",pill(ok?"Running":"Check service",ok?"good":"warn"))).join("")+
+      (failed.length?row("Troubleshoot", "Check workspace alerts for recent failures. Machine connections are listed separately.",navigate("#activity/review","View alerts")):"")+
       (s.library_enabled===false?note("Library reviews and skill tests are turned off on this server."):""),pill(status,checks.length&&!failed.length?"good":"warn"))+
       card("Maintenance",row("Last verified backup",date(s.last_backup),desktop()?'<button type="button" data-ops="backup">Back up now</button>':"")+
         row("Last scheduled context check",date(s.last_audit)));
@@ -388,7 +392,7 @@ window.maestroSettings=(()=>{
       (desktop()?card("",network.observations()):"");
   }
   function health(){
-    return title("System Health","Live service status, machine connections and provider usage.")+
+    return title("System Health","Check service availability, connected machines and cloud usage.")+
       layout("#health",[["","Services","activity",services],["machines","Machines & tools","plug",machines],
         ["usage","Cloud usage","orbit",()=>network.settings(true)],...(desktop()?[["report","Settings report","book-open",()=>card("Current settings",row("Generated report","A read-only summary of saved choices and their sources.",action("read","View report","Effective")))]]:[])],parts()[1],"Monitoring");
   }

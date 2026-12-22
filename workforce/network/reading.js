@@ -57,8 +57,8 @@ window.conversationReading = function({action, agentName, getRoom, jumpTo, saveP
       (picked.has(q.id)?"checked":"")+'><span><small>'+esc(title(q.room))+' · '+esc(time(q.at))+
       (q.state==="earlier"?" · Earlier flag":"")+'</small>'+esc(q.text)+'</span></label>'+
       cmd("source","View message",q.message,"link")+'</div>').join("");
-    show(closed?"Closed requests":"Review requests",
-      '<small>'+esc(P[pid].name)+(r?" · "+esc(title(r)):"")+' · '+(closed?"Reopening won’t send an alert.":"Closing grants no permission and keeps the work unchanged.")+'</small>'+
+    show(closed?"Closed requests":items.length&&items.every(q=>q.state==="earlier")?"Earlier requests":"Review requests",
+      '<small>'+esc(P[pid]?.name||"Private chats")+(r?" · "+esc(title(r)):"")+' · '+(closed?"Reopening won’t send an alert.":"Closing grants no permission and keeps the work unchanged.")+'</small>'+
       '<div class="read-line">'+(items.length?'<button type="button" class="link" id="request-all">Select all</button>':'')+
       cmd(closed?"requests":"closed",closed?"Open requests":"Closed requests",r?"room":pid,"link")+'</div>'+
       (rows||"<p>Nothing here.</p>"),items.length?noun+" selected":"",async(_,form)=>{
@@ -228,11 +228,13 @@ window.conversationReading = function({action, agentName, getRoom, jumpTo, saveP
     if(op==="follow"||op==="unfollow")return update({action:"follow",room,message:id,follow:op==="follow"},op==="follow"?"Following discussion.":"Discussion folded.");
     if(op==="record"||op==="unrecord")return update({action:"record",room,message:id,record:op==="record"},op==="record"?"Decision recorded.":"Decision marker removed.");
   }
-  function controls(r){
+  function controls(r,part="all"){
     const items=qlist().filter(q=>q.room===r);
-    return cmd("fresh","Generate fresh summary")+cmd("read","Mark all as read","room")+
-      (items.length?cmd("requests","Review requests"+(items.some(active)?" ("+items.filter(active).length+")":""),"room"):"")+
+    const n=items.filter(q=>q.state==="open").length;
+    const essential=cmd("fresh",part==="quick"?"Summarize":"Generate fresh summary")+cmd("read","Mark all as read","room");
+    const other=(items.length?cmd(items.some(active)?"requests":"closed",n?"Open requests ("+n+")":items.some(active)?"Earlier requests":"Request history","room"):"")+
       cmd("search","Find in conversation")+(r.startsWith("channel.")?cmd("all",showingAll(r)?"Fold team discussions":"Show all team messages"):"");
+    return part==="quick"?essential:part==="more"?other:essential+other;
   }
   return {handle,controls,sync,cmd,clear(){stop();saved=null;returnTo=null;last.clear()},
     back:()=>returnTo?cmd("return","← Back to summary","","link"):""};

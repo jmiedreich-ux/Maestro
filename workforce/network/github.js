@@ -6,7 +6,7 @@ window.githubDesk=(()=>{
   const workLink=(p,x)=>{
     const assignment=window.workDesk.linkedIssue(p,x.number);
     if(!assignment)return "";
-    return '<a class="wk-issue-link" href="'+window.workDesk.url(assignment)+'">'+esc(assignment.state==="Completed"?"Completed in Work":assignment.state)+' '+ico("chevron-right")+'</a>';
+    return '<a class="wk-issue-link" href="'+window.workDesk.url(assignment)+'">'+esc(assignment.state==="Completed"?"Completed in Work":workspaceUX.stage(assignment))+' '+ico("chevron-right")+'</a>';
   };
   const shortDate=t=>new Date(t).toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"});
   function filter(){

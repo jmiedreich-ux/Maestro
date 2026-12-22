@@ -36,6 +36,8 @@ let state,
   timer,
   epoch = 0;
 if(window.maestroNetwork){
+  pages.home[0]="Home";
+  pages.messages[0]="Chat";
   pages.settings=["Settings","layers"];
   pages.health=["System Health","activity"];
 }
@@ -117,15 +119,16 @@ const more = (n) =>
 const badge = (j) =>
   pill(
     {
-      attention: "Needs review",
+      attention: window.workspaceUX?"Stopped":"Needs review",
       done: "Completed",
       running: "Running",
       queued: "Queued",
       closed: "Closed",
     }[j.state],
-    { attention: "bad", done: "good", running: "run", queued: "warn" }[j.state],
+    { attention: window.workspaceUX?"warn":"bad", done: "good", running: "run", queued: "warn" }[j.state],
   );
 function projectRow(p) {
+  if (window.workspaceUX) return workspaceUX.projectRow(p);
   const unread=window.talk?.updates(p.id)||0;
   const plans=Object.values(state.operations?.plans||{}).filter(x=>x.project===p.id);
   const total=new Set(plans.map(x=>x.id)).size;
@@ -253,6 +256,7 @@ function tabs(list) {
   );
 }
 function home() {
+  if (window.workspaceUX) return workspaceUX.home();
   const projects = vals(P).filter((p) => p.status !== "archived"),
     agents = vals(A);
   const data = [
@@ -295,6 +299,7 @@ function home() {
   );
 }
 function project(p) {
+  if (window.workspaceUX) return workspaceUX.overview(p);
   const jobs = J.filter((j) => j.project === p.id);
   const act = (id, t, icon) => btn(id, t, icon, "", p.id);
   return (
@@ -545,7 +550,7 @@ function paint() {
       )
       .join("") +
     (window.maestroNetwork?"":'<a href="#projects">'+ico("folder-plus")+"Manage projects</a>"));
-  $("#crumb").innerHTML =
+  if (!window.workspaceUX) $("#crumb").innerHTML =
     "Workspace " + ico("chevron-right") + "<b>" + pages[current][0] + "</b>";
 
   const screens = {
@@ -562,16 +567,16 @@ function paint() {
     projects: () =>
       title(
         "Projects",
-        "Manage each project independently.",
+        "Open a conversation or follow the work behind it.",
         btn("project", "New project", "plus", "primary"),
       ) +
       tabs(["all", "active", "paused", "archived"]) +
-      (window.talk?'<div class="read-projects">'+window.talk.reading.cmd("read","Mark all projects as read","projects","link")+'</div>':"") +
+      (window.talk&&projectNews?'<div class="read-projects">'+window.talk.reading.cmd("read","Mark all projects as read","projects","link")+'</div>':"") +
       '<div class="panel">' +
       (vals(P)
         .filter((p) => filter === "all" || p.status === filter)
         .map(projectRow)
-        .join("") || empty("No projects in this view.")) +
+        .join("") || empty(filter==="all"?"Create your first project to give the team an objective.":"No "+filter+" projects. Choose All to see the rest.")) +
       "</div>",
     team: () => window.maestroNetwork ? window.maestroNetwork.workforce() :
       title(
@@ -617,11 +622,12 @@ function paint() {
     paintedHash=location.hash;
     window.talk.after();
     window.talk.restore();
+    window.workspaceUX?.sync(current);
     return;
   }
   const markup = Object.hasOwn(P, route)
     ? window.talk
-      ? window.talk.projectPage(P[route], project(P[route]))
+      ? window.talk.projectPage(P[route], () => project(P[route]))
       : project(P[route])
     : Object.hasOwn(A, route)
       ? person(A[route])
@@ -632,6 +638,7 @@ function paint() {
   window.talk?.after();
   window.talk?.restore();
   window.workDesk?.restore();
+  window.workspaceUX?.sync(current);
 }
 
 const field = (key, label, value = "", area = false, optional = false) =>
@@ -663,6 +670,7 @@ function createAssignment(project,objective="",choices=vals(P),review,origin={})
 }
 function show(name, body, submit, fn, writingScope = {}) {
   modal.innerHTML = `<div class="row"><h2>${name}</h2>${btn("dismiss", "", "x", "link").replace("<button", '<button aria-label="Close"')}</div><form>${body}<div id="err" role="alert"></div>${submit ? `<div class="actions">${btn("dismiss", "Cancel")}<button class="primary" type="submit">${submit}</button></div>` : ""}</form>`;
+  window.workspaceUX?.dialog(name, submit);
   window.maestroSettings?.watchForm(modal.querySelector("form"));
   window.settingsDesk?.prepareDialog(modal,writingScope);
   if (submit) window.maestroWriting?.attach(modal, writingScope);
@@ -672,13 +680,20 @@ function show(name, body, submit, fn, writingScope = {}) {
     e.preventDefault();
     const data = new FormData(e.target),
       d = Object.fromEntries(data);
+    if (!fn || e.target.getAttribute("aria-busy")==="true") return;
+    e.target.setAttribute("aria-busy","true");
     if (e.submitter) e.submitter.disabled = true;
     try {
       await fn(d, data);
     } catch (ex) {
-      $("#err").textContent = ex.message;
+      const err = e.target.querySelector("#err");
+      if (modal.open && err?.isConnected) {
+        err.textContent = ex.message;
+        err.scrollIntoView({block:"nearest"});
+      } else toast(ex.message);
     } finally {
-      if (e.submitter) e.submitter.disabled = false;
+      e.target.removeAttribute("aria-busy");
+      if (e.submitter?.isConnected) e.submitter.disabled = false;
     }
   };
 }

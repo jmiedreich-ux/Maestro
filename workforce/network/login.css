@@ -7,7 +7,7 @@ body {
   min-height: 100dvh;
   display: grid;
   place-items: center;
-  font: 15px/1.45 system-ui;
+  font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
   color: #242334;
   padding: 22px;
 }
@@ -67,7 +67,7 @@ h1 {
 }
 p {
   margin: 5px 0 30px;
-  color: #716f82;
+  color: #626478;
 }
 label {
   display: block;
@@ -92,7 +92,7 @@ input:focus {
   outline-offset: 1px;
 }
 button {
-  background: #6343ce;
+  background: #6244c6;
   color: white;
   border: 0;
   font-weight: 600;

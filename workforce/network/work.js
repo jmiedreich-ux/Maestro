@@ -35,8 +35,7 @@ window.workDesk=(()=>{
   const button=(cmd,label,id="",cls="")=>'<button type="button" data-work="'+cmd+'" data-key="'+esc(id)+'" class="'+cls+'">'+esc(label)+'</button>';
   const op=(cmd,label,id,cls="link")=>'<button type="button" data-ops="'+cmd+'" data-id="'+esc(id)+'" class="'+cls+'">'+esc(label)+'</button>';
   const small=v=>'<small>'+esc(v)+'</small>';
-  const status=x=>x.disposition==="LIMITED"?"Completed with limitations":x.needs_decision&&group(x)==="now"?"Needs your decision":
-    ({Active:"In progress",Attention:"On hold",Reviewing:"In review",Reviewed:"Reviewed",Completed:"Complete"})[x.state]||x.state;
+  const status=x=>workspaceUX.stage(x);
   const badge=x=>'<span class="wk-status" data-state="'+esc(x.state)+'">'+esc(status(x))+'</span>';
   function objective(x){
     if(!x.source_issue)return x.task;
@@ -69,19 +68,25 @@ window.workDesk=(()=>{
       x.task.toLowerCase().split(/[\s#?)]/).some(part=>part.endsWith("/"+ref)))
       .sort((a,b)=>Number(a.state==="Completed")-Number(b.state==="Completed")||b.created-a.created)[0];
   }
-  function navigation(p,tabs,active){
-    const main=["conversation","assignments","issues","files","settings"];
+  function navigation(p,tabs,active,tools=""){
+    const compact=matchMedia("(max-width:800px)").matches;
+    const main=compact?["conversation","assignments","issues"]:["conversation","assignments","issues","files","settings"];
+    const url=k=>k==="conversation"?workspaceUX.conversation(p):"#"+p.id+"/"+k;
     const links=main.filter(id=>tabs.some(([key])=>key===id)).map(id=>{
       const name=({conversation:"Conversations",assignments:"Work",issues:"Issues",files:"Files",settings:"Settings"})[id];
-      return '<a href="#'+esc(p.id+(id==="conversation"?"":"/"+id))+'" '+(id===active?'aria-current="page"':'')+'>'+name+'</a>';
+      return '<a href="'+esc(url(id))+'" '+(id===active?'aria-current="page" class="selected"':'')+'>'+name+'</a>';
     });
-    const more=tabs.filter(([id])=>id==="files"||!main.includes(id)).map(([id,name])=>'<a href="#'+esc(p.id+"/"+id)+'">'+name+ico("chevron-right")+'</a>').join("");
+    const secondary=tabs.filter(([id])=>!main.includes(id));
+    const more=secondary.map(([id,name])=>'<a href="'+esc(url(id))+'" '+(id===active?'aria-current="page"':'')+'>'+name+ico("chevron-right")+'</a>').join("");
+    const selected=secondary.find(([id])=>id===active);
     const paused=p.status==="paused";
     const change=p.status==="archived"?"":btn(paused?"active":"paused",paused?"Resume project":"Pause project",paused?"play":"pause","",p.id);
     const heading='<div class="wk-title"><h1>'+esc(p.name)+'</h1>'+(p.status!=="active"?small(p.status):"")+
       link("#messages/"+p.lead+"/"+p.id,"Message "+leader(p))+'</div>';
-    return heading+'<div class="wk-project" role="navigation" aria-label="Project">'+links.join("")+
-      button("more","More","","link")+'<template id="wk-more">'+more+change+'</template></div>';
+    const menu='<button type="button" data-work="more" data-project="'+esc(p.id)+'" aria-haspopup="dialog" class="link ux-project-more"'+
+      (selected?' aria-current="page"':'')+'>'+(selected?selected[1]:'More')+ico("chevron-right")+'</button>';
+    return (tools?"":heading)+'<div class="wk-project'+(tools?' ds-tabs':'')+'" role="navigation" aria-label="Project">'+links.join("")+
+      menu+'<template id="wk-more">'+more+change+'</template>'+tools+'</div>';
   }
   const steps=[["backlog","Backlog"],["next","Next sprint"],["now","Current"],["history","Done"]];
   function lifecycle(x){
@@ -93,12 +98,15 @@ window.workDesk=(()=>{
     const movable=p.status==="active"&&!!pending[tab];
     const next=tab==="next",tag=x.source_issue?"GitHub #"+x.source_issue:roomOf(x)?"From chat":"Assignment";
     const first=jobs(x).at(-1);
-    const extra=tab==="now"&&first?.state==="attention"&&!jobs(x).some(j=>["queued","running"].includes(j.state))?"Last attempt stopped":"";
+    const extra=tab==="now"&&workspaceUX.attempt(x)==="Stopped"?"Last attempt stopped":"";
     const label=pending[tab]?(n+1)+" · "+tag:status(x)+(x.source_issue?" · "+tag:"");
     return '<article class="wk-card" data-card="'+esc(x.id)+'" data-stable="card-'+esc(x.id)+'"'+
       (movable?' draggable="true"':'')+'><a draggable="false" href="'+url(x)+'">'+
       '<span>'+esc(label)+'</span><b>'+esc(titleOf(x))+'</b>'+small(extra||A[first?.agent]?.name||leader(p))+'</a>'+
       (movable?button("shift",next?"← Backlog":"Next sprint →",x.id,"link"):"")+'</article>';
+  }
+  function initialLane(p) {
+    return rows(p,"now").length?"now":rows(p,"next").length?"next":"backlog";
   }
   function queue(p){
     const v=view(p,"queue"),ss=sprint(p),q=query(p).trim(),can=p.status==="active";
@@ -107,7 +115,7 @@ window.workDesk=(()=>{
     const empty={backlog:"Save an idea here.",next:"Move work here to plan your sprint.",now:"No current work.",history:"Completed work appears here."};
     const lists=steps.map(([key])=>rows(p,key));
     const filtered=lists.map(list=>matches(p,list));
-    const nav=steps.map(([key,label],i)=>'<button data-work="lane" data-key="'+key+'" type="button" aria-pressed="'+((v.lane||"backlog")===key)+'">'+
+    const nav=steps.map(([key,label],i)=>'<button data-work="lane" data-key="'+key+'" type="button" aria-pressed="'+((v.lane||initialLane(p))===key)+'">'+
       label+'<span>'+filtered[i].length+'</span></button>').join("");
     const columns=steps.map(([key,label],i)=>{
       const list=lists[i],shown=filtered[i];
@@ -188,7 +196,7 @@ window.workDesk=(()=>{
   function tabs(p,tab){
     return '<div class="wk-tabs" role="navigation" aria-label="Work">'+link(path(p.id,"queue"),"Queue","wk-home")+Object.entries(scopes).map(([id,label])=>{
       const n=matches(p,rows(p,id)).length;
-      return '<a href="'+path(p.id,id)+'" '+(id===tab?'aria-current="page"':'')+'>'+(id==="history"?"Done":label)+
+      return '<a href="'+path(p.id,id)+'" '+(id===tab?'aria-current="page"':'')+'>'+label+
         (query(p).trim()||n&&id!=="history"?'<span>'+n+'</span>':"")+'</a>';
     }).join("")+'</div>';
   }
@@ -255,8 +263,9 @@ window.workDesk=(()=>{
   function references(p,x){
     const room=roomOf(x),links=[];
     if(room&&room.startsWith("channel."+p.id+".")&&!state.talk.trash?.[room]){
-      const label=x.needs_decision&&group(x)==="now"?"Review decision":"Open conversation";
-      links.push(link("#"+window.talk.chatPath(room),label));
+      const ask=workspaceUX.decision(p,room).find(q=>q.assignment===x.id);
+      const dest=ask?room.replace("channel.","").replace(".","/conversation/")+"/focus/"+ask.message:workspaceUX.routeFor(room);
+      links.push(link("#"+dest,ask?"Answer "+leader(p):"Open conversation"));
     }else if(!room&&p.status!=="archived")links.push(link("#"+p.id,"Project chat"));
     if(x.source_issue){
       const same=x.source_repo==="jmiedreich-ux/"+window.githubDesk.repoOf(p)?.toLowerCase();
@@ -283,9 +292,9 @@ window.workDesk=(()=>{
     const historyLink=tasks.length?op("assignmentHistory","Execution history",x.id,"link"):"";
     const context=stopped||outcome?'<div class="wk-result'+(stopped?" wk-stopped":"")+'"><h4>'+note+'</h4>'+
       (outcome?(stopped&&outcome.length<60?small("Recorded detail · "+outcome):window.maestroSettings.prose(outcome)):"")+
-      (stopped?historyLink:"")+'</div>':"";
+      (stopped?small("The assignment is still "+status(x).toLowerCase()+". Open the conversation to follow up with "+leader(p)+".")+historyLink:"")+'</div>':"";
     const activity=live.length&&tab==="now"?'<h4>Working and queued</h4>'+live.map(j=>'<p>'+esc(A[j.agent]?.name+" · "+j.state)+small(j.task)+'</p>').join(""):"";
-    const taskRows=tasks.map(j=>'<div class="wk-task"><b>'+esc((A[j.agent]?.name||"Team")+" · "+j.state)+'</b>'+small(j.task)+
+    const taskRows=tasks.map(j=>'<div class="wk-task"><b>'+esc((A[j.agent]?.name||"Team")+" · "+(j.state==="attention"?"Stopped":j.state))+'</b>'+small(j.task)+
       small([j.engine?.model,j.engine?.level,j.artifact?.commit?.slice(0,10)].filter(Boolean).join(" · "))+
       (active&&tab==="now"&&!j.planning&&["queued","attention"].includes(j.state)?op("delegate","Task settings",j.id):"")+'</div>').join("");
     return '<article class="wk-detail" data-stable="'+esc(x.id)+'"><div class="wk-detail-top">'+
@@ -348,7 +357,7 @@ window.workDesk=(()=>{
   }
   async function command(cmd,id,p){
     if(cmd==="more"){
-      show("Project",'<div class="wk-menu">'+$("#wk-more").innerHTML+'</div>');
+      show(esc(p.name),'<div class="wk-menu">'+$("#wk-more").innerHTML+'</div>');
       modal.querySelectorAll(".wk-menu a,.wk-menu button").forEach(a=>a.onclick=()=>modal.close());
       return;
     }
@@ -358,7 +367,7 @@ window.workDesk=(()=>{
     if(cmd==="shift"&&x)return shift(p,x,group(x)==="backlog"?"next":"backlog",version);
     if(cmd==="add"){
       const compact=tab==="queue"&&document.querySelector(".wk-jump")?.getClientRects().length;
-      const stage=tab==="queue"?(compact?v.lane||"backlog":"backlog"):tab;
+      const stage=tab==="queue"?(compact?v.lane||initialLane(p):"backlog"):tab;
       // Opening a form should never imply approval to start work immediately.
       return window.workforceOps.planForm(p,null,stage==="next"||stage==="now"?"Next sprint":"Backlog");
     }
@@ -425,9 +434,10 @@ window.workDesk=(()=>{
   });
   document.addEventListener("click",async e=>{
     const b=e.target.closest("[data-work]");
-    if(!b||!P[route])return;
+    const project=b?.dataset.work==="more"?P[b.dataset.project]:P[route];
+    if(!b||!project)return;
     b.disabled=true;
-    try{await command(b.dataset.work,b.dataset.key,P[route]);}
+    try{await command(b.dataset.work,b.dataset.key,project);}
     catch(err){toast(err.message);}
     finally{b.disabled=false;}
   });
@@ -444,7 +454,7 @@ window.workDesk=(()=>{
     if(el&&P[route])el.scrollTop=view(P[route],scope()).offset;
     if($(".wk-lanes")&&P[route]){
       const q=view(P[route],"queue");
-      showLane(q.lane||"backlog");
+      showLane(q.lane||initialLane(P[route]));
       document.querySelectorAll(".wk-cards").forEach(c=>c.scrollTop=q.tops?.[c.parentNode.dataset.lane]||0);
     }
   }

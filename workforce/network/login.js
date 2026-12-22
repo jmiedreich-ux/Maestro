@@ -10,6 +10,7 @@ form.onsubmit = async (event) => {
   const message = document.querySelector("#error");
   const submit = form.querySelector("button");
   submit.disabled = true;
+  submit.textContent = "Signing in…";
   message.textContent = "";
   try {
     const response = await fetch("/api/v1/sessions", {
@@ -21,8 +22,12 @@ form.onsubmit = async (event) => {
       throw Error((await response.json()).error || "Unable to sign in.");
     location.reload();
   } catch (error) {
-    message.textContent = error.message;
+    message.textContent = error instanceof TypeError
+      ? "Can’t reach Maestro. Check your connection and try signing in again."
+      : error.message;
     submit.disabled = false;
+    submit.textContent = "Sign in to Maestro";
+    form.elements.password.focus();
     form.elements.password.value = "";
   }
 };

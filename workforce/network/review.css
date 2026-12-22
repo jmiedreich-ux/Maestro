@@ -471,23 +471,9 @@ html #mc-panel.quick-menu button[data-talk]:is(:hover,:focus-visible) {backgroun
 @media(max-width:800px){#view:has(.wf-group)>.heading .actions,#view:has(.host-grid)>.heading .actions{display:flex;width:auto;flex:none}#view:has(.wf-group)>.heading,#view:has(.host-grid)>.heading{flex-wrap:wrap;gap:10px}.host-card button{width:100%}}
 /* Project conversations on desktop */
 @media(min-width:801px){
- body:has(.ds-layout){--rail:84px;overflow:hidden;background:var(--mc-page)}
- body:has(.ds-layout) main{margin-left:var(--rail);min-width:0}
- body:has(.ds-layout) main>header,body:has(.ds-layout) #rail,body:has(.ds-layout) #nav>a[href="#home"]{display:none}
+ body:has(.ds-layout){overflow:hidden;background:var(--mc-page)}
  body:has(.ds-layout) #view{padding:0;max-width:none;margin:0}
- body:has(.ds-layout) aside{width:var(--rail);background:#141417;color:#e0dfe7;border-right:1px solid var(--border);padding:17px 5px 12px;overflow-y:auto;scrollbar-width:thin;z-index:4}
- body:has(.ds-layout) .brand{font-size:14px;letter-spacing:0;flex-direction:column;gap:3px;padding:0;margin-bottom:24px}
- body:has(.ds-layout) #nav{display:flex;flex-direction:column;flex:1 0 auto;gap:4px}
- body:has(.ds-layout) #nav>a,body:has(.ds-layout) #wf-more summary,body:has(.ds-layout) #wf-more a{display:flex;position:relative;flex-direction:column;gap:6px;font-size:12px;font-weight:500;line-height:1.35;padding:11px 0;align-items:center;letter-spacing:-.1px;text-align:center;margin:0}
- body:has(.ds-layout) #nav>a.active{background:#30283e;color:#d8c4ff;box-shadow:inset 3px 0 #ba97ff}
- body:has(.ds-layout) #wf-more a[href="#settings"]{display:none}
- body:has(.ds-layout) #nav .icon{width:22px;height:22px}
- body:has(.ds-layout) #nav .tc-count{position:absolute;right:5px;top:3px}
- body:has(.ds-layout) #wf-more{margin-top:auto}
- body:has(.ds-layout) #nav>button{font-size:11px;white-space:normal;line-height:1.4;padding:5px 0}
- body:has(.ds-layout) .owner{padding:12px 0 0;flex-direction:column;gap:5px;font-size:12px;margin:0}
- body:has(.ds-layout) .owner small{display:none}
- .ds-layout{height:100dvh;display:grid;grid-template-columns:min(var(--ds-width,314px),max(240px,100vw - 540px)) 1px minmax(0,1fr);position:relative;background:var(--mc-page);min-width:0;color:var(--ink)}
+ .ds-layout{height:calc(100dvh - var(--ux-top,0px));display:grid;grid-template-columns:min(var(--ds-width,314px),max(240px,100vw - 540px)) 1px minmax(0,1fr);position:relative;background:var(--mc-page);min-width:0;color:var(--ink)}
  .ds-layout[data-closed=true]{grid-template-columns:0 0 minmax(0,1fr)}
  .ds-layout[data-closed=true] :is(#ds-side,#ds-resize){display:none}
  #ds-side{display:flex;flex-direction:column;grid-column:1;min-height:0;min-width:0;background:color-mix(in srgb,var(--mc-card) 60%,var(--mc-page))}

@@ -46,14 +46,14 @@
             <circle cx="180" cy="70" r="7" />
           </g>
         </svg>
-        <div class="device"><span></span>Paired console</div>
+        <div class="device"><span></span>Paired device</div>
       </section>
       <section class="login">
         <h1>Sign in</h1>
-        <p>Use your Maestro owner account.</p>
+        <p>Use your Maestro account. Capitalization matters in your username.</p>
         <form>
           <label
-            >Username (case-sensitive)<input
+            >Username<input
               name="username"
               autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"
               required
@@ -68,7 +68,7 @@
               required
               maxlength="256"
           /></label>
-          <button>Sign in to Maestro</button>
+          <button type="submit" aria-describedby="error">Sign in to Maestro</button>
           <div role="alert" id="error"></div>
         </form>
       </section>

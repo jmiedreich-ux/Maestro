@@ -77,7 +77,7 @@ window.talk = (() => {
     if(!p)return reading.cmd("read","Mark all private chats as read","private");
     const asks=(data().requests||[]).filter(q=>q.project===p.id&&q.room!==room);
     return reading.cmd("fresh","Summarize project","project")+reading.cmd("read","Mark project as read","project")+
-      (asks.length?reading.cmd("requests","Review requests",p.id):"");
+      (asks.length?reading.cmd("requests",asks.some(q=>q.state==="open")?"Review requests":"Earlier requests",p.id):"");
   }
   const badge = (r) => count(info(r).unread);
   const updates=pid=>Object.entries(data()?.rooms||{}).reduce((n,[r,v])=>n+(r.startsWith("channel."+pid+".")?v.unread||0:0),0);
@@ -101,19 +101,22 @@ window.talk = (() => {
     return v?.id&&v.label!=="Closed"?pid+"/conversation/"+k+"/focus/"+v.id:destination(pid,k);
   }
   function workLabel(r){
-    if(cue(r))return cue(r).label+" · "+agentName(P[cue(r).project].lead)+" leading";
-    const x=linked(r);
+    const v=cue(r), x=linked(r), p=P[r.split(".")[1]];
+    if(!p||!r.startsWith("channel."))return "";
+    if(v?.label==="Needs you")return "Needs you · "+agentName(p.lead);
+    if(v&&["Closed","Completed"].includes(v.label))return v.label;
     if(!x)return "";
-    const ss=state.operations.sprints?.[x.project];
     if(["Next sprint","Backlog"].includes(x.state))return x.state;
-    const label=x.sprint?"Sprint"+(x.sprint===ss?.current?" "+ss.number:""):"Assignment";
-    const stage=x.state==="Reviewing"&&x.needs_decision?"awaiting your reply":({Completed:"complete",Reviewing:"in review",Active:"in progress",Attention:"on hold"})[x.state]||x.state;
-    return label+" "+stage+" · "+agentName(P[x.project].lead)+" leading";
+    const ss=state.operations.sprints?.[x.project];
+    const label=x.sprint&&x.sprint===ss?.current?"Sprint "+ss.number:"Assignment";
+    return label+" · "+workspaceUX.stage(x);
   }
   function workHeader(r){
     const label=workLabel(r);
     const job=linked(r);
-    return label?'<a class="chat-work" href="'+(job?window.workDesk.url(job):"#"+esc(r.split(".")[1])+"/assignments")+'">'+esc(label)+'</a>':"";
+    const target=cue(r)?.label==="Needs you"?"#"+chatPath(r):
+      job?window.workDesk.url(job):"#"+r.split(".")[1]+"/assignments";
+    return label?'<a class="chat-work" href="'+esc(target)+'">'+esc(label)+'</a>':"";
   }
   function options(p,r){
     const x=topicAt(r),job=linked(r),channelRoom=r.startsWith("channel."),active=job&&job.state!=="Completed";
@@ -297,14 +300,14 @@ window.talk = (() => {
     return (
       title(
         "Activity",
-        "Workspace events. Open a project’s Assignments for work history.",
+        "Workspace events only. For assignments and sprint results, open Work in a project.",
       ) +
       '<div class="tc-tabs">' +
       [
         ["all", "All updates"],
         ["overnight", "Last 8 hours"],
         ["today", "Last 24 hours"],
-        ["review", "Needs review"],
+        ["review", "Alerts"],
         ["logs", "Technical details"],
       ]
         .map(([id, label]) => link("activity/" + id, label, f === id))
@@ -433,10 +436,10 @@ window.talk = (() => {
     const row=x=>{
       const m=info(x.r),active=room===x.r,pinned=pins.includes(x.r);
       const t=m.last?(day(m.last)===day(Date.now()/1000)?stamp(m.last):new Date(m.last*1000).toLocaleDateString([],{month:"short",day:"numeric"})):"";
-      const preview=cue(x.r)?cue(x.r).label:workLabel(x.r)||(phone&&x.a&&!pinned?(x.a.history?"":x.sub):m.preview?(m.speaker==="captain"?"You":agentName(m.speaker))+": "+m.preview:x.sub);
+      const preview=workLabel(x.r)||(phone&&x.a&&!pinned?(x.a.history?"":x.sub):m.preview?(m.speaker==="captain"?"You":agentName(m.speaker))+": "+m.preview:x.sub);
       return '<div class="ds-entry'+(m.unread?" has-new":"")+(active?" chosen":"")+'" data-stable="'+esc(x.r)+'"><a href="#'+esc(x.r.startsWith("channel.")?chatPath(x.r):x.href)+'" '+(active?'aria-current="page"':'')+'>'+
         (phone&&pinned?glyph("pin"):x.a?avatar(x.a):glyph(x.icon||"message-square"))+
-        '<span><b>'+esc(x.title)+'</b><small>'+(cue(x.r)?statusBadge(cue(x.r)):esc(preview))+'</small></span><span class="ds-meta">'+(t&&!phone?'<time>'+esc(t)+'</time>':'')+badge(x.r)+'</span></a>'+
+        '<span><b>'+esc(x.title)+'</b><small>'+(cue(x.r)&&cue(x.r).label!=="Working"?statusBadge(cue(x.r)):esc(preview))+'</small></span><span class="ds-meta">'+(t&&!phone?'<time>'+esc(t)+'</time>':'')+badge(x.r)+'</span></a>'+
         (phone||x.r===main?"":dbtn("pin",(pinned?"Unpin ":"Pin ")+x.title,"pin",x.r,'aria-pressed="'+pinned+'"'))+'</div>';
     };
     const section=(label,items,fold=false)=>{
@@ -467,26 +470,25 @@ window.talk = (() => {
   }
   function mobilePicker(){
     const p=P[projectId];
-    const picker='<label class="ph-project">'+glyph("layers")+'<strong>'+esc(p?.name||"General")+'</strong>'+glyph("down")+
-      '<select id="ph-project" aria-label="Switch project"><option value="all">General</option>'+
+    const picker='<label class="ph-project">'+glyph("layers")+'<strong>'+esc(p?.name||"Private chats")+'</strong>'+glyph("down")+
+      '<select id="ph-project" aria-label="Switch project"><option value="all">Outside projects</option>'+
       vals(P).filter(x=>x.status!=="archived"||x===p).map(x=>'<option value="'+esc(x.id)+'" '+(x===p?"selected":"")+'>'+esc(projectLabel(x))+'</option>').join("")+'</select></label>';
     const compose=p?.status==="archived"?"":'<button type="button" data-talk="'+(p?"topicNew":"group")+'" data-value="'+esc(projectId)+'" aria-label="'+(p?"New conversation":"New group")+'">'+glyph("write")+'</button>';
     const tools=Array.from(document.querySelectorAll(".tc-head > [data-talk],.tc-head > [data-ops]")).map(el=>el.outerHTML).join("");
-    const extra=(document.querySelector("#tc-scope")?'<button data-mc="shared">Private chat settings</button>':"")+mobileLinks();
-    const actions='<div class="read-mobile">'+reading.controls(room)+
-      '<details><summary>Conversation settings</summary>'+tools+extra+'</details>'+
-      '<details><summary>'+(p&&room.startsWith("channel.")?"Project actions":"Private chats")+'</summary>'+
+    const extra=(document.querySelector("#tc-scope")?'<button data-mc="shared">Private chat settings</button>':"");
+    const actions='<div class="read-mobile">'+reading.controls(room,"quick")+
+      '<details><summary>More chat actions</summary>'+reading.controls(room,"more")+tools+extra+
       projectControls(room.startsWith("channel.")?p:null)+'</details></div>';
     return '<div class="ph-caption"><button type="button" data-mc="close" aria-label="Back to chat">'+ico("chevron-right")+'</button><h2 id="mc-panel-title">Conversations</h2>'+compose+'</div>'+
-      '<div class="ph-content">'+actions+picker+'<label class="ph-search">'+glyph("search")+'<input type="search" id="ph-search" aria-label="Find a conversation or agent" placeholder="Find a conversation or agent"></label>'+
+      '<div class="ph-content">'+picker+mobileLinks()+actions+'<label class="ph-search">'+glyph("search")+'<input type="search" id="ph-search" aria-label="Find a conversation or agent" placeholder="Find a conversation or agent"></label>'+
       '<div id="ph-rows">'+mobileRows("")+'</div></div>';
   }
   function mobileLinks(){
     const p=P[projectId];
     if(!p)return "";
-    const tabs=[["overview","Project details"],["assignments","Work"],...(p.repo?[["issues","Issues"]]:[]),["files","Files"]];
+    const tabs=[["assignments","Work"],...(window.githubDesk.repoOf(p)?[["issues","Issues"]]:[]),["files","Files"]];
     return '<div class="mc-links ph-links">'+tabs.map(([id,name])=>link(p.id+"/"+id,name)).join("")+
-      (route===projectId?'<button data-mc="sections">All project sections</button>':link(p.id,"General"))+'</div>';
+      (route===projectId?'<button data-mc="sections">More</button>':link(p.id,"General"))+'</div>';
   }
   function mobileRefresh(){
     const root=$("#mc-panel[open] #ph-rows");
@@ -516,8 +518,8 @@ window.talk = (() => {
       '<p>'+esc(topicAt(room)?.objective||(room.startsWith("channel.")?"Shared with the project":room.startsWith("dm.")?"Private conversation":"Private group"))+'</p>'+
       people.map(a=>'<a href="#team/'+esc(a.id)+'/overview">'+avatar(a)+esc(agentName(a.id))+'</a>').join("")+
       '<h3>Project</h3>'+more+'<div class="ds-manage">'+head+'</div></div>';
-    const tools='<div class="ds-tabs">'+link(p.id,"Conversations",true)+tab("assignments","Work")+(tabs.some(x=>x[0]==="issues")?tab("issues","Issues"):"")+tab("files","Files")+tab("settings","Settings")+
-      '<span class="grow"></span>'+dbtn("find","Search loaded messages","search")+dbtn("info","Conversation details","info","","aria-controls=ds-info")+'</div>';
+    const tools=window.workDesk.navigation(p,tabs,"conversation",'<span class="grow"></span>'+
+      dbtn("find","Search loaded messages","search")+dbtn("info","Conversation details","info","","aria-controls=ds-info"));
     return '<div class="ds-layout" data-project="'+esc(p.id)+'" data-closed="'+pref.closed+'">'+
       '<div id="ds-side"><div class="ds-project"><label><strong>'+esc(p.name)+'</strong>'+glyph("down")+'<select aria-label="Switch project" id="ds-project">'+vals(P).filter(v=>v.status!=="archived"||v.id===p.id).map(v=>'<option value="'+esc(v.id)+'" '+(v===p?"selected":"")+'>'+esc(projectLabel(v))+'</option>').join("")+'</select></label>'+
       (p.status==="archived"?"":dbtn("compose","New conversation","write",p.id))+'</div><label class="ds-search">'+glyph("search")+'<input id="ds-query" type="search" placeholder="Find a conversation" aria-label="Find a conversation or agent" value="'+esc(sideSearch)+'"></label>'+
@@ -636,7 +638,6 @@ window.talk = (() => {
       return messages();
     }
     const issueRepo=(p.repo||"").trim().replace(/\/$/,"").replace(/\.git$/i,"").match(/^(?:(?:https:\/\/github\.com\/)?jmiedreich-ux\/)?([a-z0-9_.-]+)$/i);
-    const jobs = J.filter((j) => j.project === p.id);
     const tabs = [
       ["conversation","Conversations"+count(total("channel."+p.id+"."))],
       
@@ -652,7 +653,7 @@ window.talk = (() => {
       ...(window.maestroSettings.desktop()?[["settings","Settings"]]:[]),
     ];
     const section=tabs.find(([key])=>key===tab)||tabs[0];
-    const nav = (tab==="assignments"||tab==="issues")?window.workDesk.navigation(p,tabs,tab):
+    const nav = tab!=="conversation"?window.workDesk.navigation(p,tabs,tab):
       '<div class="mc-sections"><button data-mc="sections" type="button">'+section[1]+'<span aria-hidden="true">⌄</span></button>'+
       link("messages/"+p.lead+"/"+p.id,ico("message-square")+" "+esc(A[p.lead].name))+"</div>"+
       '<div class="tc-tabs mc-project-tabs">' +
@@ -662,7 +663,7 @@ window.talk = (() => {
         )
         .join("") +
       "</div>";
-    const head = title(
+    const head = tab!=="conversation"?"":title(
       p.name,
       "Led by " + A[p.lead].name + " · " + p.status,
       link(
@@ -733,12 +734,9 @@ window.talk = (() => {
         body = files(p);
         break;
       default:
-        return overview.replace(
-          '<div class="grid">',
-          nav + '<div class="grid">',
-        );
+        return nav + overview();
     }
-    return (tab==="assignments"||tab==="issues"?"":head) + nav + body;
+    return head + nav + body;
   }
   function personLink(id, pid = "all", selectedId = vals(A)[0]?.id) {
     const a = A[id];
@@ -782,7 +780,7 @@ window.talk = (() => {
     const side =
       '<div class="tc-side">'+action("group","New group")+groupLinks()+'<h3>Direct messages</h3>' +
       people.map((x) => personLink(x.id, "all", a.id)).join("") +
-      "<h3>Project conversations</h3>" +
+      "<h3>Private in a project</h3>" +
       Object.keys(data().rooms)
         .filter((k) => k.startsWith("dm.") && !k.startsWith("dm.all."))
         .map((k) => {
@@ -810,7 +808,7 @@ window.talk = (() => {
     }
     if(wide()&&p)return projectPage(p,"",{r,title:agentName(a.id),sub:"Private · "+(specialist?a.model:a.needsModel?"Choose a model in agent settings":a.role)});
     const scopes =
-      '<select id="tc-scope" aria-label="Conversation context">'+(specialist?"":'<option value="all">General</option>') +
+      '<select id="tc-scope" aria-label="Conversation context">'+(specialist?"":'<option value="all">Outside projects</option>') +
       projects
         .map(
           (x) =>
@@ -819,7 +817,7 @@ window.talk = (() => {
         .join("") +
       "</select>";
     return (
-      title("Messages", "Private conversations with your agents.") +
+      title("Chat", "Private conversations with your agents.") +
       chat(
         r,
         p,
@@ -842,14 +840,14 @@ window.talk = (() => {
         })
         .join("") ||
         empty(
-          "Discuss milestones in Conversation or privately with your Leader.",
+          "Propose a milestone to agree on an outcome. Once approved, you can assign the work here.",
         ),
       action("propose", "Propose milestone", "", "primary"),
     );
   }
   function decisions(p) {
     return panel(
-      "Decision record",
+      "Decisions",
       (data().decisions[p.id] || [])
         .slice()
         .reverse()
@@ -865,18 +863,18 @@ window.talk = (() => {
             "</p>" +
             (x.reason ? "<p>" + esc(x.reason) + "</p>" : "") +
             (!x.milestone && !x.superseded
-              ? action("replace", "Override", x.id)
+              ? action("replace", "Replace decision", x.id)
               : "") +
             "</div>",
         )
         .join("") ||
-        empty("Decisions and milestone approvals will appear here."),
+        empty("Record choices the team should keep in mind. Milestone approvals also appear here."),
       action("decision", "Record decision", "", "primary"),
     );
   }
   function files(p) {
     return panel(
-      "Project documents",
+      "Project files",
       (data().files[p.id] || [])
         .map(
           (x) =>
@@ -890,7 +888,7 @@ window.talk = (() => {
         )
         .join("") ||
         empty(
-          "Keep short text documents here. Files are stored for the Captain and are never run.",
+          "Save text files here for your own reference. To share guidance with agents, use the Library.",
         ),
       action("upload", "Add document", "", "primary"),
     );
@@ -1178,7 +1176,7 @@ window.talk = (() => {
   }
   function deferredPage(project=""){
     const rows=later().filter(x=>!project||x.project===project);
-    const groups=[["Needs attention",x=>x.attention],["With Leader",x=>!x.attention&&x.sent],
+    const groups=[["Due now",x=>x.attention],["With Leader",x=>!x.attention&&x.sent],
        ["Scheduled",x=>!x.attention&&!x.sent&&x.due],["Next sprint",x=>!x.attention&&!x.sent&&x.when==="sprint"],
        ["Someday",x=>!x.attention&&!x.sent&&x.when==="someday"]];
     function card(x){
@@ -1187,12 +1185,12 @@ window.talk = (() => {
       const owner=x.leader?agentName(x.leader):"Me";
       return '<article class="df-card"><small>'+esc(where)+'</small><b>'+esc(owner+" · "+(x.status==="Saved"?laterName(x):x.status))+'</b>'+
         '<p>'+esc((x.system?"Update":agentName(x.author))+" · "+x.preview)+'</p><small>'+esc(day(x.at)+" · "+stamp(x.at))+'</small>'+
-        '<div class="actions">'+action("dfOpen","Original",x.id)+
+        '<div class="actions">'+action("dfOpen","Open original",x.id)+
         (x.sent?action("dfReply","Follow-up",x.id):action("dfEdit","Change",x.id)+
          (!x.attention?action("dfNow",x.leader?"Ask now":"Bring forward",x.id):""))+
         action("dfDone",x.sent?"Clear":"Done",x.id)+'</div></article>';
     }
-    return (project?"":title("Deferred","Reminders and private Leader follow-ups."))+
+    return (project?'<h2 class="ux-section-title">Deferred</h2>':title("Deferred","Reminders and private Leader follow-ups."))+
       (rows.length?groups.map(([label,test])=>{const items=rows.filter(test);
         return items.length?panel(label+(label==="Next sprint"?" · Review at planning":""),items.map(card).join("")):"";}).join(""):empty("Nothing deferred here. Choose Remind me from a message’s ••• menu."));
   }
@@ -1313,7 +1311,7 @@ window.talk = (() => {
       : `<div id="tc-reply"></div><form id="tc-form" data-stable="${esc(thread)}"><div id="tc-suggest" role="listbox" aria-label="Participants" hidden></div>${desktop&&publicRoom?dbtn("mention","Mention a participant","message-square"):""}<textarea aria-controls="tc-suggest" aria-autocomplete="list" aria-expanded="false" aria-label="${topic ? "Message conversation" : "Message"}" rows="2" required placeholder="${thread ? "Reply in thread" : publicRoom ? (group?"Message group":topic?"Message conversation":"Message project") : "Write to " + esc(agent.name)}"></textarea><div class="row"><div class="actions"><select name="intent" aria-label="Intent"><option>Discuss</option><option>Suggest</option></select></div><button class="primary" aria-label="Send" type="submit">${desktop?glyph("send"):"Send"}</button></div><small>${hint}</small></form>`;
     const toolbar=options(p,r)+(publicRoom?filterButton()+(group?action("participants","Members"):""):"")+
       (r.endsWith(".general")?action("tidy","Hide read history"):"");
-    return `<div class="tc-shell" data-stable="${esc(r)}" data-kind="${kind}">${left||""}<div class="tc-chat"><div class="tc-head">${desktop?dbtn("list","Toggle conversation list","list","","aria-controls=ds-side aria-expanded="+!deskPrefs().closed):""}<div class="grow"><h2>${esc(name)}</h2><small>${esc(sub)}</small>${desktop?workHeader(r):""}</div>${extra}${desktop?deskHeader(p,toolbar):'<details class="read-wide"><summary>Chat actions</summary>'+reading.controls(room)+projectControls(kind==="channel"?p:null)+'</details>'+toolbar}</div><div id="topic-live" role="status">${topic?.working?.length?esc(topic.working.filter(v=>!v.toLowerCase().endsWith("queued")&&!v.includes("is responding")).join(" · ")):""}</div><div id="tc-thread"></div><div class="tc-new"><button id="tc-latest" type="button" data-talk="latest" hidden>New messages ↓</button></div><div id="tc-log" aria-label="Messages" role="log"></div>${form}</div>${right}</div>`;
+    return `<div class="tc-shell" data-stable="${esc(r)}" data-kind="${kind}">${left||""}<div class="tc-chat"><div class="tc-head">${desktop?dbtn("list","Toggle conversation list","list","","aria-controls=ds-side aria-expanded="+!deskPrefs().closed):""}<div class="grow"><h2>${esc(name)}</h2><small>${esc(sub)}</small>${desktop?workHeader(r):""}</div>${extra}${desktop?deskHeader(p,toolbar):'<details class="read-wide"><summary aria-label="Chat actions">Chat actions</summary><div>'+reading.controls(room)+projectControls(kind==="channel"?p:null)+(wide()?toolbar:"")+'</div></details>'+(wide()?"":toolbar)}</div><div id="topic-live" role="status">${topic?.working?.length?esc(topic.working.filter(v=>!v.toLowerCase().endsWith("queued")&&!v.includes("is responding")).join(" · ")):""}</div><div id="tc-thread"></div><div class="tc-new"><button id="tc-latest" type="button" data-talk="latest" hidden>New messages ↓</button></div><div id="tc-log" aria-label="Messages" role="log"></div>${form}</div>${right}</div>`;
   }
   function speakerColor(id){
     const a=person(id);
@@ -1571,7 +1569,7 @@ window.talk = (() => {
     window.chatView.dock();
     mobileRefresh();
     const liveCaption=$(".mc-title small");
-    if(liveCaption&&workLabel(room))liveCaption.textContent=workLabel(room);
+    if(liveCaption&&room.startsWith("channel.")&&P[projectId])liveCaption.textContent=[P[projectId].name,workLabel(room)].filter(Boolean).join(" · ");
     const desktopTitle=$(".ds-layout .tc-head .grow");
     if(desktopTitle){
       desktopTitle.querySelector(".chat-work")?.remove();
@@ -2058,7 +2056,7 @@ window.chatView = (() => {
   let preferred;
   try { preferred = localStorage.getItem("maestro.theme"); } catch {}
   function applyTheme() {
-    doc.dataset.theme = preferred || (narrow.matches||find(".ds-layout") ? "dark" : "light");
+    doc.dataset.theme = preferred || (narrow.matches ? "dark" : "light");
     document.querySelectorAll('[data-mc="theme"]').forEach(b => b.outerHTML = themeButton());
   }
   applyTheme();
@@ -2122,7 +2120,7 @@ window.chatView = (() => {
     if(typeof e.data?.route==="string"&&(/^[a-f0-9]+(?:\/conversation\/(general|[a-f0-9]+)(?:\/focus\/[a-f0-9]+)?)?$/.test(e.data.route)||/^messages\/(?:group\/[a-f0-9]+|[a-z0-9_-]+\/(all|[a-f0-9]+))(?:\/focus\/[a-f0-9]+)?$/.test(e.data.route)))location.hash=e.data.route;
   });
   function more(){
-    const links=["library","home","machines","health"].map(key=>find('#nav a[href="#'+key+'"]')?.outerHTML||"").join("");
+    const links=["home","library","machines","health","activity"].map(key=>find('#nav a[href="#'+key+'"]')?.outerHTML||"").join("");
     const n=(state.talk.alerts?.length||0)+(window.maestroSession?.count()||0);
     sheet("More",iphoneButton()+(n?'<button data-talk="alerts">Needs you · '+n+'</button>':"")+'<div class="mc-links">'+links+'</div>'+primaryButton()+
       '<button data-mc="theme-mode">'+(doc.dataset.theme==="dark"?"Use light mode":"Use dark mode")+'</button><button data-mc="logout">Sign out</button>');
@@ -2236,7 +2234,7 @@ window.chatView = (() => {
     if (state) paint();
   });
   function setup(thread) {
-    if(!preferred&&doc.dataset.theme!==(narrow.matches||find(".ds-layout")?"dark":"light"))applyTheme();
+    if(!preferred&&doc.dataset.theme!==(narrow.matches?"dark":"light"))applyTheme();
     const kind=find(".tc-shell")?.dataset.kind;
     const shared=kind==="channel"||kind==="group";
     const direct=narrow.matches && (shared || route==="messages"&&!!find("#tc-scope"));
@@ -2258,7 +2256,8 @@ window.chatView = (() => {
     const title = find(".tc-head h2").textContent;
     const scope = find("#tc-scope");
     const indicator=find('.tc-head [data-talk="filterAgents"]')?.textContent;
-    const context = window.talk.workLabel(window.talk.currentRoom())||(shared?(kind==="group"?"Group · "+(P[state.talk.groups?.[location.hash.split("/")[2]]?.project]?.name||"General"):(P[route]?.name||"Project conversation")):(scope.value === "all" ? "General" : scope.selectedOptions[0].textContent));
+    const work=window.talk.workLabel(window.talk.currentRoom());
+    const context = (shared?(kind==="group"?"Group · "+(P[state.talk.groups?.[location.hash.split("/")[2]]?.project]?.name||"General"):(P[route]?.name||"Project conversation")):(scope.value === "all" ? "Private chat" : "Private · "+scope.selectedOptions[0].textContent))+(work?" · "+work:"");
     head.insertAdjacentHTML("afterbegin",
       '<button type="button" class="mc-title" data-mc="switch" aria-label="Conversation actions and list" aria-haspopup="dialog"><span>'+esc(title)+icon("down")+'</span>'+
       (context?'<small>'+esc(context+(indicator?.startsWith("Filter")?" · "+indicator:""))+'</small>':"")+'</button>');
@@ -2307,7 +2306,7 @@ window.chatView = (() => {
     if (!doc.classList.contains("mc-shared") && empty && loaded && find("#tc-form") && !find("#tc-thread button")) {
       empty.className="mc-welcome";
       empty.innerHTML = find(".brand svg").outerHTML +
-        '<h1>How can I help?</h1>';
+        '<h1>Start a conversation</h1>';
     }
   }
   function settings() {

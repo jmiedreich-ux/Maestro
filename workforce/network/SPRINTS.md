@@ -22,4 +22,21 @@ The deployment launcher enables network.github_link.enabled only on the producti
 
 The Captain sets the default in More → Primary Leader when multiple Leaders are enabled, or from a Leader profile in Workforce. Changing it affects general chat, new projects and proposal defaults. Current projects, drafts and explicit conversation links retain their recipients. The default conveys no additional authority. If unavailable because of a role change or revocation, another enabled Leader is selected when possible.
 
-On mobile, tap the name to switch conversations and tap message text for actions. The project section selector opens project tools. More includes Library, Overview, theme and sign out. Pending approvals and proposed roadmap items share a badge.
+Tap the conversation title on mobile to switch conversations or go to Work, Issues, Files or More. Tap a message to act on it. The bottom More menu includes Library, Home, theme and sign out. The Approvals count includes proposed milestones.
+
+## Workforce Server 2.12.0
+
+The UX sprint followed a developer returning to a project, investigating work and changing the instructions a team uses. The starting point was 2.11.0.
+
+| Task | What got in the way | Change and check |
+| --- | --- | --- |
+| Decide what needs attention | Old execution attempts inflated the review count. The same assignment appeared to be blocked, running and in review. | Home separates decisions, approvals and work. Compare the project count with Work and follow the current assignment to its last attempt. |
+| Keep a conversation going | Project links varied by section. Phone actions displaced the conversation list. | Use one set of project destinations and a compact phone picker. Go from a shared topic to Work and back. Check that a private chat cannot become the shared destination. |
+| Move from an issue to work | Similar actions opened forms with different timing choices. | Check the linked issue, scope, conversation and explicit start choice before saving. Opening the form starts nothing. |
+| Understand an agent | Jobs from past attempts could signal a present problem. A slow skill dialog could appear on another page. | Compare online state, current work and history. Leave the profile during loading and check the next page stays usable. |
+| Set instructions | Ownership and the way back were easy to lose. | Follow project instructions to the selected agent’s effective context and back, with an unsaved draft. Verify that system settings stay on desktop. |
+| Review knowledge | Generated filenames hid the subject. Files and skills shared filters. | Search the problem, read the source and return. Check that the file query stays with Files. |
+| Check a machine | Service names lacked purpose. Two invitation controls appeared together. | Trace a service to workspace alerts or a machine to its runtime. Keep a single invitation action. |
+| Recover and keep working | Narrow forms, distant actions and unclear feedback slowed recovery. | Check login after reconnect, the primary action in a short viewport, keyboard focus and edits during refresh. |
+
+The review used an isolated workspace copy and Chromium at desktop and phone sizes. Physical iPhone behavior and native assistive technology require separate device verification. The matching Windows Runtime and Companion remain at 0.8.0.

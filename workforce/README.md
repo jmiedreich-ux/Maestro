@@ -1,4 +1,14 @@
-# Maestro Workforce Server 2.11.0
+# Maestro Workforce Server 2.12.0
+
+## Pick up work
+
+Start in **Home**. A question under **Needs you** takes you to the Leader’s message. **Ready to review** lists pending approvals and milestones. **Current work** opens the assignment and its evidence. A stopped attempt can belong to an assignment that is still in review.
+
+On desktop, use **Jump to** or press **Ctrl K** (**⌘ K** on Mac). Type part of a project, person, conversation, assignment or tool name. Use the arrow keys and Enter to open a result or Escape to return. Expand the navigation rail for project shortcuts. Maestro remembers the rail width on this device.
+
+In a project, use **Conversations** to return from **Work** or **Issues**. On a phone, tap the conversation title to switch conversations, summarize, mark messages read or open project tools. **More** opens secondary sections. **More chat actions** is for the current discussion.
+
+Open **Library** to find shared documents, skills, components and experience. Search a decision by its subject or original filename. Open a document to read it, check its source and see the reviews. **System Health** shows services, machine connections and provider usage. Choose **Machines & tools → Manage** to change a runtime.
 
 ## Desktop settings
 
