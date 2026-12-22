@@ -50,6 +50,7 @@ selected sources. Flag genuine contradictions, including changes that would undo
 an earlier decision. Do not silently resolve those on the owner's behalf. A gap or
 style preference is not a conflict. Include a "conflicts" array in the same JSON object.
 For each conflict use {"source":"S1","quote":"short exact passage copied from that source",
+"passage":"short exact passage from the current text, proposed edit or request",
 "explanation":"what clashes, why it matters and what the owner could change"}.
 Cite the actual source ID. Return [] when none are found. Keep note useful and brief.
 Explain the issue directly. Avoid technical labels, identifiers and references to
@@ -57,7 +58,7 @@ JSON or arrays in the explanation, note and draft. Keep each conflict to two sho
 Return JSON only, without Markdown fences around the object."""
 
 
-def read_conflicts(result, sources):
+def read_conflicts(result, sources, passages=()):
     by_id = {s["id"]: s for s in sources}
     flags = result.get("conflicts")
     check(isinstance(flags, list), "The model skipped the conflict check. Try again.")
@@ -67,11 +68,16 @@ def read_conflicts(result, sources):
         ref = by_id.get(str(flag.get("source")))
         explanation = field(flag, "explanation", 2000)
         quote = flag.get("quote")
+        passage = flag.get("passage")
+        if not isinstance(passage, str) or not passage.strip() or not any(
+            isinstance(text, str) and passage.strip() in text for text in passages
+        ):
+            passage = ""
         # Always display the server's text, even if the model misquoted a passage.
         if ref:
             verified = isinstance(quote, str) and quote.strip() and quote.strip() in ref["text"]
             found.append(dict(source=ref["id"], label=ref["label"], explanation=explanation,
-                              quote=quote.strip() if verified else ""))
+                              quote=quote.strip() if verified else "", passage=passage.strip()))
         else:
             found.append(dict(source="", label="Source could not be verified", explanation=explanation, quote=""))
     return found
@@ -152,8 +158,8 @@ async def suggest(store, data, context, sources):
     if reply.startswith("```") and reply.endswith("```"):
         reply = reply.partition("\n")[2][:-3]
     result = json.loads(reply)
-    conflicts = read_conflicts(result, sources)
     draft, note = result.get("draft") or "", result.get("note") or ""
+    conflicts = read_conflicts(result, sources, (text, request, draft))
     check(isinstance(draft, str) and isinstance(note, str) and "\0" not in draft,
           "The suggestion was unreadable. Try again.")
     if mode == "leadership":

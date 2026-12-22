@@ -6,11 +6,6 @@ window.maestroSettings=(()=>{
   const desktop=()=>desktops.matches;
   const parts=()=>location.hash.slice(1).split("/");
   const entries=Object.entries;
-  const count=o=>Object.keys(o||{}).length;
-  const projectURL=p=>"#"+p.id+"/settings";
-  const agentURL=a=>"#team/"+a.id+"/settings";
-  const hostFor=a=>state.machines?.find(h=>h.cli_agents?.includes(a.id)||h.agents?.includes(a.id));
-  const agentModel=a=>a.needsModel?"Choose a model":[a.model||a.runtime,a.reasoning||a.level||a.effort].filter(Boolean).join(" · ");
   const navigate=(url,text)=>'<a class="pf-go" href="'+esc(url)+'">'+esc(text)+ico("chevron-right")+'</a>';
   const action=(name,text,id="",cls="link")=>'<button type="button" class="'+cls+'" data-pref="'+name+'" data-key="'+esc(id)+'">'+esc(text)+'</button>';
   const row=(label,detail,end="",icon="")=>'<div class="pf-row">'+(icon?'<span class="pf-icon">'+ico(icon)+'</span>':"")+
@@ -50,85 +45,16 @@ window.maestroSettings=(()=>{
       sections.map(([id,text,icon])=>'<a href="'+esc(root+(id?"/"+id:""))+'" '+(id===active[0]?'aria-current="page"':'')+'>'+ico(icon)+esc(text)+'</a>').join("")+footer+
       '</nav><div class="pf-content">'+active[3]()+'</div></div>';
   }
-  function workspace(){
-    if(!desktop())return "";
-    return title("Settings","Manage workspace defaults and find project, agent and machine settings.")+
-      layout("#settings",[
-        ["","Overview","layout-dashboard",overview],
-        ["leadership","Leadership","users",()=>leadership("")],
-        ["writing","Help with AI","pencil",writing],
-        ["models","Available models","orbit",()=>network.settings()],
-        ["work","Work & reviews","list-checks",()=>work("")],
-        ["source","Source checks","box",source],
-        ["guidance","Documents","book-open",guidance],
-      ],parts()[1],"Workspace",'<h3>Manage elsewhere</h3><a href="#projects">'+ico("folder-kanban")+'Projects</a><a href="#team">'+ico("users")+'Workforce</a><a href="#machines">'+ico("plug")+'Machines</a>');
-  }
-  const picker=(id,name,items,chosen)=>'<label>'+esc(name)+'<select id="'+id+'">'+items.map(a=>
-    '<option value="'+esc(a.id)+'" '+(a.id===chosen?.id?"selected":"")+'>'+esc(a.name)+'</option>').join("")+'</select></label>';
-  function overview(){
-    const [,,pid,aid]=parts(),projects=vals(P).filter(x=>x.status!=="archived");
-    const p=projects.find(x=>x.id===pid)||projects[0];
-    const team=(p?p.team.map(id=>A[id]).filter(Boolean):vals(A)).concat(state.specialists||[]);
-    const a=team.find(x=>x.id===aid)||team.find(x=>x.id===p?.lead)||team[0];
-    const h=a&&hostFor(a),tool=a&&network.agentCLI(a);
-    const own=h?.runtime_settings?.agents?.[a?.id]?.[tool];
-    const n=count(p&&ops().policies?.[p.id]);
-    const runtime=h&&network.availableCLIs(h).includes(tool)&&h.cli_agents?.includes(a.id);
-    const choose='<div class="pf-picks">'+(p?picker("pf-project","Project",projects,p):"")+(a?picker("pf-agent","Agent",team,a):"")+'</div>';
-    return intro("What applies here?","Pick a project and agent to see their current settings. Changing this view won’t change their work.")+
-      card("",choose+
-      row("Workspace","Sets the available models and the default rules for assignments and reviews.",navigate("#settings/work","Work defaults"),"layers")+
-      row("Leadership","Set how Leaders delegate, follow up and check results.",navigate("#settings/leadership","Leadership"),"users")+
-      row("Help with AI","Choose which model helps you edit documents and check for conflicts.",navigate("#settings/writing","Writing help"),"pencil")+
-      (p?row(p.name,n?n+" custom work "+(n===1?"setting":"settings")+". Other values follow workspace defaults.":"Uses workspace work defaults. Team instructions and Leader Rules belong to this project.",navigate(projectURL(p),"Project settings"),"folder-kanban"):"")+
-      (a?row(a.name,[a.role,agentModel(a)].filter(Boolean).join(" · "),navigate(agentURL(a),"Agent settings"),"users"):"")+
-      (h?row(h.name,runtime?tool+" · "+(count(own)?count(own)+" agent "+(count(own)===1?"override":"overrides")+". Other values follow this machine.":"Uses machine defaults for this tool."):"Tool availability and connections are managed on this machine.",navigate(runtime?network.cliLink(h,a.id,tool):"#machines",runtime?"Runtime settings":"Machines"),"plug"):""))+
-      card("Which setting wins?",'<div class="pf-pair"><div><b>Work rules</b><p>A project follows the workspace until you change a value in Project Settings. Choose Inherit to follow future changes again.</p></div><div><b>Tool settings</b><p>A machine supplies defaults for its tools. An agent can override individual values on that machine. The agent’s profile sets its usual model and effort.</p></div></div>'+
-      row("Instructions work together","Agents receive their role and the project brief. Only the project Leader gets the extra Leader Rules.",navigate("#settings/guidance","Explore documents")));
-  }
-  document.addEventListener("change",e=>{
-    if(e.target.id==="pf-project")location.hash="settings/overview/"+e.target.value;
-    if(e.target.id==="pf-agent")location.hash="settings/overview/"+($("#pf-project")?.value||"")+"/"+e.target.value;
-  });
-  function project(p){
-    if(!desktop())return "";
-    const url=projectURL(p),lead=A[p.lead],key="project."+p.id, rules=ops().leader_rules?.[p.id]?.text;
-    const editable=p.status!=="archived";
-    const brief=()=>intro("Project settings","Changes here apply to "+p.name+" only. Your other projects keep their settings.")+
-      card("Project brief",row("Objective",p.goal||"No objective set.")+row("Repository",p.repo||"No repository linked.")+
-        row("Team instructions",p.rules||"No extra instructions. Everyone receives the project objective.")+
-        row("Project notes",p.notes||"No project notes yet."),editable?btn("edit","Edit project","pencil","link",p.id):"")+
-      card("Source access",row(ops().system?.read_only_projects.includes(p.id)?"Read only":"Project permissions",
-        "Controls whether Maestro can accept source changes through assignments. Repository and machine permissions still apply.",editable?action("access","Change",p.id):""))+
-      card("Project team",p.team.map(id=>A[id]).filter(Boolean).map(a=>row(a.name,(a.id===p.lead?"Leader":a.role)+" · "+agentModel(a),navigate(agentURL(a),"Agent settings"))).join(""));
-    const leader=()=>intro("Leader Rules","Optional guidance for "+lead.name+" on this project. These instructions sit alongside the team rules. They don’t change tool permissions.")+
-      card(lead.name+" · "+p.name,rules?prose(rules):'<p>No additional rules. The Leader decides how to organize the work.</p>',editable?action("edit",rules?"Edit rules":"Add rules",key):"")+
-      note("Maestro keeps these rules in this Leader’s project folder. Clear the text to remove them. A different Leader has a separate file.");
-    return layout(url,[["","General","folder",brief],["leadership","Leadership","users",()=>leadership(p.id)],["leader","Leader Rules","book-open",leader],
-      ["work","Work overrides","list-checks",()=>work(p.id)]],parts()[2],"Project settings",'<h3>Inherited from</h3>'+navigate("#settings/work","Workspace"));
-  }
+  // The desktop settings frame is shared by all three entry points.
+  function workspace(){return note("Open Settings from the desktop menu.");}
+  function project(){return note("Open project settings on desktop.");}
   const handbookHelp="Your shared notes for the workspace. Specialist reviews can use the opening section. For instructions a project team needs in chat, use the project’s team instructions.";
   function handbook(){
     return title("Workspace handbook",handbookHelp,desktop()?btn("handbook","Edit Markdown","pencil","primary"):"")+
       card("",prose(state.handbook||"Add working agreements or quality expectations for the team."));
   }
   function editHandbook(){
-    if(!desktop())return;
-    const initial=state.handbook||"";
-    editor("Workspace handbook",'<div data-guide="handbook" class="pf-editor pf-system"><small>'+esc(handbookHelp)+'</small>',initial,8000,async body=>{
-      const current=await network.request("GET","workspace");
-      if((current.handbook||"")!==initial)throw Error("The handbook changed. Copy your draft and reopen the handbook before saving.");
-      await save("handbook",{text:body});
-    });
-  }
-  function agent(a){
-    if(!desktop())return "";
-    const h=hostFor(a),k=network.agentCLI(a);
-    const runtime=h&&h.cli_agents?.includes(a.id)&&network.availableCLIs(h).includes(k);
-    const n=runtime?count(h.runtime_settings.agents[a.id]?.[k]):0;
-    return card("Instructions & defaults",row("Role guide","Responsibilities for "+a.name+" across projects. A role change replaces this guide.",action("read","View guide","role."+a.id))+
-      (runtime?row(h.name+" · "+k,n?n+" custom values for this agent. Everything else follows the machine.":"This agent follows the machine’s tool settings.",navigate(network.cliLink(h,a.id,k),"Runtime settings")):"")+
-      vals(P).filter(p=>p.status!=="archived"&&p.team.includes(a.id)).map(p=>row(p.name,a.id===p.lead?"Delegation, follow-up and completion":"Team instructions",a.id===p.lead?navigate(projectURL(p)+"/leadership","Leadership")+navigate(projectURL(p),"Project settings"):navigate(projectURL(p),"Project settings"))).join(""));
+    if(desktop())location.hash="settings/handbook";
   }
   function writing(){
     const helper=ops().writing;
@@ -188,61 +114,6 @@ window.maestroSettings=(()=>{
     return '<div class="pf-lead-preview"><b>'+esc(def.heading)+'</b><p>'+esc(def.intro)+'</p><ul>'+
       active.map(v=>'<li>'+esc(v.instruction)+'</li>').join("")+'</ul></div>';
   }
-  function leadership(pid){
-    const p=P[pid],def=ops().leadership,local=def.choices[pid]||{},values=leadershipValues(def,pid,local);
-    const name=p?A[p.lead].name:"project Leaders",editable=!p||p.status!=="archived";
-    const assigned=values.some(v=>v.instruction);
-    const controls=editable?'<div class="pf-lead-controls">'+
-      (!assigned?action("suggest","Preview suggestions",pid):"")+action("leadership","Edit preferences",pid,"primary")+'</div>':"";
-    const rows=values.map(v=>row(v.f.label,v.f.question,'<div class="pf-value"><b>'+esc(v.label)+'</b><small>'+esc(v.from)+'</small></div>')).join("");
-    return intro("Leadership",p?"Guide how "+name+" leads "+p.name+". These preferences follow the project if its Leader changes.":
-      "Choose how project Leaders handle approved work. Each project can change individual preferences.")+
-      card(p?name+" · "+p.name:"Workspace defaults",rows,controls)+
-      (assigned?card("What "+name+" will receive",leadershipPreview(def,values)):leadershipPreview(def,values))+
-      note("Saved preferences guide the Leader from the next project turn. They leave permissions, models and sprint approvals unchanged.")+
-      (p?row("Leader Rules","Write additional instructions for "+name+" on this project.",navigate(projectURL(p)+"/leader","View rules"))+
-        row("Workspace defaults","Changes here take priority over the workspace for this project.",navigate("#settings/leadership","View defaults")):
-        row("Project preferences","To make an exception, open the project and choose Settings → Leadership.",navigate("#projects","Projects")));
-  }
-  function editLeadership(pid,suggested){
-    const o=ops(),def=o.leadership,p=P[pid],choices=def.choices[pid]||{};
-    if(pid&&(!p||p.status==="archived"))return;
-    const name=p?A[p.lead].name:"project Leaders";
-    const inputs=entries(def.fields).map(([id,f])=>{
-      const inherited=f.choices[def.choices[""]?.[id]]?.[0]||"Leader decides";
-      const options=[["",pid?"Workspace · "+inherited:"Leader decides"],
-        ...(pid?[["none","Leader decides on this project"]]:[]),
-        ...entries(f.choices).map(([key,[text]])=>[key,text])];
-      return '<div class="pf-lead-choice"><label for="lead-'+id+'">'+esc(f.label)+'</label><select id="lead-'+id+'" name="'+id+'">'+
-        options.map(([k,text])=>'<option value="'+k+'">'+esc(text)+'</option>').join("")+'</select>'+
-        '<small data-explain="'+id+'"></small></div>';
-    }).join("");
-    show("Leadership preferences",'<div class="pf-system pf-lead-form"><p>'+esc(p?p.name+" · "+name:"Workspace · All project Leaders")+
-      '</p><div class="pf-lead-controls"><button type="button" class="link" id="lead-ai">✦ Help with AI</button><button type="button" class="link" id="lead-suggest">Try suggested choices</button>'+
-      '<button type="button" class="link" id="lead-clear">'+(pid?"Use workspace for all":"Clear all choices")+'</button></div>'+
-      '<p class="pf-lead-hint">Each selection previews the instruction. Changes take effect only after saving.</p>'+inputs+
-      '<details><summary>Preview all instructions</summary><div id="lead-preview"></div></details></div>',"Save preferences",async()=>{
-        await api({action:"leadership",project:pid,leader:p?.lead,version:o.revision,choices:read()});
-        await finish("Leadership preferences saved for "+(p?p.name:"the workspace")+".");
-      });
-    const form=modal.querySelector("form"),ids=Object.keys(def.fields);
-    const read=()=>Object.fromEntries(ids.map(id=>[id,form.elements.namedItem(id).value]).filter(([,v])=>v));
-    function update(){
-      const values=leadershipValues(def,pid,read());
-      for(const v of values)form.querySelector('[data-explain="'+v.id+'"]').textContent=v.instruction||"No additional instruction.";
-      form.querySelector("#lead-preview").innerHTML=leadershipPreview(def,values);
-    }
-    function populate(source){
-      for(const id of ids)form.elements.namedItem(id).value=source[id]||"";
-      update();
-    }
-    form.onchange=update;
-    form.querySelector("#lead-ai").onclick=()=>window.maestroWriting.leadership(form,read(),
-      values=>leadershipValues(def,pid,values).map(v=>v.f.label+" · "+v.label).join("\n\n"),populate,pid);
-    form.querySelector("#lead-suggest").onclick=()=>populate(def.suggested);
-    form.querySelector("#lead-clear").onclick=()=>populate({});
-    populate(suggested?def.suggested:choices);
-  }
   const policies={
     projects:["Projects per agent","How many projects an agent can work on at once. Its profile can also limit this."],
     parallel:["Workers per assignment","How many agents can work on one assignment at the same time."],
@@ -262,18 +133,19 @@ window.maestroSettings=(()=>{
   function work(pid){
     const cfg=ops().system;
     const group=keys=>keys.map(key=>{
-      const {value,from,custom}=resolved(pid,key);
-      return row(policies[key][0],policies[key][1],'<div class="pf-value"><b>'+esc(display(value))+'</b><small>'+from+'</small></div>'+
+      const {value,parent,from,custom}=resolved(pid,key);
+      const detail=policies[key][1]+(custom?" Restoring "+(pid?"the workspace choice":"the default")+" would give "+display(parent)+".":"");
+      return row(policies[key][0],detail,'<div class="pf-value"><b>'+esc(display(value))+'</b><small>'+from+'</small></div>'+
         (!pid||P[pid].status!=="archived"?action("policy",custom?"Edit":"Change",key):""));
     }).join("");
-    return intro(pid?"Work overrides":"Work & reviews",pid?"Each value follows the workspace until you override it here. Inherit removes only that override.":"These defaults apply to assignments. They don’t set a time limit on conversations or direct the Leader’s decisions.")+
-      (!pid&&cfg?card("Workspace rules",row("Assignments per project","Applies separately to every project.",'<b>'+display(cfg.assignments_per_project)+'</b>')+
-        row("Review timeout","Time allowed for an independent review or skill test.",'<b>'+cfg.review_seconds+' seconds</b>')+
+    return intro("Work & reviews",pid?"This project follows the workspace until you change an individual value.":"Set shared limits and choose the starting values for new work. These limits do not apply to ordinary chat.")+
+      (cfg?card("Workspace only",row("Assignments per project","Counts distinct assignments running inside each project.",'<b>'+display(cfg.assignments_per_project)+'</b>')+
+        row("Review timeout","Applies to independent reviews and skill tests.",'<b>'+(cfg.review_seconds%60===0?cfg.review_seconds/60+' minutes':cfg.review_seconds+' seconds')+'</b>')+
         row("Advisory roles",cfg.advisory_roles.join(", ")||"None")+
-        row("Leader actions","Commands available in conversations with the Captain.",'<b>'+cfg.leader_actions.length+' enabled</b>'),action("system","Edit rules")):"")+
-      card("Assignment capacity",group(["projects","parallel","assignments"]))+
-      card("Temporary models",group(["routing","allowed","escalate","effort"]))+
-      row("Saved assignment settings","The file records explicit choices here. Omitted values follow the level above.",action("read","View file","execution."+pid));
+        row("Leader actions","Commands available in conversations with the Captain.",'<b>'+cfg.leader_actions.length+' enabled</b>'),
+        pid?navigate("#settings/work","Workspace rules"):action("system","Edit rules")):note("Workspace rules are unavailable. No values were reset."))+
+      card("Assignment capacity · "+(pid?"Project choices":"Projects can override"),group(["projects","parallel","assignments"]))+
+      card("Temporary models · "+(pid?"Project choices":"Projects can override"),group(["routing","allowed","escalate","effort"]));
   }
   const numeric=(name,label,value,min=0)=>'<label>'+esc(label)+'<input type="number" step="1" name="'+name+'" required min="'+min+'" value="'+Number(value)+'"></label>';
   function changePolicy(key){
@@ -311,15 +183,16 @@ window.maestroSettings=(()=>{
   ];
   function source(){
     const cfg=ops().source;
-    return intro("Source checks","These checks apply when the server verifies a source handoff. They don’t change an agent’s Git permissions or run on every local edit.")+
-      (cfg?card("File and verification limits",sourceFields.map(([k,name,desc])=>row(name,desc,"<b>"+display(cfg[k])+"</b>")).join(""),action("source","Edit checks")):note("This file needs attention. Open Source check.md to review its settings block."))+
-      row("Source check.md","The controls above and the settings block in this file change the same values.",action("read","View file","Source check"));
+    return intro("Source checks","Workspace only. These checks run when the server verifies a source handoff. They leave Git permissions unchanged.")+
+      (cfg?card("File and verification limits",sourceFields.map(([k,name,desc])=>row(name,desc,"<b>"+esc(display(cfg[k]))+"</b>")).join(""),action("source","Edit checks")):
+        note("Source checks could not be read. The existing configuration has been left intact. Restore the last valid settings before editing."));
   }
   const commands={schedule:"Queue new work",defer:"Move existing work",begin:"Begin work",resume:"Resume work",relay:"Pass instructions to a session",start_sprint:"Start the next sprint",close:"Close a conversation"};
   const fence=String.fromCharCode(96).repeat(3);
   async function changeRules(mode,pid){
+    const at=location.hash;
     const doc=await documentFor(mode==="source"?"Source check":"System");
-    if(!desktop())return;
+    if(!desktop()||location.hash!==at)return;
     const parts=doc.body.split(fence),cfg=JSON.parse(parts[1].slice(5));
     let form,name;
     if(mode==="source"){
@@ -333,7 +206,7 @@ window.maestroSettings=(()=>{
       name="Workspace rules";
       form=numeric("assignments_per_project","Assignments per project",cfg.assignments_per_project)+'<small>Zero removes this limit.</small>'+
         numeric("review_seconds","Review timeout in seconds",cfg.review_seconds,1)+
-        field("advisory_roles","Advisory roles, one per line",cfg.advisory_roles.join("\n"),true,true)+
+        '<fieldset><legend>Advisory roles</legend>'+Array.from(new Set([...cfg.advisory_roles,...vals(A).map(a=>a.role),...(state.specialists||[]).map(a=>a.role)]),r=>check("advisory_roles",r,esc(r),cfg.advisory_roles.includes(r))).join("")+'</fieldset>'+
         '<small>These roles can advise and review work. They are excluded from execution assignments.</small><h3>Leader actions</h3><small>Commands available in conversations with the Captain.</small>'+
         doc.actions.map(id=>check("command",commands[id]||id,esc(id),cfg.leader_actions.includes(id))).join("");
     }
@@ -345,7 +218,7 @@ window.maestroSettings=(()=>{
         cfg.read_only_projects=[...ids];
       }else{
         cfg.leader_actions=f.getAll("command");
-        cfg.advisory_roles=d.advisory_roles.split(/\r?\n/).map(t=>t.trim()).filter(Boolean);
+        cfg.advisory_roles=f.getAll("advisory_roles");
         cfg.assignments_per_project=Number(d.assignments_per_project);
         cfg.review_seconds=Number(d.review_seconds);
       }
@@ -368,15 +241,6 @@ window.maestroSettings=(()=>{
     key.startsWith("role.")?["Role guide","Created from the agent’s role. The agent receives it as guidance. Assigning a new role replaces this file."]:
     key.startsWith("project.")?["Leader Rules","Private to this project’s Leader. Maestro creates the file with no extra rules. Clear the text to remove your instructions."]:
     ["Assignment settings","Generated from saved work settings. Omitted values are inherited. Change individual values in Work settings."]);
-  function guidance(){
-    const list=keys=>keys.map(key=>row(...docs[key],action("read","Read",key))).join("");
-    return intro("Documents","Maestro keeps instructions and settings as Markdown files on the server. A missing guide starts from a template the first time it’s needed. Save a change once and the next reader gets it.")+
-      card("What an agent receives",row("Role and memory","Each agent starts with a role guide and personal memory. The profile controls its role and memory. You can edit the guide under the agent’s Settings.",navigate("#team","Workforce"))+
-        row("Project brief","Maestro builds Project.md from the objective, repository, team and team instructions. The Leader also receives a separate Leader Rules file. Edit these in Project Settings.",navigate("#projects","Projects"))+
-        row("Workspace handbook","You write the team’s working agreements. Specialists can use them along with Common guidance.",navigate("#memory","Handbook")))+
-      card("Guides and references",list(["Common","Review","Engineering judgment","Second opinion","Context policy"]))+
-      card("Configuration files",'<p>Only the values inside the JSON code block change behavior. The controls in Settings update that block for you.</p>'+list(["System","Source check","Effective"])+row("Workspace assignments","Generated when work settings change. Project overrides have their own file.",action("read","Read","execution.")));
-  }
   // Keep agent-authored text inert, including embedded HTML. Handle code fences before inline formatting.
   function prose(value){
     let lines=[],html="",code="";
@@ -403,6 +267,7 @@ window.maestroSettings=(()=>{
     await finish("Changes saved.");
   }
   async function openFile(key,edit=false){
+    if(desktop()&&key!=="Effective")return window.settingsDesk.openGuide(key);
     const doc=await documentFor(key),[title,help]=describe(key);
     if(!desktop()&&!key.startsWith("project."))return;
     const name=key.startsWith("role.")||key.startsWith("project.")?doc.names[key]:title;
@@ -480,9 +345,9 @@ window.maestroSettings=(()=>{
     }
   });
   window.addEventListener("hashchange",e=>{
-    const top=document.querySelector("#mw-help[open],#modal[open]");
+    const top=document.querySelector("#mw-help[open]:not(.mw-inline),#modal[open]");
     if(!top||e.newURL!==location.href)return;
-    const help=document.querySelector("#mw-help[open]");
+    const help=document.querySelector("#mw-help[open]:not(.mw-inline)");
     // Back from the helper returns to the underlying editor. Declining a
     // discard also keeps the original route and the existing DOM intact.
     if(!dismissDialog(help||top)||help){
@@ -521,7 +386,7 @@ window.maestroSettings=(()=>{
   function health(){
     return title("System Health","Live service status, machine connections and provider usage.")+
       layout("#health",[["","Services","activity",services],["machines","Machines & tools","plug",machines],
-        ["usage","Cloud usage","orbit",()=>network.settings(true)]],parts()[1],"Monitoring");
+        ["usage","Cloud usage","orbit",()=>network.settings(true)],...(desktop()?[["report","Settings report","book-open",()=>card("Current settings",row("Generated report","A read-only summary of saved choices and their sources.",action("read","View report","Effective")))]]:[])],parts()[1],"Monitoring");
   }
   document.addEventListener("click",async e=>{
     const button=e.target.closest("[data-pref]");
@@ -531,11 +396,10 @@ window.maestroSettings=(()=>{
     try{
       if(["read","edit"].includes(pref))await openFile(key,pref==="edit");
       else if(desktop()&&pref==="writing")await editWriting();
-      else if(desktop()&&(pref==="leadership"||pref==="suggest"))editLeadership(key,pref==="suggest");
       else if(desktop()&&pref==="policy")changePolicy(key);
       else if(desktop())await changeRules(pref,key);
     }catch(err){toast(err.message);}
     finally{button.disabled=false;}
   });
-  return {watchDialog,watchForm,dismissDialog,desktop,checkRoute,workspace,project,agent,health,prose,openFile,handbook,editHandbook};
+  return {work,source,writing,describe,handbookHelp,documentFor,leadershipValues,leadershipPreview,watchDialog,watchForm,dismissDialog,desktop,checkRoute,workspace,project,health,prose,openFile,handbook,editHandbook};
 })();

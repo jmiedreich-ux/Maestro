@@ -61,6 +61,32 @@ window.maestroWriting=(()=>{
       });
     }
   }
+  function inline(area,label,limit,scope,write){
+    const form=area.form,tools=form.querySelector(".ms-ai-bar");
+    tools.innerHTML='<button type="button" class="link" data-undo hidden>Undo suggestion</button>'+
+      '<button type="button" class="link" data-help>✦ Help with AI</button>';
+    const undo=tools.querySelector("[data-undo]");
+    let previous;
+    const update=(text,a,b)=>{
+      write();area.value=text;area.dispatchEvent(new Event("input",{bubbles:true}));
+      area.focus({preventScroll:true});area.setSelectionRange(a,b);
+    };
+    area.addEventListener("input",()=>{undo.hidden=!previous||previous.after!==area.value;});
+    undo.onclick=()=>{
+      if(!previous||previous.after!==area.value)return;
+      const {original,a,b}=previous;previous=null;update(original,a,b);
+    };
+    tools.querySelector("[data-help]").onclick=()=>{
+      if(area.hidden){write();area.setSelectionRange(0,0);}
+      openHelper(area,label,limit,form,scope,(text,original,a,b)=>{
+        const after=original.slice(0,a)+text+original.slice(b);
+        previous={original,a,b,after};update(after,a,a+text.length);
+      });
+    };
+  }
+  function dockFor(el){
+    return el.closest(".ms-writing")?.querySelector(".ms-dock")||el.closest("#modal.ms-compose")?.querySelector(".ms-dock");
+  }
   function openHelper(area,label,limit,editor,scope,apply){
     const original=area.value;
     let a=area.selectionStart,b=area.selectionEnd;
@@ -80,21 +106,59 @@ window.maestroWriting=(()=>{
     }
     const source=original.slice(a,b),selection=a>0||b<original.length;
     const room=limit-(original.length-source.length);
-    showHelp({source,scope,room,label,config,selection,markdown:!!editor,line:area.tagName==="INPUT",
-      current:()=>area.isConnected&&area.value===original&&modal.open,
+    const dock=dockFor(area);
+    showHelp({source,scope,room,label,config,selection,dock,markdown:!!editor,line:area.tagName==="INPUT",
+      current:()=>area.isConnected&&area.value===original&&(dock||modal.open),
       accept:text=>apply(text,original,a,b)});
   }
-  function leadership(form,values,describe,populate,project){
+  function leadership(form,values,resolve,populate,project){
+    const describe=obj=>resolve(obj).map(v=>v.f.label+" · "+v.label+" · "+v.from+
+      (v.instruction?"\n"+v.instruction:"")).join("\n\n");
     const source=describe(values);
     const drafts=new Map();
-    showHelp({scope:{project,guide:"leadership"},label:"Leadership preferences",source,room:32000,current:()=>form.isConnected&&modal.open,
-      tune:(changes,key)=>{
-        const draft={...(drafts.get(key)||values),...changes};
-        drafts.set(key,draft);
-        return describe(draft);
-      },accept:(_,key)=>populate(drafts.get(key))});
+    const dock=dockFor(form),snapshot=JSON.stringify(Array.from(new FormData(form)));
+    // Keep inherited choices absent unless the owner selects an explicit exception.
+    function tune(changes,key,box,onSelect){
+      const prior=drafts.get(key);
+      if(!changes&&!prior){box.replaceChildren();return "";}
+      const proposed=changes?{...(prior?.chosen||values),...changes}:prior.proposed;
+      const chosen=changes?{...proposed}:{...prior.chosen};
+      drafts.set(key,{proposed,chosen});
+      const before=new Map(resolve(values).map(v=>[v.id,v]));
+      const rows=resolve(proposed).filter(v=>values[v.id]!==proposed[v.id]);
+      box.innerHTML=rows.map(v=>{
+        const old=before.get(v.id);
+        return '<label><input type="checkbox" value="'+esc(v.id)+'" '+(chosen[v.id]===proposed[v.id]?"checked":"")+'>'+
+          '<span><strong>'+esc(v.f.label)+'</strong><small>'+esc(old.label+" · "+old.from+" → "+v.label+" · "+v.from)+'</small>'+
+          esc(v.instruction)+'</span></label>';
+      }).join("");
+      box.onchange=e=>{
+        const id=e.target.value;
+        if(e.target.checked)chosen[id]=proposed[id];
+        else if(Object.hasOwn(values,id))chosen[id]=values[id];
+        else delete chosen[id];
+        onSelect(describe(chosen));
+      };
+      return rows.length?describe(chosen):"";
+    }
+    showHelp({scope:{project,guide:"leadership"},label:"Leadership preferences",source,room:32000,dock,tune,
+      current:()=>form.isConnected&&snapshot===JSON.stringify(Array.from(new FormData(form))),
+      accept:(_,key)=>{
+        const applied=drafts.get(key)?.chosen;
+        if(!applied)return;
+        populate(applied);
+        const undo=document.createElement("button");
+        undo.type="button";undo.className="link";undo.textContent="Undo suggestion";undo.dataset.undo="";
+        form.querySelector("[data-undo]")?.remove();
+        form.querySelector(".ms-options")?.append(undo);
+        const at=JSON.stringify(Array.from(new FormData(form)));
+        undo.onclick=()=>{if(at===JSON.stringify(Array.from(new FormData(form))))populate(values);undo.remove();};
+        form.addEventListener("change",()=>undo.remove(),{once:true});
+      }});
   }
-  function showHelp({label,scope,source,room,selection,config,line,markdown,current,accept,tune}){
+  function showHelp({label,scope,source,room,selection,config,line,markdown,current,accept,tune,dock}){
+    const old=dock?.querySelector("dialog[open]");
+    if(old&&!window.maestroSettings.dismissDialog(old))return;
     const dialog=document.createElement("dialog");
     dialog.id="mw-help";
     dialog.setAttribute("aria-labelledby","mw-title");
@@ -115,14 +179,21 @@ window.maestroWriting=(()=>{
       '<textarea id="mw-result" aria-label="Suggested wording" placeholder="Review and edit the suggestion here." disabled></textarea></div></div>'+
       '<small class="mw-limit"></small></div>'+
       '<div class="mw-bottom"><button type="button" data-close>Cancel</button><button type="button" class="primary" data-apply disabled>Use in draft</button></div>';
-    document.body.append(dialog);
+    if(dock){
+      dock.hidden=false;dialog.className="mw-inline";
+      dock.replaceChildren(dialog);
+      dialog.querySelector("[data-apply]").textContent="Accept edit";
+      dialog.querySelector(".mw-bottom [data-close]").textContent="Dismiss";
+    }else document.body.append(dialog);
     const get=sel=>dialog.querySelector(sel);
     const request=get("#mw-request"),result=get("#mw-result"),message=get(".mw-message");
     const use=get("[data-apply]"),generate=get("[data-generate]");
     get("pre").textContent=source||"This field is empty.";
     if(tune){
       get("[data-short]").hidden=true;
-      result.readOnly=true;result.placeholder="Suggested settings will appear here.";
+      result.hidden=true;result.readOnly=true;
+      result.insertAdjacentHTML("afterend",'<div class="mw-choices"></div>');
+      use.textContent="Accept selected";
       result.setAttribute("aria-label","Suggested preferences");
       request.placeholder="Describe how you want your Leader to handle the work.";
     }
@@ -217,7 +288,20 @@ window.maestroWriting=(()=>{
         const ref=context.sources.find(s=>s.id===item.source);
         const section=document.createElement("section");
         section.innerHTML='<b>'+esc(item.label)+'</b><p>'+esc(readable(item.explanation))+'</p>'+
+          (item.passage?'<details open><summary>Draft or request</summary><pre>'+esc(item.passage)+'</pre></details>':"")+
           (ref?'<details><summary>Read source</summary><pre>'+esc(item.quote||ref.text)+'</pre></details>':"");
+        if(ref){
+          const jump=document.createElement("button");
+          jump.type="button";jump.className="link";jump.textContent="Find in sources";
+          jump.onclick=()=>{
+            const box=Array.from(sources.querySelectorAll("input")).find(el=>el.value===ref.id);
+            if(!box)return;
+            get(".mw-sources").open=true;
+            const passage=box.parentElement.querySelector("details");
+            passage.open=true;passage.querySelector("summary").focus();
+          };
+          section.append(jump);
+        }
         flags.append(section);
       }
     }
@@ -229,7 +313,7 @@ window.maestroWriting=(()=>{
       drafts.delete(projectKey());
       request.value=saved?.request||"";
       request.placeholder=requestHint;
-      result.value=saved?.result||"";
+      result.value=tune?tuned():saved?.result||"";
       result.disabled=!result.value;
       editedResult=!!saved?.editedResult;
       result.scrollTop=0;
@@ -238,16 +322,22 @@ window.maestroWriting=(()=>{
     sources.onchange=()=>{count();remember();resetReview();check();};
     get("[data-refresh]").onclick=loadContext;
     consent.onchange=()=>check();
+    function tuned(changes){
+      return tune(changes,projectKey(),get(".mw-choices"),value=>{
+        result.value=value;editedResult=true;resetReview();check();
+      });
+    }
     function check(){
       const value=result.value,tooLong=value.length>room;
       const invalid=config&&value.includes(String.fromCharCode(96).repeat(3));
+      if(dock)dialog.querySelector(".mw-compare").hidden=!value&&!editedResult;
       use.disabled=busy||!context||!value.trim()||value===source||tooLong||invalid;
       get(".mw-limit").textContent=tooLong?"Shorten by "+(value.length-room)+" characters to fit this field.":
-        invalid?"Keep configuration blocks outside the suggestion.":value?"Use in draft returns to the editor. Save there when ready.":"";
+        invalid?"Keep configuration blocks outside the suggestion.":value?(dock?"Accept changes only the draft. Save separately.":"Use in draft returns to the editor. Save there when ready."):"";
       generate.textContent=busy?"Working…":tune?(value?"Refine settings":"Suggest settings"):value?"Refine suggestion":"Suggest wording";
       const blocked=busy||!context||(context.helper.cloud&&!consent.checked);
       dialog.querySelectorAll(".mw-commands button").forEach(b=>b.disabled=blocked);
-      dialog.querySelectorAll(".mw-context input,.mw-context button,.mw-context select,.mw-consent input").forEach(b=>b.disabled=busy);
+      dialog.querySelectorAll(".mw-context input,.mw-context button,.mw-context select,.mw-consent input,.mw-choices input").forEach(b=>b.disabled=busy);
       get("[data-review]").disabled=blocked||!(value||source||request.value).trim();
       get("[data-short]").disabled=blocked||!(value||source).trim();
       request.disabled=busy;
@@ -276,7 +366,10 @@ window.maestroWriting=(()=>{
           if(!dialog.open)return;
           review=reply.note||"";
           showFlags(reply.conflicts||[]);
-          if(tune&&Object.keys(reply.changes||{}).length)reply.draft=tune(reply.changes,projectKey());
+          if(tune&&Object.keys(reply.changes||{}).length){
+            reply.draft=tuned(reply.changes);
+            if(!reply.draft)result.value="";
+          }
           if(review)message.innerHTML=window.maestroSettings.prose(readable(review));
           else message.textContent=reply.draft&&reply.draft!==text?"Review the suggestion below.":"No change suggested.";
           if(mode==="review")message.insertAdjacentHTML("afterbegin","<small>Review only · Your draft is unchanged</small>");
@@ -313,8 +406,11 @@ window.maestroWriting=(()=>{
     dialog.addEventListener("close",()=>{
       if(id)call({action:"cancel",id}).catch(()=>{});
       dialog.remove();
+      if(dock&&!dock.childElementCount)dock.hidden=true;
     },{once:true});
-    check();dialog.showModal();request.focus();loadContext();
+    check();
+    if(dock)dialog.show();else dialog.showModal();
+    request.focus({preventScroll:!!dock});loadContext();
   }
-  return {attach,leadership};
+  return {attach,inline,leadership};
 })();

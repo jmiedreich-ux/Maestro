@@ -959,6 +959,7 @@ window.talk = (() => {
     const changed=path!==location.hash;
     path=location.hash;
     const saved=shelf.pages[path];
+    if(document.body.classList.contains("ms-open")){persist();return;}
     if(changed&&saved) view.querySelectorAll("details").forEach((el,i)=>el.open=saved.open.includes(liveKey(el))||saved.open.includes(i));
     if(changed)window.scrollTo(0,saved?.y||0);
     if(initial&&saved?.review)window.leaderDesk?.resume(saved.review);

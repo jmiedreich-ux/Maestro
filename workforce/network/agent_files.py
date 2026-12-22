@@ -38,7 +38,18 @@ def read(path, default=""):
     return path.read_text(encoding="utf8")
 
 
-def personal(s, aid):
+def peek(*ids, name, fallback=""):
+    """Read a private guide without creating a folder or materializing a default."""
+    check(all(re.fullmatch(r"[A-Za-z0-9_-]+", v) for v in ids), "Invalid context key.")
+    path = ROOT.joinpath(*ids, name + ".md")
+    check(path.resolve() == path and path.suffix == ".md", "Unsafe context file.")
+    if not path.exists():
+        return fallback
+    check(path.is_file(), "Invalid context file.")
+    return path.read_text(encoding="utf8")
+
+
+def personal(s, aid, *, preview=False):
     from . import handbooks as h, specialists as sp
 
     a = s["agents"].get(aid)
@@ -50,7 +61,6 @@ def personal(s, aid):
             skills=sp.st.DUTIES[sp.ROLES[aid]],
         )
     role = a["role"]
-    root = folder(aid)
     profile = "# " + a["name"] + "\n\n" + role + "\n"
     defaults = {
         "Profile": profile,
@@ -58,6 +68,9 @@ def personal(s, aid):
         "Memory": a.get("memory", ""),
         "Role": h.ROLES.get(role, role),
     }
+    if preview:
+        return {k: peek(aid, name=k, fallback=v) for k, v in defaults.items()}
+    root = folder(aid)
     return {k: read(root / (k + ".md"), v) for k, v in defaults.items()}
 
 

@@ -80,6 +80,13 @@ def guidance(s, pid):
     return "# " + HEADING + "\n\n" + INTRO + "\n\n" + "\n".join(lines) if lines else ""
 
 
+def validate(pid, choices):
+    check(isinstance(choices, dict) and choices.keys() <= FIELDS.keys(), "Check the leadership settings.")
+    for key, value in choices.items():
+        check(isinstance(value, str) and (value in FIELDS[key]["choices"] or (pid and value == "none")),
+              "Choose a listed preference.")
+
+
 def save(s, pid, d):
     book = s["_operations"]
     check(d.get("version") == book["version"], "Settings changed. Reopen Leadership before saving.")
@@ -88,10 +95,7 @@ def save(s, pid, d):
         check(p["status"] != "archived" and p["lead"] == d.get("leader"),
               "The project or its Leader changed. Reopen Leadership.")
     choices = d.get("choices")
-    check(isinstance(choices, dict) and choices.keys() <= FIELDS.keys(), "Check the leadership settings.")
-    for key, value in choices.items():
-        check(isinstance(value, str) and (value in FIELDS[key]["choices"] or (pid and value == "none")),
-              "Choose a listed preference.")
+    validate(pid, choices)
     saved = book.setdefault("leadership", {})
     if choices:
         saved[pid] = dict(choices)

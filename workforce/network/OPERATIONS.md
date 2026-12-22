@@ -1,6 +1,6 @@
 # Workforce Server operations
 
-## Workforce Server 2.9.1
+## Workforce Server 2.10.0
 
 ### Leadership
 
@@ -32,12 +32,15 @@ System Health → Services checks the session journal, team tools, reminders, ph
 
 ## Finding a setting
 
-On desktop, Settings → Overview shows the selected project and agent. Selecting a different pair only changes the view. System Health has separate pages for services, machine diagnostics and cloud usage. Workspace settings stay off the phone.
+The desktop settings frame uses the same workspace, project and agent navigation from all three entry points. The workspace opens on the last section or Leadership. The browser stores destination identifiers per owner and console. Draft text stays in the tab. System Health holds services, machine diagnostics, usage and the generated settings report.
 
-- Settings → Work & reviews sets workspace defaults. In a project, Settings → Work overrides changes one value at a time. Inherit removes just that choice. Source access, the team brief and optional Leader Rules live with the project.
-- Workforce → agent → Settings holds the model, effort and role guide. Machines → Runtime settings controls how tools start. An agent override replaces just that tool option on that machine. Inherit follows future machine changes.
-- Settings → Documents explains who reads each Markdown file. A missing guide starts with a template. Role changes replace the role guide. Leader Rules belong to the Leader and project together. Workspace and source controls edit the settings block, preserving surrounding notes. The current report and assignment files are generated. Use the named controls to change them.
-- Read a guide in formatted view. Edit Markdown opens the source and a live preview. If another save changed the file, keep your edits and reopen the current version before merging them.
+- **Work & reviews** separates shared rules from assignment defaults. An individual project choice can equal its parent and still be an exception. Inheriting removes only that choice.
+- **Brief & team** holds the project roster, objective and notes. **Team instructions** goes to the project team. **Leader rules** goes to the named Leader. **Source access** displays the project instructions alongside the technical read-only switch. An off switch confers no authority.
+- **Role & memory** applies across projects. Changing the role replaces the guide after comparison. **Machine settings** shows the host defaults and agent exceptions. Using a tool default skips that machine setting.
+- **Written guidance** identifies the audience for each guide. Use **Formatted** to read and **Write** to edit the original text. Structured settings stay in their existing storage format with surrounding notes intact.
+- **What [agent name] gets** calls the same introduction and tool resolution as a new session. It uses saved profile and project data. Unsaved Leadership choices are validated separately and applied to a copy for comparison. The preview excludes chat history and does not inspect a running process or dispatch work.
+
+Run `python -m network.verify_settings /path/to/office.db` from the workforce directory against a trusted snapshot with its sibling agents folder. It opens the database read-only, copies the needed guides into a temporary directory and compares the preview with the session introduction and tool settings. It never contacts a model.
 
 The Leader coordinates assignments, review and delivery through sessions. Library and component reviews, skill tests and explicitly requested reports run separately. Their results cannot start a job or hold a sprint. The server does not run the earlier dispatch scheduler, watchdog, ownership reassignment or automatic publication queue.
 

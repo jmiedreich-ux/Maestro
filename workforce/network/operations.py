@@ -6,7 +6,7 @@ from pathlib import Path
 from model import check, uid, approved_catalog
 from . import specialists as sp, agent_files, settings_files, leader_preferences, writing_context
 
-VERSION = "2.9.1"
+VERSION = "2.10.0"
 DEFAULTS = dict(
     minutes=0,
     projects=2,
@@ -330,6 +330,15 @@ def transition(s, lib, op, d):
     if op == "ops_final":
         return finalize(s, d)
     if op == "ops_context":
+        if d.get("view") == "session":
+            from v2.base import settings_preview
+
+            return settings_preview(s, d.get("agent"), d.get("project", ""), d.get("preferences"))
+        if d.get("view") == "role":
+            from model import ROLES
+
+            check(d.get("role") in ROLES, "Choose a role.")
+            return {"text": handbooks.ROLES.get(d["role"], d["role"])}
         return handbooks.inspect(s, lib, d)
     if op == "ops_snapshot":
         return overview(s, lib)

@@ -61,3 +61,76 @@ def instructions(name, role, project, goal, team, role_md, project_rules, memory
         "Maestro tools let you message teammates, assign work, ask the owner and deliver code.",
         "When several messages arrive together, each starts with [From <name>]. A message with no label is from the owner.",
         role_md, leader_rules, project_rules, memory)))
+
+
+def session_material(s, a, p, route, docs, *, preview=False):
+    """Resolve the same introduction and tool restrictions for delivery and inspection."""
+    from network import governance, machines
+
+    aid = a["id"]
+    runtime = route["runtime"]
+    options = machines.settings_for(s, aid, runtime)
+    provider = {"Claude Code CLI": "claude", "Codex CLI": "codex", "Qwen CLI": "qwen"}.get(runtime)
+    if provider == "qwen":
+        options.setdefault("permission", "default")
+    elif provider == "claude":
+        options.setdefault("permission", "auto")
+    elif provider == "codex":
+        options.setdefault("approval", "on-request" if options.get("sandbox") == "read-only" else "review")
+    repo = governance.project_repo(p) if p and p.get("repo") else ""
+    readonly = bool(p and governance.protected(p))
+    grants = sorted({path for j in s["jobs"].values()
+                     if p and j["project"] == p["id"] and j["agent"] == aid
+                     and j.get("state") in ("queued", "running") for path in j.get("paths", [])})
+    if readonly:
+        if provider in ("claude", "qwen"):
+            options["permission"] = "plan"
+        elif provider == "codex":
+            options.update(sandbox="read-only", approval="on-request", network="off")
+    team = [s["agents"][k] for k in p["team"]] if p else [a]
+    leader_context = "\n\n".join(filter(None, (
+        docs.get("Leadership preferences (generated).md"), docs.get("Leader Rules.md")
+    )))
+    intro = instructions(a["name"], a["role"], p["name"] if p else "private workspace",
+                         p["goal"] if p else "", team, docs["Role.md"], (p or {}).get("rules", ""),
+                         docs["Memory.md"], leader_context)
+    delivery_paths = grants if repo and not readonly else []
+    if repo:
+        intro += "\nApproved delivery paths: " + (", ".join(delivery_paths) or "none")
+    result = dict(agent=aid, name=a["name"], repo=repo, readonly=readonly, provider=provider,
+                  model=route["model"], effort=route["level"], instructions=intro,
+                  options=options, project=(p or {}).get("id", ""))
+    if preview:
+        result["delivery_paths"] = delivery_paths
+    return result
+
+
+def settings_preview(s, aid, pid, drafts=None):
+    """Owner-only inspection. Never start a model, create a job or refresh an agent file."""
+    import model
+    from network import agent_files, leader_preferences, specialists
+    from .routing import participant
+
+    model.check(isinstance(aid, str) and (aid in s["agents"] or aid in specialists.ROLES),
+                "Choose a current agent.")
+    model.check(isinstance(pid, str) and (not pid or pid in s["projects"]), "Choose a current project.")
+    p = s["projects"].get(pid)
+    model.check(not p or aid in p["team"] or aid in specialists.ROLES, "Choose a project this agent belongs to.")
+    if drafts is not None:
+        model.check(p and aid == p["lead"] and isinstance(drafts, dict) and drafts.keys() <= {"", pid},
+                    "Only the current Leader can preview project preferences.")
+        for scope, choices in drafts.items():
+            leader_preferences.validate(scope, choices)
+        book = s.get("_operations", {})
+        s = dict(s, _operations=dict(book, leadership={**book.get("leadership", {}), **drafts}))
+    a = participant(s, aid)
+    docs = {k + ".md": v for k, v in agent_files.personal(s, aid, preview=True).items()}
+    if p and p["lead"] == aid:
+        docs["Leadership preferences (generated).md"] = leader_preferences.guidance(s, pid)
+        docs["Leader Rules.md"] = agent_files.peek(aid, "projects", pid, name="Leader Rules")
+    route = model.engine(a)
+    result = session_material(s, a, p, route, docs, preview=True)
+    result.update(runtime=route["runtime"], role=docs["Role.md"], memory=docs["Memory.md"],
+                  leadership=docs.get("Leadership preferences (generated).md", ""),
+                  rules=docs.get("Leader Rules.md", ""))
+    return result

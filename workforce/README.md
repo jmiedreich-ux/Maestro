@@ -1,16 +1,22 @@
-# Maestro Workforce Server 2.9.1
+# Maestro Workforce Server 2.10.0
+
+## Desktop settings
+
+Open **Settings** to start with Leadership or return to your last workspace section. Use **Workspace → Project → Agent** to move between levels. The arrows next to the project and agent names change the selection. **Recent** takes you directly back to an earlier section. Use **More → Clear history** to clear earlier destinations. Drafts stay in this tab while you move between sections. Save before leaving the app.
+
+- **Workspace** owns model approval, writing help, shared guidance, source checks and review rules. Leadership and assignment defaults can be changed for a project.
+- **Project** owns its team, brief, source access, team instructions and individual exceptions. **Use workspace** follows future changes. **Leader decides here** leaves that one preference to the Leader. Leader rules belong to one Leader on this project.
+- **Agent** owns the role guide, memory, skills and normal model across projects. **Machine settings** explains which tool choices come from the host and which apply to this agent alone.
+
+Select **What [agent name] gets** to inspect the introduction, model and tool restrictions for a new conversation. For a Leader, you can compare unsaved Leadership choices with the saved setup. Other inputs use saved values. The preview does not contact a model or change a running session.
 
 ## Leadership preferences
 
-On desktop, open **Settings → Leadership** to guide how Leaders start work, delegate, follow up, handle obstacles, verify results and report back. **Preview suggestions** shows one possible setup. Save only the choices you want. With no preferences saved, the Leader keeps the existing instructions.
-
-Open a project’s **Settings → Leadership** for exceptions. **Workspace** follows future changes. **Leader decides on this project** omits that preference for this project. The project’s **Leader Rules** remain separate.
-
-Choose **Edit preferences → Help with AI** to describe how you want the Leader to work. Review the proposed selections and choose **Use in draft** to try them in the editor. You can still adjust any choice before saving.
+Choose how Leaders start approved work, delegate, follow up, handle obstacles, verify results and report back. Expand a label to read its effect. **Try suggested choices** previews one possible setup. **Help with AI** can suggest individual selections. Review the affected projects and save only the changes you want.
 
 ## Editing and searching
 
-Maestro asks before discarding changes in an editor. Cancel the warning to keep editing. Using Back from Help with AI returns to the editor.
+Use **Write** and **Formatted** on the same page. **Help with AI** opens beside the draft. For Leadership, each suggestion shows its source and the sentence the Leader would receive. Uncheck changes you do not want, then select **Accept selected**. Accepting a suggestion edits the draft. Only **Save changes** writes the result. A conflicting update leaves your draft available for comparison.
 
 A search in **Work** follows you from the queue into a stage and back. Counts show how many items match. Clear the search to see the whole plan. On a phone, choose **Next sprint** before **Add work** to plan an assignment for that sprint. Review the timing before saving.
 
@@ -20,11 +26,11 @@ Select text or use a whole field, then choose **Help with AI**. Open **Sources**
 
 Switching projects keeps each suggestion and request separate while writing help is open. Refreshing the sources keeps your exclusions. New or changed passages are unchecked until you select them.
 
-Choose **Check for conflicts** to compare the draft with the selected sources. Open a flagged source to check the evidence. These are suggestions and may miss a conflict. Ask for revised wording, compare it with the original, then choose **Use in draft**. **Undo suggestion** restores the previous text until you edit it again. Save the form when ready.
+Choose **Check for conflicts** to compare the draft with the selected sources. Open a flagged source to check the evidence. These are suggestions and may miss a conflict. Ask for revised wording, compare it with the original, then choose **Accept edit** in Settings. **Undo suggestion** restores the previous text until you edit it again. Save the form when ready.
 
 On desktop, **Settings → Help with AI → Change model** lists approved models available on the AI Box and their supported reasoning levels. Writing starts on local Qwen4. For a cloud model, confirm each request before sending the text and selected guidance. Usage may be billed. This setting leaves agent models unchanged.
 
-Writing help is available for editable Markdown, project instructions and notes, agent guidance and assignment objectives. For configuration files, select the prose you want to change. The settings block stays intact.
+Writing help is available for editable Markdown, project instructions and notes, agent guidance and assignment objectives. Use the named controls for structured values. Generated reports are under **System Health → Settings report**.
 
 ## Project work
 
@@ -117,11 +123,11 @@ For a new project, include the existing team and prepare a folder named with the
 
 Upgrade the server and workers together. Pause projects and finish current work first. Stop the server and workers, back up the local database, replace the application files, then restart with the original home and worker configuration. Existing identities and pairing keys continue to work. Existing projects default to Normal priority. New session history starts with the first assignment after upgrade.
 
-- **Workforce → leader → Edit profile → Concurrent projects** sets a limit of 1–8, initially 3. Use the continuous worker command, without `--once`. The service and worker both enforce limits. Each leader runs at most one assignment per project at once. Developers and administrators process one job at a time. Use separate, non-overlapping checkout directories. Lowering capacity lets running work finish.
+- **Workforce → leader → Settings → Role & memory → Concurrent projects** sets a limit of 1–8, initially 3. Use the continuous worker command, without `--once`. The service and worker both enforce limits. Each leader runs at most one assignment per project at once. Developers and administrators process one job at a time. Use separate, non-overlapping checkout directories. Lowering capacity lets running work finish.
 - **Projects → Edit → Queue priority** changes which eligible project is picked up next. High precedes Normal and Low. Equal priority runs in queue order. Running work is never preempted. Sustained higher priority demand can delay lower priority jobs.
 - **Workforce → agent → Project sessions** shows checkpoints and active work. Each agent and project pair has a stable Maestro session, its own last five task and result excerpts, and a checkpoint up to 4,000 characters. Return a checkpoint in the response or Maestro uses the start of the result. The worker supplies MAESTRO_SESSION plus MAESTRO_THREAD. The thread key changes when a different model profile first takes a turn. CLI adapters can map that key to their own conversation store. There is no automatic transfer of a vendor's private conversation state.
 - **Assignments → Reassign** moves a queued non-leader assignment. Leaders also receive a queued list of their own delegated work and can respond with `"reassign":[{"id":"job-id","agent":"team-id"}]` for that project. When a delegated job fails or its lease expires, one diagnostic assignment goes to the project leader if allowance remains. It costs one automatic slot. The original job stays on hold. Inspect the existing work before choosing Retry or Close.
-- **Workforce → agent → Edit profile → Role** changes the job type. Resolve all open work for that identity and transfer any projects it leads first. Switch away from Host inventory before leaving the administrator role.
+- **Workforce → agent → Settings → Role & memory → Role** changes the job type. Resolve all open work for that identity and transfer any projects it leads first. Switch away from Host inventory before leaving the administrator role.
 
 ### Switch runtime, model or reasoning level
 

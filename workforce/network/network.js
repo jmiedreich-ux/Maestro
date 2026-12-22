@@ -3,6 +3,7 @@ window.maestroNetwork = (() => {
   const provider=m=>isCloud(m)?m.split(" / ")[0]:m==="Qwen4 35B-A3B"?"llama.cpp":"Ollama";
   const catalog=()=>window.maestroNetwork.request("GET","specialists/catalog");
   let providerInfo,loadingCatalog=false,modelError="";
+  const modelDraft=()=>providerInfo?.models.some(m=>chosenModels.has(m)!==providerInfo.enabled.includes(m));
   const chosenModels=new Set();
   function settings(usage=false){
     if(!providerInfo&&!modelError&&!loadingCatalog){
@@ -52,7 +53,7 @@ window.maestroNetwork = (() => {
     if(!b)return;
     b.disabled=true;
     try{
-      if(b.dataset.catalog==="refresh"&&providerInfo&&providerInfo.models.some(m=>chosenModels.has(m)!==providerInfo.enabled.includes(m))&&
+      if(b.dataset.catalog==="refresh"&&modelDraft()&&
         !confirm("Refresh models and discard unsaved selections?"))return;
       if(b.dataset.catalog==="save"){
         await request("POST","specialists/availability",{enabled:[...chosenModels],version:providerInfo.version});
@@ -266,7 +267,7 @@ window.maestroNetwork = (() => {
       (r.question?'<div class="text">'+esc(r.question)+'</div>':"")+
       (r.project&&r.answer?read(r,r.kind==="Consultation"?"Read response":"View report")+testButton(a,"Replay objective",'data-source="'+esc(r.id)+'"'):'<div class="text">'+esc(r.answer||(r.status==="Failed"?"Review failed. Check local model settings.":""))+'</div>')+'</details>').join("")||empty("No activity yet.");
   }
-  function profile(a,section){
+  function profile(a,section,settingsOnly=false){
     const local=!!a.history,primary=state.leadership?.primary===a.id;
     const available=tabs.filter(x=>x!=="Chat"||local||window.talk.canChat(a));
     if(!local && vals(P).some(p=>p.lead===a.id))available.splice(2,0,"Leader Rules");
@@ -338,7 +339,6 @@ window.maestroNetwork = (() => {
         body+=box(a.runtime==="Host inventory"?"Inventory":"Model & effort",(a.id==="dee"?text(["Engineering Oversight",a.model,a.reasoning].filter(Boolean).join(" · "))+text(["Sprint Review",a.sprint_model||a.model,a.sprint_model?a.sprint_reasoning:a.reasoning].filter(Boolean).join(" · ")):text(local?[a.runtime,a.model,a.reasoning,a.effort].filter(Boolean).join(" · "):[engineName(a),a.machine,a.os,a.control?.session_host?"Server session":a.seen?elapsed(a.seen):"No heartbeat yet",a.service].filter(Boolean).join(" · ")))+
           actions(local?special(a,"settings","Model & guidance"):(a.runtime==="Host inventory"?"":btn("runtime","Model settings","plug","",a.id))+
             (a.local||a.control?.route?"":btn("switch","Switch model","refresh-cw","",a.id))+(a.local?"":btn("connect","Connect worker","plug","",a.id))));
-        body+=window.maestroSettings.agent(a);
         if(a.id==="librarian")body+=box("Knowledge escalation",text(a.escalation_model?[a.escalation_model,a.escalation_effort,a.daily_limit+" calls per 24 hours",a.cooldown+" min between calls"].join(" · "):"Off · local only")+text((a.opinion_history||[]).length+" calls in the last 24 hours")+(a.opinion_history||[]).slice(0,5).map(v=>text([new Date(v.at*1000).toLocaleString(),v.model,v.category,v.status].join(" · "))).join(""));
         if(local)body+=box("Access",text("Advisory reviews and consultations. No publishing access."));
         else body+=box("Profile and access",text("Agent ID · "+a.id)+actions(btn("profile","Edit profile","pencil","",a.id)+
@@ -346,6 +346,7 @@ window.maestroNetwork = (() => {
           (a.enabled?btn("disable","Revoke worker access","","danger",a.id):btn("connect","Enable agent","","",a.id))));
     }
     }
+    if(settingsOnly)return body;
     return '<div class="wf-profile"><a class="wf-back" href="#team">‹ Workforce</a><div class="panel wf-head">'+identity(a,true)+'</div>'+
       '<div class="wf-tabs" role="navigation" aria-label="Agent profile">'+links+'</div>'+picker+'<div class="wf-content">'+body+'</div></div>';
   }
@@ -523,7 +524,7 @@ window.maestroNetwork = (() => {
       return '<a class="cr-person" '+(active?'aria-current="page"':'')+' href="'+agentLink(v)+'">'+(v?avatar(v):'<span class="cr-machine">'+ico("layers")+'</span>')+
         '<span>'+esc(v?agentName(v):"Machine defaults")+'<small>'+esc(n?n+" custom "+(n===1?"setting":"settings")+" across tools":who?"Uses machine defaults":"Uses defaults")+'</small></span></a>';
     };
-    const models=a&&A[id]?'<a class="cr-model" href="'+href(a,"settings")+'"><span>Model & effort</span><b>'+esc([a.model,a.level].filter(Boolean).join(" · ")||"Choose model")+' ›</b></a>':"";
+    const models=a&&A[id]?'<a class="cr-model" href="'+href(a,"settings/model")+'"><span>Model & effort</span><b>'+esc([a.model,a.level].filter(Boolean).join(" · ")||"Choose model")+' ›</b></a>':"";
     return '<div class="cr"><a class="wf-back" href="#machines">‹ Machines</a><div class="cr-top"><h1>Runtime settings</h1>'+pill(h.ready?"Online":"Offline",h.ready?"good":"")+'</div><p class="cr-sub">'+esc(h.name+" · "+h.os+" · "+h.hostname)+'</p>'+
       '<div class="cr-layout"><div role="navigation" class="cr-side" aria-label="Settings scope">'+side(null)+'<h3>Agent overrides</h3>'+agents.map(side).join("")+'</div><div class="cr-body">'+
       '<label class="cr-pick">Settings for<select id="cr-scope">'+[null,...agents].map(v=>'<option value="'+agentLink(v)+'" '+((v?.id||"")===id?"selected":"")+'>'+esc(v?agentName(v):"Machine defaults")+'</option>').join("")+'</select></label>'+
@@ -835,7 +836,7 @@ window.maestroNetwork = (() => {
   window.addEventListener("DOMContentLoaded", () => {
     window.addEventListener("hashchange", () =>
       requestAnimationFrame(() =>
-        document
+        !document.body.classList.contains("ms-open") && document
           .querySelector("nav .active")
           ?.scrollIntoView({ block: "nearest", inline: "nearest" }),
       ),
@@ -874,5 +875,5 @@ window.maestroNetwork = (() => {
       if ($("#inviteCode")) modal.replaceChildren();
     });
   });
-  return {settings,observations,cliLink,agentCLI,availableCLIs,cliCount,workforce,profile, request, api, action, assign, machines, account };
+  return {settings,modelDraft,observations,cliPage,cliData,cliGroups,cliLabel,cliLink,agentCLI,availableCLIs,cliCount,workforce,profile, request, api, action, assign, machines, account };
 })();

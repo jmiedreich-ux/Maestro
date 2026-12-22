@@ -605,6 +605,12 @@ function paint() {
       ) +
       "</div>",
   };
+  if(window.settingsDesk?.render(view)){
+    paintedHash=location.hash;
+    window.talk.after();
+    window.talk.restore();
+    return;
+  }
   const markup = Object.hasOwn(P, route)
     ? window.talk
       ? window.talk.projectPage(P[route], project(P[route]))
@@ -650,6 +656,7 @@ function createAssignment(project,objective="",choices=vals(P),review,origin={})
 function show(name, body, submit, fn, writingScope = {}) {
   modal.innerHTML = `<div class="row"><h2>${name}</h2>${btn("dismiss", "", "x", "link").replace("<button", '<button aria-label="Close"')}</div><form>${body}<div id="err" role="alert"></div>${submit ? `<div class="actions">${btn("dismiss", "Cancel")}<button class="primary" type="submit">${submit}</button></div>` : ""}</form>`;
   window.maestroSettings?.watchForm(modal.querySelector("form"));
+  window.settingsDesk?.prepareDialog(modal,writingScope);
   if (submit) window.maestroWriting?.attach(modal, writingScope);
   if (!modal.open) modal.showModal();
   modal.scrollTop = 0;
@@ -889,6 +896,7 @@ function action(op, id) {
   }
   const a = A[id],
     p = P[id];
+  if(window.settingsDesk?.redirectEdit(op,a,p))return;
   if (op === "bootstrap") {
     return api("bootstrap")
       .then((blob) => {
@@ -940,7 +948,6 @@ function action(op, id) {
             btn("dismiss", "Done"),
         );
       },
-      {agent:a?.id, profile:true},
     );
   }
   if (op === "copyPair") {
@@ -976,7 +983,6 @@ function action(op, id) {
         }
         runtimeSettings(A[id]);
       },
-      {project:p?.id, editingProject:true},
     );
   }
   if (op === "connect") return connect(a);
@@ -1071,6 +1077,7 @@ function action(op, id) {
           connect(A[res.id], res.key);
         }
       },
+      {agent:a?.id, profile:true},
     );
     const parallel = modal.querySelector("[name=parallel]").parentElement;
     const role = modal.querySelector("[name=role]");
@@ -1128,6 +1135,7 @@ function action(op, id) {
         let r = await save(op, { ...d, id, team: data.getAll("team") });
         if(!location.hash.startsWith("#"+r.id+"/settings"))location.hash = r.id;
       },
+      {project:p?.id, editingProject:true},
     );
   }
   if(op==="handbook"&&window.maestroSettings)return window.maestroSettings.editHandbook();

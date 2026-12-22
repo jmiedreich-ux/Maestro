@@ -733,6 +733,9 @@ class Workspace(model.Store):
         changes={}
         if op=="profile" and not actor:
             old = s["agents"].get(d.get("id"),{})
+            if "expected_guide" in d and old and d.get("role") != old["role"]:
+                current = agent_files.personal(s, old["id"], preview=True)["Role"]
+                model.check(d["expected_guide"] == current, "The role guide changed. Review it before replacing it.")
             changes={k:old.get(k) for k in ("name","role","memory","skills")}
         result = self.handle(s, actor, op, d)
         if changes and d.get("id") in s["agents"]:

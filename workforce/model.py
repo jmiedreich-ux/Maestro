@@ -806,6 +806,8 @@ def dispatch(s, actor, op, d, eligible=None):
         event(s, "Work reassigned to " + A[agent]["name"], p["id"], agent)
         return {}
     if op == "handbook":
+        if "expected" in d:
+            check(d["expected"] == s["handbook"], "The handbook changed. Compare it with your draft before saving.")
         s["handbook"] = field(d, "text", 8000, True)
         event(s, "Shared handbook updated")
         return {}
@@ -831,6 +833,9 @@ def dispatch(s, actor, op, d, eligible=None):
             A[a["id"]] = a
         else:
             a = require_entry(A, d.get("id"))
+        if op == "profile" and "expected" in d:
+            check(d["expected"] == {k: a.get(k) for k in ("role", "parallel", "runtime", "skills", "memory")},
+                  "This agent changed. Compare the latest profile with your draft.")
         if op in ("agent", "profile"):
             role = field(d, "role") if "role" in d else a["role"]
             check(role in ROLES, "Choose a role")
@@ -926,6 +931,10 @@ def dispatch(s, actor, op, d, eligible=None):
             if op == "project"
             else require_entry(P, d.get("id"))
         )
+        if op == "edit" and "expected" in d:
+            check(d["expected"] == {k: p.get(k) for k in ("name", "lead", "priority", "team", "goal", "repo", "rules", "notes", "status")},
+                  "This project changed. Compare the latest version with your draft.")
+            check(p.get("status") != "archived", "This project was archived. Your draft has been kept.")
         if op == "edit" and pending(s, p["id"]):
             check(
                 p["lead"] == lead and set(p["team"]) <= set(team),

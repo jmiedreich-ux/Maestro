@@ -58,6 +58,8 @@ class Agent(BaseModel):
 
 
 class Profile(BaseModel):
+    expected_guide: str | None = None
+    expected: dict | None = None
     role: str
     runtime: str
     skills: str = ""
@@ -67,6 +69,7 @@ class Profile(BaseModel):
 
 
 class Project(BaseModel):
+    expected: dict | None = None
     name: str
     goal: str
     lead: str
@@ -80,6 +83,10 @@ class Project(BaseModel):
 
 class Text(BaseModel):
     text: str
+
+
+class Handbook(Text):
+    expected: str | None = None
 
 
 class Assignment(BaseModel):
@@ -562,7 +569,7 @@ def create_api(hub):
 
     @api.put("/agents/{agent}")
     def profile(agent: str, d: Profile):
-        return run("profile", id=agent, **d.model_dump())
+        return run("profile", id=agent, **d.model_dump(exclude_none=True))
 
     @api.post("/agents/{agent}/attach")
     def attach(agent: str):
@@ -604,11 +611,11 @@ def create_api(hub):
 
     @api.post("/projects", status_code=201)
     def create_project(d: Project):
-        return run("project", **d.model_dump())
+        return run("project", **d.model_dump(exclude={"expected"}))
 
     @api.put("/projects/{project}")
     def edit(project: str, d: Project):
-        return run("edit", id=project, **d.model_dump())
+        return run("edit", id=project, **d.model_dump(exclude_none=True))
 
     @api.put("/projects/{project}/status")
     def status(project: str, d: ProjectStatus):
@@ -623,8 +630,8 @@ def create_api(hub):
         return run("task", project=project, **d.model_dump())
 
     @api.put("/handbook")
-    def handbook(d: Text):
-        return run("handbook", text=d.text)
+    def handbook(d: Handbook):
+        return run("handbook", **d.model_dump(exclude_none=True))
 
     @api.put("/assignments/{job}/agent")
     def move(job: str, d: Assignee):

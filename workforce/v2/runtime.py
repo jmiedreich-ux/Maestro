@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 import time
 
-from .base import SessionSpec, instructions
+from .base import SessionSpec, session_material
 from .manager import Manager
 from .codex import Codex
 from .store import Store
@@ -147,36 +147,8 @@ def transition(s, op, d):
             # Resolve temporary overrides before probing, outside the store lock.
             return {"discover": route["runtime"]}
         model.validate_host(dict(a["control"], seen=time.time(), **d.get("capabilities", {})), route)
-    options = machines.settings_for(s, aid, route["runtime"])
-    provider = {"Claude Code CLI":"claude","Codex CLI":"codex","Qwen CLI":"qwen"}[route["runtime"]]
-    if provider=="qwen":
-        options.setdefault("permission","default")
-    elif provider == "claude":
-        options.setdefault("permission", "auto")
-    else:
-        options.setdefault("approval", "on-request" if options.get("sandbox") == "read-only" else "review")
-    repo = governance.project_repo(p) if p and p.get("repo") else ""
-    readonly = bool(p and governance.protected(p))
-    grants = sorted({path for j in s["jobs"].values()
-                     if p and j["project"] == p["id"] and j["agent"] == aid
-                     and j.get("state") in ("queued","running") for path in j.get("paths",[])})
-    if readonly:
-        if provider in ("claude","qwen"):
-            options["permission"] = "plan"
-        else:
-            options.update(sandbox="read-only", approval="on-request", network="off")
     docs = agent_files.context(s, aid, p["id"] if p else "")
-    team = [s["agents"][k] for k in p["team"]] if p else [a]
-    leader_context = "\n\n".join(filter(None, (
-        docs.get("Leadership preferences (generated).md"), docs.get("Leader Rules.md")
-    )))
-    intro = instructions(a["name"], a["role"], p["name"] if p else "private workspace",
-                         p["goal"] if p else "", team, docs["Role.md"], (p or {}).get("rules", ""),
-                         docs["Memory.md"], leader_context)
-    if repo:
-        intro += "\nApproved delivery paths: " + (", ".join(grants) if grants and not readonly else "none")
-    info = dict(host_id=host_id,agent=aid, name=a["name"], repo=repo, readonly=readonly, provider=provider, model=route["model"], effort=route["level"], instructions=intro,
-                options=options, project=(p or {}).get("id", ""))
+    info = dict(session_material(s, a, p, route, docs), host_id=host_id)
     if restoring:
         return info
     routing.progress(msg,aid,"delivering")
