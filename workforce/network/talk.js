@@ -455,7 +455,7 @@ window.talk = (() => {
     const recent=(a,b)=>(info(b.r).last||0)-(info(a.r).last||0);
     const active=x=>Object.hasOwn(P,route)&&!["conversation","channels",undefined].includes(parts()[1])?false:room===x.r;
     const target=x=>"#"+esc(x.r.startsWith("channel.")?chatPath(x.r):x.href);
-    const fullTitle=x=>x.title.endsWith("…")&&x.sub?.replace(/\s+/g," ").startsWith(x.title.slice(0,-1))?x.sub:x.title;
+    const fullTitle=x=>x.original||x.title;
     const face=x=>x.a?avatar(x.a):glyph(x.icon||"message-square");
     const dot=x=>info(x.r).unread?'<span class="ds-dot" role="img" aria-label="'+Number(info(x.r).unread)+' unread"></span>':"";
     const pins=items.filter(isPinned).sort((a,b)=>pinOrder(a)-pinOrder(b));
@@ -495,7 +495,7 @@ window.talk = (() => {
     }
     const shortcuts='<div class="ds-pins">'+pins.map(x=>'<div><a href="'+target(x)+'" aria-label="'+esc(fullTitle(x))+'" '+
       (active(x)?'aria-current="page"':'')+'><span>'+face(x)+dot(x)+'</span><b>'+esc(x.title)+'</b></a>'+
-      (x.title.length>10?'<span class="pin-title" aria-hidden="true">'+esc(fullTitle(x))+'</span>':"")+
+      (fullTitle(x).length>10?'<span class="pin-title" aria-hidden="true">'+esc(fullTitle(x))+'</span>':"")+
       (x.r===main?"":dbtn("pin","Unpin "+x.title,"pin",x.r))+'</div>').join("")+'</div>';
     const tabs='<div class="ds-filters" role="group" aria-label="Show conversations">'+["Recent","Unread","Agents"].map(name=>
       '<button type="button" data-desk="filter" data-ref="'+name+'" aria-pressed="'+(inboxTab===name)+'">'+name+
@@ -526,7 +526,7 @@ window.talk = (() => {
     const main=channel(p,"general"), pins=deskPrefs().pins;
     const list=[{r:main,title:"General",href:p.id,sub:"Everyone in this project",icon:"users"}];
     for(const x of vals(data().topics||{}).filter(x=>x.project===p.id))
-      list.push({r:channel(p,x.id),href:destination(p.id,x.id),title:x.title,sub:x.objective,status:x.state});
+      list.push({r:channel(p,x.id),href:destination(p.id,x.id),title:x.short_title||x.title,original:x.custom_title?x.title:x.objective||x.title,sub:x.objective,status:x.state});
     for(const g of groupList().filter(g=>g.project===p.id))
       list.push({r:"group."+p.id+"."+g.id,href:"messages/group/"+g.id,title:g.name,sub:"Private group",icon:"users"});
     const people=[...p.team.map(person).filter(Boolean),...(p.id==="all"?[]:state.specialists||[])];
@@ -1342,12 +1342,10 @@ window.talk = (() => {
   function feedbackNote(f){
     return (f?.dismissed?"<small>No action needed</small>":"")+(f?.note?'<p><b>Captain correction</b><br>'+esc(f.note)+'</p>':"");
   }
-  const privateProjectChat=()=>room.startsWith("dm.")&&room.split(".")[1]!=="all";
   // Streamed and saved replies share a small, escaped subset of Markdown.
   function agentText(text,live=false){
     const inline=line=>(live?esc(line):mark(line)).replace(/\*\*([^*\n]+)\*\*/g,"<strong>$1</strong>");
     const paragraph=body=>'<p'+(live?' class="v2-text"':'')+'>'+inline(body)+'</p>';
-    if(!privateProjectChat())return paragraph(text);
     const blocks=[];
     let prose=[],list="",fence="";
     function flush(){
@@ -1379,15 +1377,17 @@ window.talk = (() => {
     flush();
     return blocks.join("");
   }
+  function thinking(){
+    return '<div class="tc-working" role="status">Thinking<span aria-hidden="true"></span></div>';
+  }
   function working(m,last){
-    if(!privateProjectChat()||m!==last||m.author!=="captain"||m.error||
+    if(m!==last||m.author!=="captain"||m.error||
       !(m.local||["waiting","delivering","answering"].includes(m.status)))return "";
-    return '<div class="tc-working" role="status"><span aria-hidden="true"></span>'+
-      esc(agentName(room.split(".")[2]))+' is working…</div>';
+    return thinking();
   }
   function sendState(form){
     const submit=form?.querySelector('[type="submit"]');
-    if(submit)submit.disabled=privateProjectChat()&&!form.querySelector("textarea").value.trim();
+    if(submit)submit.disabled=!form.querySelector("textarea").value.trim();
   }
   function messageBody(m){
     if(m.oversight&&m.text.length>3000){
@@ -1596,7 +1596,7 @@ window.talk = (() => {
     return 1+Math.max(0,roster.indexOf(a))%4;
   }
   function agentByline(id,at,actions=""){
-    const face=privateProjectChat()&&person(id)?avatar(person(id)):"";
+    const face=person(id)?avatar(person(id)):"";
     return '<div class="tc-author">'+face+'<b>'+esc(agentName(id))+'</b>'+actions+'</div>';
   }
   function completionCard(m){
@@ -2437,7 +2437,7 @@ window.talk = (() => {
       else toast(err.message);
     });
   });
-  return { agentByline,agentText,speakerColor,reading, updates,projectCue,statusBadge,chatPath,workLabel,currentRoom:()=>room,mobilePicker,mobileLinks,mobilePin,formatted,canChat, openReport, boot, restore, alerts, snapshot,clear(){window.maestroSession?.clear();lastAlert=undefined;reading.clear();outgoing.clear();try{sessionStorage.removeItem(cache+".outgoing");localStorage.removeItem(cache)}catch{}cache=null;},
+  return { agentByline,agentText,thinking,speakerColor,reading, updates,projectCue,statusBadge,chatPath,workLabel,currentRoom:()=>room,mobilePicker,mobileLinks,mobilePin,formatted,canChat, openReport, boot, restore, alerts, snapshot,clear(){window.maestroSession?.clear();lastAlert=undefined;reading.clear();outgoing.clear();try{sessionStorage.removeItem(cache+".outgoing");localStorage.removeItem(cache)}catch{}cache=null;},
     savedFilter:()=>shelf.pages[location.hash]?.filter||"all",
     projectPage, mount, sidebarToggle:()=>dbtn("list","Toggle project conversation list","list","","aria-controls=ds-side aria-expanded="+!deskPrefs().closed),
     refreshList(){if(sidebarProject())window.livePatch($("#ds-list"),deskList(sidebarProject()));},

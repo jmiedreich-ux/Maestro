@@ -487,15 +487,41 @@
 #logout[popover]{position:fixed;margin:0;inset:auto;min-width:146px;border:1px solid var(--border);border-radius:10px;padding:5px;background:var(--mc-card);box-shadow:0 6px 24px #0003}
 #logout[popover] button{display:flex;justify-content:flex-start;width:100%;padding:9px 14px;border-radius:6px;color:var(--ink)}
 .pin-title{display:none}
-.tc-working{display:flex;align-items:center;gap:7px;margin-top:7px;font-size:12px;line-height:1.5;color:var(--muted)}
+.tc-working,.tc-shell .v2-items .tc-thought{
+  box-sizing:border-box;width:100%;min-width:0;border:0;border-radius:0;box-shadow:none;
+  background:none;color:var(--muted);font:400 13px/1.5 "Segoe UI",system-ui,sans-serif;
+  margin:0 0 5px;padding:0;text-align:left
+}
+.tc-shell .v2-items .tc-thought>summary,.tc-working{
+  display:flex;align-items:center;gap:6px;min-height:26px;border:0;
+  background:none;color:var(--muted);padding:0;margin:0;font:inherit;list-style:none
+}
+.tc-shell .v2-items .tc-thought>summary{cursor:pointer}
+.tc-shell .v2-items .tc-thought>summary:before,.tc-shell .v2-items .tc-thought>summary:after,
+.tc-shell .v2-items .tc-thought>summary::-webkit-details-marker{display:none}
+.tc-shell .v2-items .tc-thought[open]>summary svg{transform:rotate(90deg)}
+.tc-shell .v2-items .tc-thought>div{
+  margin:4px 0 10px 6px;padding:2px 0 2px 13px;border-left:1px solid var(--border);
+  font:400 14px/1.55 "Segoe UI",system-ui,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere
+}
+.tc-shell .v2-items .tc-thought small{display:block;color:inherit;margin-top:3px;font-size:12px}
+.tc-shell .tc-working{font:400 13px/1.5 "Segoe UI",system-ui,sans-serif}
+.tc-shell .from-owner .tc-working{margin-top:12px}
 .tc-working[hidden]{display:none}
-.tc-working>span{width:6px;height:6px;border-radius:50%;background:currentColor}
-.tc-shell[data-kind=dm] .message-bubble .chat-list{padding-inline-start:1.6em;margin:.65em 0;white-space:normal;list-style:revert;text-align:left}
-.tc-shell[data-kind=dm] .message-bubble .chat-list li{display:list-item;font:inherit;line-height:1.5;margin:.24em 0;padding-inline-start:.25em;overflow-wrap:anywhere}
-.tc-shell[data-kind=dm] .message-bubble .chat-list li::marker{color:var(--muted)}
-.tc-shell[data-kind=dm] .message-bubble .chat-list:last-child{margin-bottom:0}
+.tc-working>span{display:inline-block;width:4px;height:4px;margin-left:2px;border-radius:50%;
+  background:currentColor;box-shadow:6px 0 currentColor,12px 0 currentColor}
+@media(prefers-reduced-motion:no-preference){
+  .tc-working>span{animation:tc-pulse 1.3s ease-in-out infinite alternate}
+}
+@keyframes tc-pulse{from{opacity:.32}to{opacity:1}}
+.tc-shell[data-kind] :is(#tc-log,#tc-branch-log) .from-agent .message-bubble:has(.v2-items){width:100%}
+html .tc-shell[data-kind] :is(#tc-log,#tc-branch-log) article.v2-running:has(.v2-items:empty){display:none}
+.tc-shell[data-kind] .message-bubble .chat-list{padding-inline-start:1.6em;margin:.65em 0;white-space:normal;list-style:revert;text-align:left}
+.tc-shell[data-kind] .message-bubble .chat-list li{display:list-item;font:inherit;line-height:1.5;margin:.24em 0;padding-inline-start:.25em;overflow-wrap:anywhere}
+.tc-shell[data-kind] .message-bubble .chat-list li::marker{color:var(--muted)}
+.tc-shell[data-kind] .message-bubble .chat-list:last-child{margin-bottom:0}
 @media(min-width:801px){
-  .ux-ready body>aside .owner{flex-shrink:0;padding-bottom:12px}
+  .ux-ready body>aside .owner{flex-shrink:0;padding-bottom:max(24px,env(safe-area-inset-bottom))}
   .ux-ready:not(.ux-wide) body>aside .brand>span{display:none}
   .ux-ready body>aside .brand svg{color:var(--ink)}
   .ux-ready body>aside .owner .avatar{background:var(--mc-panel);color:var(--ink)}
@@ -508,6 +534,11 @@
   .ux-ready .ds-layout .ds-pins a:not([aria-current])>span{color:var(--muted);background:transparent;box-shadow:none}
   .ux-ready .ds-layout .ds-pins a:hover b{text-decoration:underline;text-underline-offset:3px}
   .ds-pins{position:relative}
+  .ds-layout .ds-pins b,.ds-layout #ds-list .ds-entry[data-stable^="channel."] b{
+    display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;
+    overflow:hidden;white-space:normal;word-break:normal;line-height:1.35
+  }
+  .ds-layout .ds-pins b{-webkit-line-clamp:3;text-wrap:balance}
   .ds-pins>div:nth-child(3n+2){--tip-offset:calc(-100% - 2px)}
   .ds-pins>div:nth-child(3n+3){--tip-offset:calc(-200% - 4px)}
   .ds-pins a:is(:hover,:focus-visible)+.pin-title{
@@ -520,7 +551,10 @@
   .ux-ready .ds-center .wk-project.ds-tabs{gap:clamp(9px,1.6cqw,22px)}
   /* The log scrolls separately. Size against the chat pane so a scrollbar
      cannot change the right edge of the date line or the user messages. */
-  .ds-layout .tc-shell[data-kind=dm] .tc-chat{--inset:clamp(22px,3cqi,48px);--column:calc(100cqi - 2 * var(--inset))}
+  .tc-shell[data-kind] .tc-chat{--inset:clamp(22px,3cqi,48px);--column:calc(100cqi - 2 * var(--inset))}
+  @media(min-width:1400px){
+    .tc-shell[data-kind] .tc-chat{--column:min(720px,calc(100cqi - 2 * var(--inset)))}
+  }
   .ds-layout .tc-shell[data-kind=dm] .tc-head{padding-inline:var(--inset)}
   .ds-layout .tc-shell[data-kind=dm] #ds-options{margin-right:-7.5px}
   .ds-layout .tc-shell[data-kind=dm] #ds-options>div{right:var(--inset)}
@@ -529,18 +563,19 @@
     .ds-layout .tc-shell[data-kind=dm] #tc-thread .v2-status:not(:has(>small,.v2-actions)){right:calc(var(--inset) + 114px)}
     .ds-layout .tc-shell[data-kind=dm] #tc-thread .v2-status:not(:has(>small,.v2-actions)) .v2-tools{right:-82px}
   }
-  html.ux-ready #view .ds-layout .tc-shell[data-kind=dm] #tc-log{padding:15px 0 0 var(--inset)}
-  html.ux-ready #view .ds-layout .tc-shell[data-kind=dm] #tc-log>:is(article.tc-msg,.tc-day){
+  html.ux-ready #view .tc-shell[data-kind] #tc-log{padding:15px 0 0 calc((100cqi - var(--column)) / 2)}
+  html.ux-ready #view .tc-shell[data-kind] .tc-chat #tc-log>:is(article.tc-msg,.done-card,.tc-day,.team-fold,.chat-unread,.empty){
     box-sizing:border-box;width:var(--column);max-width:none;margin-inline:0
   }
-  html.ux-ready #view .ds-layout .tc-shell[data-kind=dm] #tc-form{width:var(--column);margin-inline:auto}
-  .ds-layout .tc-shell[data-kind=dm] #tc-log>.link{margin:0;padding:5px 0;min-height:30px;font-size:13px;font-weight:500;color:var(--muted);text-decoration:underline;text-underline-offset:3px}
-  .ds-layout .tc-shell[data-kind=dm] #tc-log>.link:hover{color:var(--ink)}
-  .ds-layout .tc-shell[data-kind=dm] #tc-log .tc-day{padding:12px 0 15px;font-size:11px;font-weight:450;color:var(--muted)}
-  .ds-layout .tc-shell[data-kind=dm] :is(#tc-log,#tc-branch-log) article.tc-msg .message-bubble{font-size:15px;font-weight:400}
-  html .ds-layout .tc-shell[data-kind=dm] :is(#tc-log,#tc-branch-log) article.tc-msg .message-bubble :is(p,.v2-text){font-size:15px;font-weight:400}
-  html .ds-layout .tc-shell[data-kind=dm] :is(#tc-log,#tc-branch-log) article.tc-msg .tc-author b{color:var(--ink);font-weight:680;font-size:14px}
-  html .ds-layout .tc-shell[data-kind=dm] :is(#tc-log,#tc-branch-log) article.tc-msg .tc-author .avatar{
+  html.ux-ready #view .tc-shell[data-kind] #tc-form{width:var(--column);margin:24px auto 18px}
+  .tc-shell[data-kind] #tc-reply{width:var(--column);align-self:center}
+  .tc-shell[data-kind] #tc-log>.link{margin:0;padding:5px 0;min-height:30px;font-size:13px;font-weight:500;color:var(--muted);text-decoration:underline;text-underline-offset:3px}
+  .tc-shell[data-kind] #tc-log>.link:hover{color:var(--ink)}
+  .tc-shell[data-kind] #tc-log .tc-day{padding:12px 0 15px;font-size:11px;font-weight:450;color:var(--muted)}
+  .tc-shell[data-kind] :is(#tc-log,#tc-branch-log) article.tc-msg .message-bubble{font-size:15px;font-weight:400}
+  html .tc-shell[data-kind] :is(#tc-log,#tc-branch-log) article.tc-msg .message-bubble :is(p,.v2-text){font-size:15px;font-weight:400}
+  html .tc-shell[data-kind] :is(#tc-log,#tc-branch-log) article.tc-msg .tc-author b{color:var(--ink);font-weight:680;font-size:14px}
+  html .tc-shell[data-kind] :is(#tc-log,#tc-branch-log) article.tc-msg .tc-author .avatar{
     display:inline-flex;align-items:center;justify-content:center;margin:0;flex:none;
     width:34px;height:34px;font-size:13px;line-height:1;font-weight:650
   }
@@ -548,7 +583,7 @@
   .ds-layout .tc-shell[data-kind=dm] #tc-thread .v2-tools summary{font-size:12px;font-weight:400;color:var(--muted)}
   .ds-layout .tc-shell[data-kind=dm] #tc-thread .v2-tools summary{display:flex;align-items:center;line-height:16px;gap:5px}
   .ds-layout .tc-shell[data-kind=dm] #tc-thread .v2-tools summary::after{content:none}
-  .ds-layout .tc-shell[data-kind=dm]{--chat-mine:var(--mc-panel)}
+  .tc-shell[data-kind]{--chat-mine:var(--mc-panel)}
   .ds-layout:not(:has(.ds-pins)) .tc-shell[data-kind=dm] #tc-log article.tc-msg .tc-author .avatar{width:26px;height:26px;font-size:11px}
 }
-.tc-shell[data-kind=dm] :is(#tc-form,#branch-form) button[type=submit]:disabled{opacity:.38;cursor:default}
+.tc-shell[data-kind] :is(#tc-form,#branch-form) button[type=submit]:disabled{opacity:.38;cursor:default}

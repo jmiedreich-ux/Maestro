@@ -249,7 +249,26 @@ window.maestroSession = (() => {
     }else await run(v,action,session);
   });
 
-  function row(v, turn, it) {
+  const isThought=d=>d.kind==="thinking"||d.item?.type==="reasoning"||d.title==="reasoning";
+  function thoughtRow(turn,it,key,previous){
+    const data=it.data,obj=data.item||{};
+    if(!it.done&&!turn.done)return window.talk.thinking();
+    // Old journals retain completions but omit starts. Only estimate from
+    // a boundary in the same turn, never from an unrelated message.
+    const exact=data.ms??obj.durationMs??(it.start!=null&&it.finish!=null?(it.finish-it.start)*1000:null);
+    const estimate=exact==null&&previous!=null&&it.finish>previous;
+    const ms=estimate?(it.finish-previous)*1000:exact;
+    const elapsed=ms==null||ms<0?"":ms<1000?"under 1s":Math.round(ms/1000)+"s";
+    const title=elapsed?"Thought for "+(estimate&&ms>=1000?"about ":"")+elapsed:"Thinking summary";
+    const summary=(Array.isArray(obj.summary)?obj.summary.join("\n"):obj.summary)||data.text;
+    const note=summary||"No thinking summary was saved for this step.";
+    const timing=estimate?"Time estimated from the previous update in this reply.":"";
+    return '<details class="tc-thought" data-stable="'+escape(key)+'"><summary>'+
+      '<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>'+
+      title+'</summary><div>'+escape(note)+(timing?'<small>'+timing+'</small>':"")+'</div></details>';
+  }
+
+  function row(v, turn, it, previous) {
     const data = it.data, obj = data.item || {};
     const kind = data.kind;
     if (kind === "text") return window.talk.agentText(obj.text ?? data.text ?? "",true);
@@ -257,6 +276,7 @@ window.maestroSession = (() => {
     if (kind === "notice") return '<p class="v2-notice">'+escape(data.text)+'</p>';
     if (obj.type === "userMessage" || obj.type === "contextCompaction") return "";
     const key = turn.key + ":" + it.id;
+    if(isThought(data))return thoughtRow(turn,it,key,previous);
     let title = data.title || obj.type || kind;
     let body = "", result = "", more = false;
     if (kind === "command") {
@@ -297,7 +317,12 @@ window.maestroSession = (() => {
   function markup(v, turn, posted) {
     const list = Array.from(turn.items.values()).sort((a,b) => a.seq-b.seq);
     const final = posted && list.findLast(it=>it.data.kind==="text" && it.done);
-    return list.filter(it=>it!==final).map(it=>row(v,turn,it)).join("");
+    let previous=turn.startedAt;
+    return list.filter(it=>it!==final).map(it=>{
+      const html=row(v,turn,it,previous);
+      if(it.finish!=null)previous=it.finish;
+      return html;
+    }).join("");
   }
 
   const participant=id=>state.agents?.[id]||state.specialists?.find(a=>a.id===id)||{id,name:id||"Agent"};
@@ -485,10 +510,10 @@ window.maestroSession = (() => {
       }
     }
     // A started turn can spend time using tools before any reply is visible.
-    for(const label of document.querySelectorAll(".tc-shell .tc-working")){
+    for(const label of document.querySelectorAll(".tc-shell .from-owner .tc-working")){
       const id=label.closest("[data-msg]").dataset.msg;
       label.hidden=Array.from(v.turns.values()).some(turn=>turn.messages?.includes(id)&&
-        (turn.done||Array.from(turn.items.values()).some(item=>item.data.kind==="text"&&(item.data.text||item.data.item?.text))));
+        (turn.done||Array.from(turn.items.values()).some(item=>!item.done&&isThought(item.data)||item.data.kind==="text"&&(item.data.text||item.data.item?.text))));
     }
     v.expanded=null;
     v.dirty.clear();
@@ -536,15 +561,16 @@ window.maestroSession = (() => {
       if(!t)continue;
       if (!v.turns.has(key)) v.turns.set(key,{key,session:s,id:t,agent,at:e.at,items:new Map(),live:false});
       const turn=v.turns.get(key), items=turn.items;
-      if (type==="turn.started") turn.messages=d.message_ids;
+      if (type==="turn.started"){turn.messages=d.message_ids;turn.startedAt=e.at;}
       if (!earlier && seq>high && v.initialized && !turn.done) turn.live=true;
       v.dirty.add(key);
       const old=items.get(id);
       if (type==="item.started") {
         if (d.discard_item) items.delete(d.discard_item);
-        if (!old) items.set(id,{id,seq,data:d});
+        if (!old) items.set(id,{id,seq,data:d,start:e.at});
+        else if(old.start==null)old.start=e.at;
       } else if (type==="item.completed") {
-        if (!old?.done) items.set(id,{id,seq:old?.seq||seq,data:d,done:true});
+        if (!old?.done) items.set(id,{id,seq:old?.seq||seq,data:d,done:true,start:old?.start,finish:e.at});
       } else if (["output.delta","text.delta","thinking.delta"].includes(type)) {
         if (old?.done || turn.done) continue;
         const it=old||{id,seq,data:{}};

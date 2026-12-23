@@ -1,6 +1,8 @@
 # Workforce Server operations
 
-## Workforce Server 2.18.1
+## Workforce Server 2.18.2
+
+Chat uses the same reading column for direct, group and project conversations. Expand a timed row to see the saved thinking summary when one is available. “About” marks an estimate based on the previous recorded update in the same reply.
 
 Select the model beside an agent’s name in private chat or under Agent sessions in shared chat. The choice takes effect on the next chat turn for that agent in that conversation. The menu uses the approved models and effort levels reported for the current CLI on that machine. Choose **Use agent default** to return to the profile. Active work and assignment overrides keep their own settings.
 

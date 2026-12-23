@@ -1,5 +1,6 @@
 """Shared, project-scoped work conversations. Private rooms never enter this index."""
 
+import re
 import time
 from model import check, field, uid
 from . import context as memory, specialists as sp, conversation_view as inbox
@@ -35,6 +36,29 @@ def title(text):
     return memory.clip(" ".join(text.split()), 84)
 
 
+def conversation_title(text):
+    """Extract a compact topic locally, leaving the full opening message intact."""
+    source = " ".join(text.split())
+    sentence = re.split(r"(?<=[.!?])\s+", source, maxsplit=1)[0]
+    # Remove common introductions before picking the subject of the request.
+    pattern = (r"^(?:(?:hi|hey|hello|please|let's|let’s|can we|could we|we should|"
+               r"i want to|i would like to|i’d like to|we need to|discuss|talk about|"
+               r"start(?:ing)?|open(?:ing)?|a new|thread of work|conversation|"
+               r"that focuses on|focused on|about|regarding|the|a|an)\b[\s,:-]*)+")
+    subject = re.sub(pattern, "", sentence, flags=re.I)
+    words = re.findall(r"[\w@#]+(?:[./’'-][\w]+)*", subject)
+    skip = {"the", "a", "an", "this", "that", "to", "on", "in", "and", "for", "with", "of"}
+    terms = [word for word in words if word.lower() not in skip]
+    if len(terms) >= 3:
+        short = " ".join(terms[:3])
+        if len(short) <= 52:
+            return short[:1].upper() + short[1:]
+    if len(source) <= 40:
+        return source
+    boundary = source[:40].rsplit(" ", 1)
+    return boundary[0] + "…" if len(boundary) > 1 else "New project conversation"
+
+
 def display_title(item):
     return item["title"]
 
@@ -45,7 +69,7 @@ def create(s, p, text, agents, author="captain"):
     info = dict(
         id=key,
         project=p["id"],
-        title=title(text),
+        title=conversation_title(text),
         objective=memory.clip(text, 550),
         members=list(dict.fromkeys(agents)),
         created=time.time(),
@@ -119,6 +143,7 @@ def overview(s, r, item):
     return dict(
         **{k: v for k, v in item.items() if k not in ("signals", "title")},
         title=display_title(item),
+        short_title=(item["title"] if item.get("custom_title") else conversation_title(item["objective"])),
         status=status,
         close_reason=close_reason(s,r,working),
         working=list(dict.fromkeys(working)),

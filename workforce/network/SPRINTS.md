@@ -102,3 +102,9 @@ The UX sprint followed a developer returning to a project, investigating work an
 | Recover and keep working | Narrow forms, distant actions and unclear feedback slowed recovery. | Check login after reconnect, the primary action in a short viewport, keyboard focus and edits during refresh. |
 
 The review used an isolated workspace copy and Chromium at desktop and phone sizes. Physical iPhone behavior and native assistive technology require separate device verification. The matching Windows Runtime and Companion remain at 0.8.0.
+
+## Workforce Server 2.18.2
+
+Direct, group and project chats share a centered reading column, a full-width header and a gap above the composer. Thinking rows show available timing and saved summaries. Project conversation titles use the opening message to suggest a short subject. Existing names and messages are preserved. The Windows package is unchanged.
+
+Browser checks at 1900 and 1280 pixels use recorded chat history and replay an existing turn in isolation. They cover header controls, pinned and unpinned titles, history, waiting and completed states, expanded rows, the rail and the composer.
