@@ -1,6 +1,8 @@
 # Workforce Server operations
 
-## Workforce Server 2.18.2
+## Workforce Server 2.18.3
+
+The desktop project sidebar groups open conversations by Project and Agents. Search includes closed conversations and agents you have not contacted yet. Unread narrows the list. An amber label indicates a pending decision.
 
 Chat uses the same reading column for direct, group and project conversations. Expand a timed row to see the saved thinking summary when one is available. “About” marks an estimate based on the previous recorded update in the same reply.
 

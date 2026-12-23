@@ -108,3 +108,9 @@ The review used an isolated workspace copy and Chromium at desktop and phone siz
 Direct, group and project chats share a centered reading column, a full-width header and a gap above the composer. Thinking rows show available timing and saved summaries. Project conversation titles use the opening message to suggest a short subject. Existing names and messages are preserved. The Windows package is unchanged.
 
 Browser checks at 1900 and 1280 pixels use recorded chat history and replay an existing turn in isolation. They cover header controls, pinned and unpinned titles, history, waiting and completed states, expanded rows, the rail and the composer.
+
+## Workforce Server 2.18.3
+
+The desktop project sidebar uses one list grouped by Project, Agents and Closed. All and Unread stay above the scrolling rows. Each row shows the latest message, active work or a pending approval. Search includes closed conversations. Existing mobile pins and chat history are preserved.
+
+Browser checks at 1900 and 1280 pixels covered sorting, filters, search, long lists, empty states and replayed work and approval events in isolation.

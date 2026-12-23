@@ -126,7 +126,23 @@ window.maestroSession = (() => {
       '<small role="alert"></small></section>';
   }
   const requests=()=>pending.map(r=>card(r,true)).join("");
+  function roomStatus(room){
+    if(pending.some(r=>r.room===room))return "approval";
+    if(current?.room!==room)return "";
+    const sessions=Array.from(current.sessions.values());
+    if(sessions.some(x=>x.state==="Waiting on owner"))return "approval";
+    return sessions.some(x=>x.state==="Working")?"working":"";
+  }
+  let sidebarState="";
+  function updateSidebar(){
+    const next=JSON.stringify([current?.room,current&&roomStatus(current.room),pending.map(r=>r.room)]);
+    if(next!==sidebarState){
+      sidebarState=next;
+      window.talk?.refreshList();
+    }
+  }
   function paintRequests(){
+    updateSidebar();
     const pane=document.querySelector("#tc-thread .v2-pending");
     if(pane&&current&&!pane.querySelector("[inert]")) window.livePatch(pane,pending.filter(r=>r.room===current.room).map(r=>card(r,false)).join(""));
     const list=document.querySelector("[data-v2-alerts]");
@@ -457,6 +473,7 @@ window.maestroSession = (() => {
     v.frame = 0;
     if (current!==v || !v.log.isConnected) return;
     status(v);
+    updateSidebar();
     const log = v.log;
     const side=document.getElementById("tc-branch-log");
     const pinned=side&&side.scrollHeight-side.clientHeight-side.scrollTop<4;
@@ -723,5 +740,5 @@ window.maestroSession = (() => {
   window.addEventListener("pageshow",()=>{
     if (current?.socket?.readyState===WebSocket.CLOSED) {clearTimeout(current.retry); subscribe(current);}
   });
-  return {modelButton,attach,close,preserve,refresh,requests,count:()=>pending.length,clear(){close();revision++;pending=[];}};
+  return {roomStatus,modelButton,attach,close,preserve,refresh,requests,count:()=>pending.length,clear(){close();revision++;pending=[];}};
 })();

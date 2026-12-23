@@ -354,44 +354,36 @@
   #ds-list summary:hover{background:var(--ux-hover)}
   #ds-list summary>span{margin-left:auto}
   #ds-list details[open]>summary .tc-count{display:none}
-  #ds-list details[data-fold$=".Closed"]{margin-top:auto;padding-top:10px}
-  #ds-list details[data-fold$=".Closed"] summary{border-top:1px solid var(--border);border-radius:0;padding-block:11px 7px}
   #ds-list .ds-entry{margin:1px 0}
   #ds-list .ds-entry a{padding:7px 10px;min-height:41px;border-radius:9px;gap:10px}
   #ds-list .ds-entry:not(.chosen) a{background:transparent}
   #ds-list .ds-entry.chosen{background:var(--ux-tint)}
-  #ds-list .ds-entry.chosen>a{background:transparent;color:var(--purple)}
-  #ds-list .ds-entry.chosen:before{content:"";position:absolute;inset:9px auto 9px 0;width:3px;border-radius:5px;background:var(--purple)}
-  #ds-list .ds-entry:not(.chosen,.has-new) b{font-weight:480}
-  #ds-list .ds-entry .avatar{width:26px;height:26px;font-size:11px}
-  #ds-list .ds-entry a>.icon{width:17px;height:17px;margin:0 4px}
-  #ds-list .ds-meta{display:flex;flex-direction:row;align-items:center;gap:7px;max-width:40%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px}
-  #ds-list .ds-meta>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis}
-  #ds-list .ds-meta:empty{display:none}
-  #ds-list .ds-entry [data-desk=pin]{height:28px;width:28px}
-  #ds-list .ds-entry [data-desk=pin] svg{width:15px}
-  #ds-list .ds-entry [data-desk=pin][aria-pressed=true]{margin-right:3px}
-  .ds-dot{display:block;flex:none;border-radius:50%;width:7px;height:7px;background:var(--purple)}
-  .ds-pins{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 2px;padding:14px 0}
-  .ds-pins>div{position:relative;min-width:0}
-  .ds-pins a{display:flex;flex-direction:column;align-items:center;gap:9px;padding:5px 0;text-decoration:none;color:var(--ink);border-radius:9px}
-  .ds-pins a:hover{background:var(--ux-hover)}
-  .ds-pins b{font-size:12px;font-weight:560;max-width:100%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
-  .ds-pins a>span,.ds-pins .avatar{position:relative;display:grid;place-items:center;border-radius:50%;width:42px;height:42px;font-size:15px}
-  .ds-pins a>span{background:var(--ux-tint);color:var(--purple)}
-  .ds-pins a[aria-current]{color:var(--purple)}
-  .ds-pins a[aria-current]>span{box-shadow:0 0 0 3px var(--mc-card),0 0 0 5px var(--purple)}
-  .ds-pins .ds-dot{position:absolute;right:0;top:1px;box-shadow:0 0 0 2px var(--mc-card)}
-  .ds-layout .ds-pins button.ds-icon{position:absolute;top:0;right:0;width:22px;height:22px;opacity:0;background:var(--mc-card)}
-  .ds-pins button.ds-icon svg{width:14px}
-  .ds-pins>div:is(:hover,:focus-within) button.ds-icon{opacity:1}
+  #ds-list .ds-entry.chosen>a{background:transparent;color:var(--ink)}
+  #ds-list .ds-entry.chosen>a>.icon{color:var(--muted)}
+  #ds-list .ds-entry a{padding-block:10px;min-height:58px}
+  #ds-list .ds-entry .avatar{width:32px;height:32px;font-size:12px}
+  #ds-list .ds-entry a>.icon{width:20px;height:20px;margin:0 6px}
+  #ds-list .ds-copy{min-width:0;display:block}
+  #ds-list .ds-line{display:flex;gap:6px;align-items:center}
+  #ds-list .ds-meta{margin-left:auto;display:flex;flex-direction:row;align-items:center;gap:7px;white-space:nowrap;flex:none;visibility:visible}
+  #ds-list .ds-entry .ds-line b,#ds-list .ds-copy small{display:block;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #ds-list .ds-entry .ds-line b{color:var(--ink);font-weight:550;line-height:1.4}
+  #ds-list .ds-entry.has-new .ds-line b{font-weight:750}
+  #ds-list .ds-dot{display:block;flex:none;border-radius:50%;width:7px;height:7px;background:var(--ink)}
+  #ds-list .ds-copy small{color:var(--muted);font-size:12px;line-height:1.45;margin-top:2px}
+  #ds-list .ds-copy .ds-approval{color:#92500a;font-weight:650}
+  [data-theme=dark] #ds-list .ds-copy .ds-approval{color:#f6c47a}
+  #ds-list .ds-copy .ds-running{color:var(--ink)}
+  #ds-list>section{margin:0;padding:0;border:none;background:none}
+  #ds-list>section>h3,#ds-list>details>summary{font-size:12px;color:var(--muted);font-weight:550;margin:14px 10px 5px;padding:0;line-height:20px;letter-spacing:0}
+  #ds-list>section:first-child>h3{margin-top:4px}
+  #ds-list>details{margin:0;border:0;padding:0}
+  #ds-list>details>summary{margin:7px 0 0;padding:6px 10px}
+  #ds-side>.ds-filters{flex:none;margin:0 14px 6px}
   .ds-filters{display:flex;align-items:stretch;padding:3px;gap:2px;background:var(--mc-page);border-radius:9px;margin:0 2px 10px}
-  #ds-list .ds-filters button{min-width:0;min-height:30px;padding:3px;flex:1 0 auto;display:flex;justify-content:center;gap:4px;align-items:center;font-size:12px;background:none;box-shadow:none;border:0;border-radius:7px;color:var(--muted)}
-  #ds-list .ds-filters button[aria-pressed=true]{background:var(--mc-panel);color:var(--ink);font-weight:650;box-shadow:0 1px 2px #0002}
-  #ds-list .ds-filters .tc-count{margin:0;min-width:17px;padding-inline:3px}
-  #ds-list .ds-filters~.ds-entry>a{padding-block:10px;min-height:57px}
-  #ds-list .ds-filters~.ds-entry .avatar{width:34px;height:34px;font-size:13px}
-  #ds-list .ds-clear{margin:8px}
+  #ds-side .ds-filters button{min-width:0;min-height:30px;padding:3px;flex:1 0 auto;display:flex;justify-content:center;gap:4px;align-items:center;font-size:12px;background:none;box-shadow:none;border:0;border-radius:7px;color:var(--muted)}
+  #ds-side .ds-filters button[aria-pressed=true]{background:var(--ux-tint);color:var(--ink)}
+  #ds-list .ds-none{margin:0;font-size:13px;padding:14px 8px}
   @container(max-width:940px){
     .ds-page .wk-lanes{display:grid;overflow-x:auto;grid-template-columns:repeat(4,minmax(220px,43%));scroll-snap-type:x proximity;gap:10px}
     .ds-page .wk-lane{scroll-snap-align:start}
@@ -412,7 +404,7 @@
   @container(max-width:275px){
     #ds-list .ds-meta{font-size:11px;max-width:30%}
     #ds-list .ds-entry a{gap:6px;padding-inline:7px}
-    #ds-list .ds-filters button{font-size:11px}
+    #ds-side .ds-filters button{font-size:11px}
   }
 }
 
@@ -527,25 +519,7 @@ html .tc-shell[data-kind] :is(#tc-log,#tc-branch-log) article.v2-running:has(.v2
   .ux-ready body>aside .owner .avatar{background:var(--mc-panel);color:var(--ink)}
   .ux-ready .ds-layout #ds-list{padding-bottom:20px}
   .ux-ready .ds-layout #ds-list :is(.ds-meta,summary>span:not(.tc-count)){font-size:11px;font-weight:400;color:var(--muted)}
-  .ux-ready .ds-layout #ds-list .ds-entry b{font-weight:600}
-  .ux-ready .ds-layout #ds-list .ds-entry.chosen b{font-weight:680}
   .ux-ready .ds-layout .ds-project label>.icon:first-child{color:var(--muted)}
-  .ux-ready .ds-layout .ds-pins a:not([aria-current]){color:var(--ink);background:transparent}
-  .ux-ready .ds-layout .ds-pins a:not([aria-current])>span{color:var(--muted);background:transparent;box-shadow:none}
-  .ux-ready .ds-layout .ds-pins a:hover b{text-decoration:underline;text-underline-offset:3px}
-  .ds-pins{position:relative}
-  .ds-layout .ds-pins b,.ds-layout #ds-list .ds-entry[data-stable^="channel."] b{
-    display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;
-    overflow:hidden;white-space:normal;word-break:normal;line-height:1.35
-  }
-  .ds-layout .ds-pins b{-webkit-line-clamp:3;text-wrap:balance}
-  .ds-pins>div:nth-child(3n+2){--tip-offset:calc(-100% - 2px)}
-  .ds-pins>div:nth-child(3n+3){--tip-offset:calc(-200% - 4px)}
-  .ds-pins a:is(:hover,:focus-visible)+.pin-title{
-    display:block;position:absolute;z-index:4;left:var(--tip-offset,0px);width:calc(300% + 4px);box-sizing:border-box;top:100%;
-    padding:9px 11px;background:var(--mc-panel);color:var(--ink);border:1px solid var(--border);
-    font-size:12px;line-height:1.45;overflow-wrap:anywhere;border-radius:8px;box-shadow:0 4px 12px #0003;pointer-events:none
-  }
   .ux-ready .ds-layout .ds-tabs :is(a,button.ux-project-more){font-weight:500;font-size:13px}
   .ux-ready .ds-layout .ds-tabs a.selected{font-weight:680}
   .ux-ready .ds-center .wk-project.ds-tabs{gap:clamp(9px,1.6cqw,22px)}
@@ -584,6 +558,6 @@ html .tc-shell[data-kind] :is(#tc-log,#tc-branch-log) article.v2-running:has(.v2
   .ds-layout .tc-shell[data-kind=dm] #tc-thread .v2-tools summary{display:flex;align-items:center;line-height:16px;gap:5px}
   .ds-layout .tc-shell[data-kind=dm] #tc-thread .v2-tools summary::after{content:none}
   .tc-shell[data-kind]{--chat-mine:var(--mc-panel)}
-  .ds-layout:not(:has(.ds-pins)) .tc-shell[data-kind=dm] #tc-log article.tc-msg .tc-author .avatar{width:26px;height:26px;font-size:11px}
+  .ds-layout[data-compact-faces=true] .tc-shell[data-kind=dm] #tc-log article.tc-msg .tc-author .avatar{width:26px;height:26px;font-size:11px}
 }
 .tc-shell[data-kind] :is(#tc-form,#branch-form) button[type=submit]:disabled{opacity:.38;cursor:default}

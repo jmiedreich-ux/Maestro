@@ -413,7 +413,7 @@ window.talk = (() => {
   };
   const glyph=k=>paths[k]?'<svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path stroke-width="'+(k==="more"?3.6:1.7)+'" d="'+paths[k]+'"/></svg>':ico(k);
   const dbtn=(op,label,i,value="",extra="")=>'<button type="button" class="ds-icon" data-desk="'+op+'" data-ref="'+esc(value)+'" title="'+esc(label)+'" aria-label="'+esc(label)+'" '+extra+'>'+glyph(i)+'</button>';
-  let inboxTab="Recent",onlyUnread=false;
+  let onlyUnread=false;
   const sidebarKey=()=>cache+".sidebar";
   function restoreSidebar(){
     try{
@@ -435,86 +435,61 @@ window.talk = (() => {
   }
   const sidebarProject=()=>P[$(".ds-layout")?.dataset.project];
   function sideMenu(p){
-    const d=deskPrefs();
-    const option=(id,label,yes)=>'<button type="button" data-desk="'+id+'" aria-pressed="'+!!yes+'">'+
-      label+'<span aria-hidden="true">'+(yes?"✓":"")+'</span></button>';
-    const select=p.status!=="archived"&&vals(data().topics||{}).some(x=>x.project===p.id&&x.state!=="Completed");
+    const selectable=p.status!=="archived"&&vals(data().topics||{}).some(x=>x.project===p.id&&x.state!=="Completed");
     return '<details class="ds-picker"><summary aria-label="Project sidebar options" title="Project sidebar options">'+glyph("more")+
-      '</summary><div><strong>Sidebar view</strong>'+option("quiet","Quiet list",!d.inbox)+option("inbox","Pinned inbox",d.inbox)+
-      '<strong>Display</strong>'+option("roles","Show agent roles",d.roles!==false)+
-      (d.inbox?option("previews","Show message previews",d.previews!==false):"")+
-      option("unread","Unread only",d.inbox?inboxTab==="Unread":onlyUnread)+
-      (select?action("bulkClose","Select conversations",p.id):"")+'</div></details>';
+      '</summary><div><strong>Project conversations</strong>'+
+      '<button type="button" data-desk="agents">Find an agent</button>'+
+      (selectable?action("bulkClose","Select conversations",p.id):"")+
+      reading.cmd("read","Mark project as read","project")+'</div></details>';
   }
   function projectList(p,main,list,directs,q,matches){
-    const d=deskPrefs(),inbox=d.inbox,unreadOnly=inbox?inboxTab==="Unread":onlyUnread;
-    const unique=new Map([...list,...directs].map(x=>[x.r,x]));
-    const items=[...unique.values()].filter(x=>!data().trash?.[x.r]);
-    const isPinned=x=>x.r===main||d.pins.includes(x.r)&&x.status!=="Completed";
-    const pinOrder=x=>x.r===main?-1:d.pins.indexOf(x.r);
-    const recent=(a,b)=>(info(b.r).last||0)-(info(a.r).last||0);
+    const items=[...new Map([...list,...directs].map(x=>[x.r,x])).values()].filter(x=>!data().trash?.[x.r]);
     const active=x=>Object.hasOwn(P,route)&&!["conversation","channels",undefined].includes(parts()[1])?false:room===x.r;
-    const target=x=>"#"+esc(x.r.startsWith("channel.")?chatPath(x.r):x.href);
-    const fullTitle=x=>x.original||x.title;
-    const face=x=>x.a?avatar(x.a):glyph(x.icon||"message-square");
-    const dot=x=>info(x.r).unread?'<span class="ds-dot" role="img" aria-label="'+Number(info(x.r).unread)+' unread"></span>':"";
-    const pins=items.filter(isPinned).sort((a,b)=>pinOrder(a)-pinOrder(b));
-    function row(x,preview=false){
-      const m=info(x.r),selected=active(x),pinned=isPinned(x),signal=cue(x.r);
-      const text=signal&&signal.label!=="Working"?statusBadge(signal):
-        esc(workLabel(x.r)||(preview&&d.previews!==false?m.preview:"")||"");
-      const meta=preview&&m.last?(day(m.last)===day(Date.now()/1000)?stamp(m.last):new Date(m.last*1000).toLocaleDateString([],{month:"short",day:"numeric"})):
-        x.a&&d.roles!==false&&!preview?({dee:"Engineering",librarian:"Knowledge",reviewer:"Code & fidelity"}[x.a.id]||x.sub):"";
-      return '<div class="ds-entry'+(selected?" chosen":"")+(m.unread?" has-new":"")+'" data-stable="'+esc(x.r)+'">'+
-        '<a href="'+target(x)+'" '+(selected?'aria-current="page"':'')+'>'+face(x)+
-        '<span><b title="'+esc(fullTitle(x))+'">'+esc(x.title)+'</b>'+(text?'<small>'+text+'</small>':"")+'</span>'+
-        '<span class="ds-meta"><span title="'+esc(x.a?.role||meta||"")+'">'+esc(meta||"")+'</span>'+dot(x)+'</span></a>'+
-        (x.r===main||x.status==="Completed"?"":dbtn("pin",(pinned?"Unpin ":"Pin ")+x.title,"pin",x.r,'aria-pressed="'+pinned+'"'))+'</div>';
-    }
-    function section(label,rows,fold=false){
-      if(!rows.length)return "";
-      const k=p.id+"."+label.split(" ")[0],open=d.folds?.[k]??!fold;
-      const unread=rows.reduce((n,x)=>n+(info(x.r).unread||0),0);
-      return '<details data-fold="'+esc(k)+'" data-stable="'+esc(k)+'" '+(open?'open':'')+'><summary>'+label+
-        (fold?'<span>'+rows.length+'</span>':"")+count(unread)+'</summary>'+rows.map(x=>row(x)).join("")+'</details>';
-    }
+    const last=x=>info(x.r).last||data().topics?.[x.r]?.last||0;
     const msg=t=>'<p class="ds-none" role="status">'+t+'</p>';
-    const visible=items.filter(x=>matches(x)&&(!unreadOnly||info(x.r).unread));
-    if(q)return visible.sort(recent).map(x=>row(x,inbox)).join("")||msg("No matching conversations or agents.");
-    const people=items.filter(x=>x.a&&(inbox||!isPinned(x)));
-    const agents=()=>section("Team agents",people.filter(x=>!x.a.history&&!x.a.mcl))+
-      section("Workspace agents",people.filter(x=>x.a.history||x.a.mcl));
-    const other=items.filter(x=>!isPinned(x)&&!["Completed","Deferred"].includes(x.status)).sort(recent);
-    const history=section("Deferred",items.filter(x=>x.status==="Deferred"&&!isPinned(x)).sort(recent),true)+
-      section("Closed",items.filter(x=>x.status==="Completed").sort(recent),true);
-    const unread=items.filter(x=>info(x.r).unread).sort(recent);
-    const unreadRows=()=>unread.map(x=>row(x,inbox)).join("")||msg("You’re caught up.");
-    if(!inbox){
-      if(onlyUnread)return '<button class="link ds-clear" data-desk="unread">Unread only · Show all</button>'+unreadRows();
-      return section("Conversations",[...pins,...other.filter(x=>!x.a)])+agents()+history;
+    function row(x){
+      const m=info(x.r),selected=active(x),topic=data().topics?.[x.r];
+      const href=x.r.startsWith("channel.")?chatPath(x.r):x.href;
+      const face=x.a?avatar(x.a):glyph(x.icon||"message-square");
+      const at=last(x),time=at?(day(at)===day(Date.now()/1000)?stamp(at):
+        new Date(at*1000).toLocaleDateString([],{month:"short",day:"numeric"})):"";
+      const status=window.maestroSession?.roomStatus(x.r);
+      const approval=status==="approval"||cue(x.r)?.label==="Needs you"||topic?.attention;
+      const running=status==="working"||m.pending||topic?.working?.length||
+        Object.values(m.leader_turns||{}).includes("running");
+      const preview=approval?"Needs your approval":running?"Working...":(m.preview||"").replace(/\*\*|`/g,"");
+      const dot=m.unread?'<span class="ds-dot" role="img" aria-label="'+Number(m.unread)+' unread"></span>':"";
+      return '<div class="ds-entry'+(selected?" chosen":"")+(m.unread?" has-new":"")+'" data-stable="'+esc(x.r)+'">'+
+        '<a href="#'+esc(href)+'" '+(selected?'aria-current="page"':'')+'>'+face+
+        '<span class="ds-copy"><span class="ds-line"><b title="'+esc(x.original||x.title)+'">'+esc(x.title)+'</b>'+
+        '<span class="ds-meta">'+dot+esc(time)+'</span></span>'+
+        '<small class="'+(approval?"ds-approval":running?"ds-running":"")+'">'+esc(preview)+'</small></span></a></div>';
     }
-    const shortcuts='<div class="ds-pins">'+pins.map(x=>'<div><a href="'+target(x)+'" aria-label="'+esc(fullTitle(x))+'" '+
-      (active(x)?'aria-current="page"':'')+'><span>'+face(x)+dot(x)+'</span><b>'+esc(x.title)+'</b></a>'+
-      (fullTitle(x).length>10?'<span class="pin-title" aria-hidden="true">'+esc(fullTitle(x))+'</span>':"")+
-      (x.r===main?"":dbtn("pin","Unpin "+x.title,"pin",x.r))+'</div>').join("")+'</div>';
-    const tabs='<div class="ds-filters" role="group" aria-label="Show conversations">'+["Recent","Unread","Agents"].map(name=>
-      '<button type="button" data-desk="filter" data-ref="'+name+'" aria-pressed="'+(inboxTab===name)+'">'+name+
-      (name==="Unread"?count(unread.length):"")+'</button>').join("")+'</div>';
-    const rows=other.filter(x=>!x.a||info(x.r).last||active(x)).map(x=>row(x,true)).join("");
-    return shortcuts+tabs+(unreadOnly?unreadRows():inboxTab==="Agents"?agents():(rows||msg("No other recent conversations."))+history);
+    const visible=items.filter(x=>matches(x)&&(!onlyUnread||info(x.r).unread)&&
+      (!x.a||last(x)||active(x)||q||info(x.r).pending||window.maestroSession?.roomStatus(x.r)))
+      .sort((a,b)=>last(b)-last(a));
+    if(q&&!visible.length)return msg("No matching conversations.");
+    if(onlyUnread&&!visible.length)return msg("No unread conversations.");
+    if(!q&&!onlyUnread&&!visible.some(x=>x.r!==main||last(x)||info(x.r).pending))
+      return msg("Start with New conversation above ↑");
+    const open=visible.filter(x=>x.status!=="Completed");
+    const closed=visible.filter(x=>x.status==="Completed");
+    const section=(label,rows)=>rows.length?'<section data-stable="'+label+'"><h3>'+label+
+      '</h3>'+rows.map(row).join("")+'</section>':"";
+    return section("Project",open.filter(x=>!x.a))+section("Agents",open.filter(x=>x.a))+
+      (closed.length?'<details data-stable="closed-'+esc(p.id)+'" '+(q||onlyUnread?"open":"")+
+        '><summary>Closed ('+closed.length+')</summary>'+closed.map(row).join("")+'</details>':"");
   }
   function sideFilter(){
-    return deskPrefs().inbox?"":dbtn("unread","Unread only","unread","","aria-pressed="+onlyUnread);
+    return '<div class="ds-filters" role="group" aria-label="Show conversations">'+["All","Unread"].map(name=>
+      '<button type="button" data-desk="filter" data-ref="'+name+'" aria-pressed="'+
+      (onlyUnread===(name==="Unread"))+'">'+name+'</button>').join("")+'</div>';
   }
   function refreshSidebar(){
     const p=sidebarProject();
     if(!p)return;
-    const list=$("#ds-list");
-    list.innerHTML=deskList(p);
-    $(".ds-picker").outerHTML=sideMenu(p);
-    $(".ds-search [data-desk=unread]")?.remove();
-    $(".ds-search").insertAdjacentHTML("beforeend",sideFilter());
-    $(".ds-picker summary").focus({preventScroll:true});
+    $("#ds-list").innerHTML=deskList(p);
+    $(".ds-filters").outerHTML=sideFilter();
   }
   function pinRoom(r,yes){
     const prefs=deskPrefs();
@@ -626,7 +601,7 @@ window.talk = (() => {
   }
   function deskFrame(p,tabs,body,head,tab="conversation"){
     const pref=deskPrefs();
-    if(sideProject!==p.id){sideProject=p.id;sideSearch="";sideOffset=0;onlyUnread=false;inboxTab="Recent";}
+    if(sideProject!==p.id){sideProject=p.id;sideSearch="";sideOffset=0;onlyUnread=false;}
     const tabLink=(id,label)=>link(p.id+"/"+id,label);
     const more=tabs.filter(([id])=>!["conversation","assignments","issues","files","settings"].includes(id)).map(([id,label])=>tabLink(id,label)).join("");
     const people=room.startsWith("dm.")?[person(room.split(".")[2])].filter(Boolean):
@@ -637,9 +612,9 @@ window.talk = (() => {
       '<h3>Project</h3>'+more+'<div class="ds-manage">'+head+'</div></div>';
     const tools=window.workDesk.navigation(p,tabs,tab,tab!=="conversation"?'<span class="grow"></span>':'<span class="grow"></span>'+
       dbtn("find","Search messages in this conversation","search")+dbtn("info","Conversation details","info","","aria-controls=ds-info"));
-    return '<div class="ds-layout" data-project="'+esc(p.id)+'" data-closed="'+pref.closed+'">'+
+    return '<div class="ds-layout" data-compact-faces="'+!pref.inbox+'" data-project="'+esc(p.id)+'" data-closed="'+pref.closed+'">'+
       '<div id="ds-side"><div class="ds-project"><label>'+ico("layers")+'<strong>'+esc(p.name)+'</strong>'+glyph("down")+'<select aria-label="Switch project" id="ds-project">'+vals(P).filter(v=>v.status!=="archived"||v.id===p.id).map(v=>'<option value="'+esc(v.id)+'" '+(v===p?"selected":"")+'>'+esc(projectLabel(v))+'</option>').join("")+'</select></label>'+
-      sideMenu(p)+(p.status==="archived"?"":dbtn("compose","New conversation","write",p.id))+'</div><div class="ds-search">'+glyph("search")+'<input id="ds-query" type="search" placeholder="Find a conversation" aria-label="Find a conversation or agent" value="'+esc(sideSearch)+'">'+sideFilter()+'</div>'+
+      sideMenu(p)+(p.status==="archived"?"":dbtn("compose","New conversation","write",p.id))+'</div><div class="ds-search">'+glyph("search")+'<input id="ds-query" type="search" placeholder="Find a conversation" aria-label="Find a conversation or agent" value="'+esc(sideSearch)+'"></div>'+sideFilter()+
       '<div id="ds-list">'+deskList(p)+'</div></div>'+
       '<div role="separator" aria-label="Conversation list width" aria-orientation="vertical" tabindex="0" id="ds-resize" aria-valuemin="240" aria-valuemax="520" aria-valuenow="'+Number(pref.width)+'"></div>'+
       '<div class="ds-center">'+tools+(tab==="conversation"?'<input id="ds-find" type="search" placeholder="Search loaded messages" aria-label="Search loaded messages" hidden>'+body:
@@ -775,7 +750,8 @@ window.talk = (() => {
     if(e.target.id==="outside-search")filterOutside();
     if(e.target.id==="ds-query"){
       sideSearch=e.target.value;
-      $("#ds-list").innerHTML=deskList(P[projectId]);
+      $("#ds-list").innerHTML=deskList(sidebarProject());
+      $("#ds-list").scrollTop=sideOffset=0;
     }
     if(e.target.id==="ds-find")filterLog();
     if(e.target.matches(".ds-layout #tc-form textarea"))sizeComposer();
@@ -794,16 +770,15 @@ window.talk = (() => {
     const pref=deskPrefs(),id=el.dataset.ref;
     switch(el.dataset.desk){
       case "compose":topicForm(P[id]);break;
-      case "quiet":case "inbox":
-        pref.inbox=el.dataset.desk==="inbox";onlyUnread=false;inboxTab="Recent";
-        saveSidebar();refreshSidebar();break;
-      case "roles":case "previews":
-        pref[el.dataset.desk]=pref[el.dataset.desk]===false;saveSidebar();refreshSidebar();break;
-      case "filter":case "unread":
-        if(pref.inbox)inboxTab=id||(inboxTab==="Unread"?"Recent":"Unread");
-        else onlyUnread=!onlyUnread;
+      case "agents":
+        picker.open=false;onlyUnread=false;sideSearch="";$("#ds-query").value="";
+        refreshSidebar();$("#ds-query").focus();break;
+      case "filter":
+        onlyUnread=id==="Unread";
+        sideOffset=0;
         refreshSidebar();
-        if(id)document.querySelector('.ds-filters [aria-pressed=true]')?.focus({preventScroll:true});
+        $("#ds-list").scrollTop=0;
+        $(".ds-filters [aria-pressed=true]")?.focus({preventScroll:true});
         break;
       case "pin":
         pinRoom(id,!pref.pins.includes(id));
