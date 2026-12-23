@@ -788,43 +788,6 @@ details[data-fold][open]>summary:before{transform:rotate(45deg)}
 #tc-log .tc-quote b{font-weight:600;text-align:start;color:var(--purple)}
 #tc-log .tc-quote span{font-weight:400;min-width:0;text-align:start;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 #tc-log .branch-link{display:flex;align-items:center;max-width:min(60ch,96%);gap:8px;min-height:36px;padding:0 10px;border:none;background:none;color:var(--purple);font-size:13px}
-/* Keep the speaker tab in the same bubble as the reply. The curve meets its top border. */
-#tc-log .tc-author .agent-tab{display:contents}
-#tc-log .agent-tab :is(.avatar,.tab-date,.tab-curve){display:none}
-@media(min-width:801px){
-  #tc-log>article.from-agent:not(.tc-update){padding-inline-start:0}
-  #tc-log article.tc-msg.from-agent:not(.tc-update) .message-bubble{
-    --bubble-face:color-mix(in srgb,var(--accent) 5%,var(--mc-panel,#f7f7fa));
-    --bubble-edge:color-mix(in srgb,var(--accent) 14%,var(--bubble-face));
-    --tab-height:38px;
-    margin-top:var(--tab-height);padding-top:0;
-    background:var(--bubble-face);border-color:var(--bubble-edge);border-top-left-radius:0;
-  }
-  #tc-log .tc-msg.from-agent:not(.tc-update) .message-bubble .tc-author{
-    height:var(--tab-height);margin:calc(-1px - var(--tab-height)) -16px 10px;
-    padding-right:7px;gap:8px;
-  }
-  #tc-log .tc-author .agent-tab{
-    position:relative;align-self:flex-start;display:flex;align-items:center;gap:9px;
-    box-sizing:border-box;height:calc(100% + 1px);min-width:0;
-    padding:0 4px 0 11px;margin-right:39px;
-    background:var(--bubble-face);border:solid var(--bubble-edge);border-width:1px 0 0 1px;
-    border-top-left-radius:15px;
-  }
-  #tc-log .tc-author .agent-tab>.avatar{
-    display:inline-grid;width:24px;height:24px;font-size:11px;
-    color:var(--speaker);background:color-mix(in srgb,var(--accent) 14%,var(--mc-page,#fff));
-    box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 18%,transparent);
-  }
-  #tc-log .tc-author .agent-tab .tab-date{display:inline}
-  #tc-log .tc-author .agent-tab .tab-curve{
-    display:block;position:absolute;left:calc(100% - 1px);top:-1px;width:40px;height:39px;pointer-events:none
-  }
-  #tc-log .tc-msg.from-agent .agent-tab~.tc-quick{margin-right:0}
-  #tc-log .tc-msg.from-agent.tc-highlight:not(.tc-update) .message-bubble{
-    --bubble-edge:var(--purple);outline:none
-  }
-}
 #tc-log .branch-link b{white-space:nowrap}
 .branch-preview{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
 .branch-mark{flex:none;width:14px;height:17px;margin-top:-13px;border:solid var(--purple);border-width:0 0 2px 2px;border-radius:0 0 0 9px}
@@ -1071,4 +1034,144 @@ details[data-fold][open]>summary:before{transform:rotate(45deg)}
 #tc-log .message-bubble .tc-author .topic-link:is(:hover,:focus-visible){text-decoration:underline}
 @media(max-width:600px){
   #tc-log .message-bubble .tc-author .topic-link{max-width:36%;padding:4px;font-size:11px}
+}
+
+/* Open conversation. Keep the type and line lengths identical during streaming. */
+.tc-shell{--chat-accent:#6541bc;--chat-mine:#ede8fb;position:relative}
+[data-theme=dark] .tc-shell{--chat-accent:#c3b3ff;--chat-mine:#39364c}
+.tc-shell :is(.tc-chat,#tc-branch){font:14px/1.48 "Segoe UI",system-ui,sans-serif;letter-spacing:0;min-width:0}
+html .tc-shell :is(#tc-log,#tc-branch-log) article.tc-msg{
+  box-sizing:border-box;max-width:720px;width:100%;margin:0 auto 20px;padding:0;
+  display:flex;gap:0;position:relative;line-height:1.48;overflow-wrap:anywhere;background:none
+}
+.tc-shell :is(#tc-log,#tc-branch-log) article.tc-msg>.grow{
+  display:flex;align-items:flex-start;flex-direction:column;flex:1;min-width:0;margin:0
+}
+.tc-shell :is(#tc-log,#tc-branch-log) article.tc-msg.from-owner>.grow{align-items:flex-end}
+html .tc-shell :is(#tc-log,#tc-branch-log) article.tc-msg .message-bubble{
+  position:relative;min-width:0;max-width:100%;background:none;border:0;box-shadow:none;
+  box-sizing:border-box;padding:0;border-radius:0;color:var(--ink);line-height:1.6
+}
+html .tc-shell :is(#tc-log,#tc-branch-log) article.tc-msg.from-owner .message-bubble{
+  background:var(--chat-mine);padding:10px 16px;border-radius:18px;max-width:88%;line-height:1.48
+}
+html .tc-shell :is(#tc-log,#tc-branch-log) article.tc-msg .message-bubble :is(p,.v2-text){
+  font-family:"Segoe UI",system-ui,sans-serif;font-size:14px;line-height:inherit;
+  white-space:pre-wrap;overflow-wrap:anywhere;margin:0;max-width:100%;padding:0;background:none;text-align:left
+}
+html .tc-shell :is(#tc-log,#tc-branch-log) article.tc-msg .message-bubble .tc-author{
+  display:flex;gap:10px;align-items:center;min-height:24px;margin:0 0 4px;line-height:1.6
+}
+html .tc-shell :is(#tc-log,#tc-branch-log) article.tc-msg .message-bubble .tc-author b{
+  color:var(--chat-accent);font-size:13px;font-weight:650;display:block
+}
+html .tc-shell :is(#tc-log,#tc-branch-log) article .message-bubble .tc-quick{
+  display:inline-flex;justify-content:center;align-items:center;min-height:24px;min-width:28px;
+  height:24px;width:28px;margin:0;padding:0;border-radius:8px;font-size:12px;letter-spacing:1px;
+  opacity:0;color:var(--muted);background:none;cursor:pointer
+}
+.tc-shell .from-owner .message-bubble>.tc-quick{position:absolute;right:100%;top:8px}
+html .tc-shell :is(#tc-log,#tc-branch-log) article:is(:hover,:focus-within) .message-bubble .tc-quick{opacity:1}
+.tc-shell :is(#tc-log,#tc-branch-log) .message-bubble .tc-quote{
+  display:flex;align-items:center;gap:6px;text-align:left;width:fit-content;max-width:100%;
+  margin:0 0 4px;min-height:22px;overflow:hidden;padding:0 4px 0 0;border:0;
+  background:none;color:var(--muted);font-size:12px;white-space:nowrap;text-overflow:ellipsis
+}
+.tc-shell #tc-log .tc-quote span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tc-shell #tc-log .tc-quote b{flex:none;color:var(--chat-accent)}
+.tc-shell #tc-log .branch-link{max-width:100%;min-height:30px;padding:0 5px}
+.tc-shell .tc-head .chat-model,.tc-shell .v2-status .chat-model{
+  min-width:0;display:inline-flex;align-items:center;gap:6px;padding:5px 8px;min-height:30px;
+  background:none;border:0;color:var(--ink);font:500 13px/1.4 "Segoe UI",system-ui,sans-serif
+}
+.tc-shell .chat-model span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tc-shell .chat-model svg{flex:none}
+.tc-shell .chat-model:hover,.chat-model-list button:hover{background:var(--light)}
+.tc-shell .chat-model small{font-size:13px;color:var(--muted);white-space:nowrap;width:auto;font-weight:400}
+dialog.chat-model-list{
+  position:fixed;margin:0;width:min(270px,calc(100vw - 16px));padding:13px;max-height:calc(100dvh - 16px);
+  overflow:auto;background:var(--mc-card,Canvas);color:var(--ink);border-radius:13px;
+  border:1px solid var(--border);box-shadow:0 10px 33px #0004;font:13px/1.45 "Segoe UI",system-ui,sans-serif
+}
+dialog.chat-model-list::backdrop{background:transparent}
+.chat-model-list :is(b,small){display:block;padding:4px 6px}
+.chat-model-list small{color:var(--muted);font-size:12px}
+.chat-model-list button,.chat-model-list label{display:flex;align-items:center;justify-content:space-between;width:100%;padding:6px 9px;min-height:34px;background:none;border:0;border-radius:8px;color:inherit;font:inherit}
+.chat-model-list select{width:auto;max-width:70%;padding:6px}
+.chat-model-list button[aria-pressed=true]{color:var(--purple);background:var(--light);font-weight:600}
+.chat-model-list button[aria-pressed=true]::after{content:"✓"}
+.chat-model-list [role=alert]{color:var(--pink)}
+#tc-branch:not([hidden]){
+  display:flex;flex-direction:column;flex:0 0 clamp(280px,33%,410px);min-height:0;
+  background:var(--mc-page,Canvas);border-left:1px solid var(--border);overflow:hidden
+}
+#tc-branch .branch-head{display:flex;align-items:center;justify-content:space-between;min-height:56px;padding:0 16px;font-size:16px;border-bottom:1px solid var(--border)}
+#tc-branch .branch-head button{font-size:23px;color:var(--muted)}
+#tc-branch .branch-root{
+  text-align:left;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;
+  border:0;border-left:2px solid var(--purple);background:none;margin:16px;padding:0 12px;
+  font-size:13px;line-height:1.5;color:var(--muted);white-space:normal;overflow-wrap:anywhere
+}
+#tc-branch-log{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:6px 18px}
+#tc-branch-log:empty::after{content:"Start a follow-up here.";color:var(--muted);font-size:13px}
+#tc-branch .branch-reply{padding:0 16px;overflow-wrap:anywhere}
+#branch-form{display:flex;gap:8px;align-items:center;background:var(--mc-card);border:1px solid var(--border);border-radius:23px;margin:10px 14px 18px;padding:7px 8px 7px 16px}
+#branch-form textarea{flex:1;min-width:0;resize:none;font:inherit;min-height:24px;max-height:145px;margin:0;padding:2px 0;background:none;border:0}
+#branch-form:focus-within{border-color:var(--purple)}
+#branch-form button{display:grid;place-items:center;width:34px;height:34px;min-height:0;padding:0;border:0;border-radius:50%;background:var(--purple);color:var(--mc-page)}
+@media(min-width:801px){
+  html.ux-ready #view .tc-shell .tc-head h2{font-size:16px;font-weight:650;margin:0}
+  html .tc-shell[data-kind=dm] .tc-head .grow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  .tc-shell[data-kind=dm] .tc-head :is(.grow>small,.ds-faces){display:none}
+  .tc-shell .tc-head>.chat-model{display:none}
+  html.ux-ready #view .tc-shell #tc-log{padding:22px clamp(18px,3vw,40px) 0}
+  html.ux-ready #view .tc-shell #tc-form{align-items:center;align-self:center;width:min(720px,calc(100% - 42px));padding:7px 8px 7px 16px;margin:10px auto 18px;gap:10px;border-radius:23px}
+  html.ux-ready #view .tc-shell #tc-form textarea{font:14px/1.48 "Segoe UI",system-ui,sans-serif;min-height:24px;height:24px;padding:2px 0}
+  html.ux-ready #view .tc-shell #tc-form button.primary{height:34px;width:34px;min-height:34px;padding:0;border-radius:50%}
+  .tc-shell[data-kind=dm] #tc-thread .v2-status{min-height:0;padding:2px 16px;border-bottom:none}
+  .tc-shell[data-kind=dm] #tc-thread .v2-status:not(:has(>small,.v2-actions)):has(>span:nth-child(2):empty){height:0;padding:0}
+  .tc-shell[data-kind=dm] #tc-thread .v2-status .v2-tools{position:absolute;top:13px;right:56px;z-index:4}
+  .tc-shell[data-kind=dm] .tc-head:has(+ #topic-live + #tc-thread .v2-tools) .grow{padding-right:84px}
+  .tc-chat{container:conversation / inline-size}
+  @container conversation (min-width:730px){
+    .tc-shell[data-kind=dm] #tc-thread .v2-status:not(:has(>small,.v2-actions)){
+      position:absolute;top:10px;right:142px;height:38px;padding:0;z-index:3;white-space:nowrap
+    }
+    .tc-shell[data-kind=dm] #tc-thread .v2-status:not(:has(>small,.v2-actions)) .v2-tools{right:-86px;top:3px}
+    .tc-shell[data-kind=dm] #tc-thread .v2-status:not(:has(>small,.v2-actions))>span:first-child{display:none}
+  }
+}
+@media(min-width:801px) and (max-width:1150px){
+  #tc-branch:not([hidden]){position:absolute;inset:0 0 0 auto;width:min(360px,88%);z-index:6;box-shadow:-8px 0 28px #0002}
+}
+@media(max-width:800px){
+  #tc-branch{display:none}
+  html.mc-active .tc-head>.chat-model{display:flex;max-width:44%;padding:5px 3px;min-height:42px}
+  html.mc-active .tc-head>.chat-model small{display:none}
+  .chat-model-list button{min-height:44px}
+}
+@media(hover:none){
+  html .tc-shell :is(#tc-log,#tc-branch-log) article .message-bubble .tc-quick{opacity:.8}
+  html .tc-shell :is(#tc-log,#tc-branch-log) article.from-owner .message-bubble>.tc-quick{opacity:0}
+  html .tc-shell :is(#tc-log,#tc-branch-log) article.from-owner:focus-within .message-bubble>.tc-quick{opacity:1}
+}
+
+.tc-shell #tc-thread details.v2-tools{margin:0;padding:0;border:none;background:none;min-height:0;width:auto}
+.tc-shell #tc-thread details.v2-tools summary{padding:4px 8px;min-height:32px;font-size:13px;color:var(--muted);border:none}
+.tc-shell #tc-thread details.v2-tools>div{background:var(--mc-card,Canvas);max-width:min(290px,82vw)}
+.tc-shell #tc-thread details.v2-tools>div small{padding:6px 10px}
+.tc-shell .tc-chat{position:relative}
+.tc-shell #tc-branch[hidden]{display:none}
+.tc-shell #tc-branch .branch-root{flex:none;max-height:4.5em}
+@media(max-width:800px){
+  .tc-shell[data-kind=dm] #tc-thread .v2-status{min-height:0;padding:0 10px}
+  .tc-shell #tc-thread details.v2-tools summary{min-height:40px}
+}
+
+#branch-form textarea:focus-visible{outline:none}
+#tc-branch .branch-root{font-weight:400}
+#tc-thread:has([data-talk="back"])+.tc-new+#tc-log article.tc-msg:not(:first-of-type){width:calc(100% - 14px)}
+html.ux-ready #view .tc-shell #tc-form{box-sizing:border-box}
+@media(min-width:801px){
+  html.ux-ready #view .tc-shell #tc-form{width:min(720px,calc(100% - clamp(36px,6vw,80px)))}
 }

@@ -457,7 +457,7 @@ function livePatch(root,markup) {
     if(el.isEqualNode(next))return;
     if(el.nodeType!==1){el.nodeValue=next.nodeValue;return;}
     // Independently rendered children are maintained by their owning views.
-    if(el.matches("#tc-log,#tc-thread,#tc-reply,#tc-latest,#tc-form,#op-preview,#op-scope,#lib-page,#mcl-page,#exp-view"))return;
+    if(el.matches("#tc-log,#tc-thread,#tc-reply,#tc-latest,#tc-form,#tc-branch,.v2-items[data-v2-key],#op-preview,#op-scope,#lib-page,#mcl-page,#exp-view"))return;
     const keep=el===active||edited.has(el);
     if(keep && el.matches("input,textarea"))return;
     if(keep && el.matches("select") && (el===active ||

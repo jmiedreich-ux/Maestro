@@ -252,7 +252,7 @@ window.maestroSession = (() => {
   function row(v, turn, it) {
     const data = it.data, obj = data.item || {};
     const kind = data.kind;
-    if (kind === "text") return '<p class="v2-text">'+escape(obj.text ?? data.text)+'</p>';
+    if (kind === "text") return '<p class="v2-text">'+escape(obj.text ?? data.text).replace(/\*\*([^*\n]+)\*\*/g,"<strong>$1</strong>")+'</p>';
     if (kind === "compacted") return '<small class="v2-mark">Context compacted</small>';
     if (kind === "notice") return '<p class="v2-notice">'+escape(data.text)+'</p>';
     if (obj.type === "userMessage" || obj.type === "contextCompaction") return "";
@@ -301,6 +301,82 @@ window.maestroSession = (() => {
   }
 
   const participant=id=>state.agents?.[id]||state.specialists?.find(a=>a.id===id)||{id,name:id||"Agent"};
+  // Conversation choices never edit the agent profile or an assignment override.
+  function modelInfo(room,a) {
+    const host=state.machines?.find(h=>h.cli_agents?.includes(a.id));
+    const [provider,version]=String(a.model||"").split(" / ");
+    const cli=provider==="Claude"?"Claude Code CLI":provider==="Codex"?"Codex CLI":a.runtime;
+    const id=provider==="Claude"&&version?"claude-"+version.toLowerCase().replace(/[ .]/g,"-"):version||a.model;
+    const previous=state.talk.chat_models?.[room]?.[a.id]||null;
+    const choice=previous?.runtime===cli?previous:{model:id,level:a.level||a.reasoning||""};
+    const models=host?.catalog?.[cli]?.models||{};
+    return {cli,models,previous,choice,ready:host?.ready&&(host.id==="server"||host.desktop)};
+  }
+  const pretty=id=>String(id||"Choose model").replace(/^gpt-(\d+(\.\d+)?)-(.+)$/i,(_,v,d,n)=>"GPT-"+v+" "+n[0].toUpperCase()+n.slice(1))
+    .replace(/^claude-(\w+)-(\d+)-(\d+).*$/i,(_,n,v,d)=>"Claude "+n[0].toUpperCase()+n.slice(1)+" "+v+"."+d);
+  const level=v=>v==="xhigh"?"Extra high":v?v[0].toUpperCase()+v.slice(1):"Default";
+  function modelButton(room,a){
+    if(!a||!a.session_available||a.id==="librarian")return "";
+    const {choice}=modelInfo(room,a);
+    return '<button type="button" class="chat-model" aria-haspopup="dialog" data-chat-model="'+escape(a.id)+'" aria-label="Change model for '+escape(a.name)+'">'+
+      '<span>'+escape(pretty(choice.model))+'</span>'+(choice.level?'<small>· '+escape(level(choice.level))+'</small>':"")+
+      '<svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>';
+  }
+  document.addEventListener("click",e=>{
+    const anchor=e.target.closest("[data-chat-model]");
+    if(!anchor||!current)return;
+    const v=current,agent=participant(anchor.dataset.chatModel);
+    const {models,cli,previous,choice,ready}=modelInfo(v.room,agent);
+    const box=document.createElement("dialog");
+    box.className="chat-model-list";
+    box.setAttribute("aria-label","Model for this chat");
+    const names=Object.keys(models),efforts=models[choice.model]||[];
+    box.innerHTML='<b>Model for this chat</b><small>'+escape(agent.name)+' · '+escape(cli)+'</small>'+
+      (ready&&names.length?names.map((id,i)=>'<button type="button" data-pick="'+i+'" aria-pressed="'+(id===choice.model)+'">'+escape(pretty(id))+'</button>').join("")+
+        (efforts.length?'<label>Effort<select>'+efforts.map(l=>'<option value="'+escape(l)+'" '+(choice.level===l?"selected":"")+'>'+escape(level(l))+'</option>').join("")+'</select></label>':""):
+        '<p>No approved models available. Check the machine and model settings.</p>')+
+      (previous?'<button type="button" data-reset>Use agent default</button>':"")+
+      '<small>Applies to the next turn. Active work keeps its model.</small><div role="alert"></div>';
+    document.body.append(box);
+    box.addEventListener("close",()=>box.remove(),{once:true});
+    box.showModal();
+    const rect=anchor.getBoundingClientRect();
+    box.style.left=Math.max(8,Math.min(rect.left,innerWidth-box.offsetWidth-8))+"px";
+    box.style.top=Math.max(8,Math.min(rect.bottom+4,innerHeight-box.offsetHeight-8))+"px";
+    async function save(id,effort,reset=false){
+      if(v!==current||box.dataset.busy)return;
+      box.dataset.busy="true";
+      try{
+        const result=await window.maestroNetwork.request("POST","rooms/"+encode(v.room)+"/model",
+          {agent:agent.id,runtime:cli,model:id,level:effort,previous,reset});
+        const settings=(state.talk.chat_models??={})[v.room]??={};
+        if(result.choice)settings[agent.id]=result.choice;else delete settings[agent.id];
+        box.close();
+        if(v===current){
+          for(const label of document.querySelectorAll(".tc-head [data-chat-model]"))label.outerHTML=modelButton(v.room,agent);
+          status(v);
+        }
+      }catch(err){box.querySelector('[role="alert"]').textContent=err.message;}
+      finally{delete box.dataset.busy;}
+    }
+    box.onclick=ev=>{
+      const b=ev.target.closest("button");
+      if(!b){
+        const r=box.getBoundingClientRect();
+        if(ev.target===box&&(ev.clientX<r.left||ev.clientX>r.right||ev.clientY<r.top||ev.clientY>r.bottom))box.close();
+        return;
+      }
+      if(b.hasAttribute("data-reset"))return save("","",true);
+      const id=names[b.dataset.pick],values=models[id];
+      const effort=values.includes(choice.level)?choice.level:values.includes("medium")?"medium":values[0]||"";
+      save(id,effort);
+    };
+    box.onchange=ev=>save(choice.model,ev.target.value);
+    const dismiss=()=>box.close();
+    window.addEventListener("hashchange",dismiss);
+    box.addEventListener("close",()=>window.removeEventListener("hashchange",dismiss),{once:true});
+  });
+
   function status(view) {
     const target=document.querySelector("#tc-thread .v2-sessions");
     if(!target||view!==current)return;
@@ -310,7 +386,11 @@ window.maestroSession = (() => {
       (active?live:idle).push(statusRow(session));
     }
     const more=idle.length?'<details data-stable="other-sessions"><summary>'+(live.length?"Other sessions":"Agent sessions")+' · '+idle.length+'</summary>'+idle.join("")+'</details>':"";
-    window.livePatch(target,live.join("")+more);
+    const html=live.join("")+more;
+    if(view.statusTarget===target&&view.lastStatus===html)return;
+    view.statusTarget=target;
+    view.lastStatus=html;
+    window.livePatch(target,html);
   }
   function statusRow(v) {
     const opts = v.agent;
@@ -324,7 +404,8 @@ window.maestroSession = (() => {
       {"review":"Auto review", "auto_review":"Auto review", "never":"Never prompt", "on-request":"Ask"};
     const policy=policies[approval]||approval;
     const used = v.usage?.context_used, size = v.usage?.context_size;
-    const line = [v.model||opts.model, v.effort||opts.level, policy, size && used!=null ? Math.round(used/size*100)+"% context" : ""].filter(Boolean);
+    const line = [policy, size && used!=null ? Math.round(used/size*100)+"% context" : ""].filter(Boolean);
+    const picker=modelButton(v.room,opts);
     const busy = ["Working","Waiting on owner"].includes(v.state);
     const area=document.querySelector("#tc-form textarea");
     if(area&&!v.view.shared){
@@ -333,12 +414,12 @@ window.maestroSession = (() => {
     }
     const broken=v.state==="Broken";
     const canCompact=!qwen&&/context/i.test(v.reason||"");
-    const menu=v.session?'<details data-stable="v2-tools" class="v2-tools"><summary>Session</summary><div>'+
+    const menu=v.session?'<details data-stable="v2-tools" class="v2-tools"><summary>Session</summary><div><small>'+escape(line.join(" · "))+'</small>'+
       (qwen?"":control(v,"compact","Compact now",busy))+control(v,"new","New session",busy)+
       control(v,"terminal","Open in terminal",busy)+'</div></details>':"";
-    const progress = v.view.disconnected ? "Reconnecting…" : busy && v.started ? v.state+" "+seconds(Date.now()-v.started) : v.state;
+    const progress = v.view.disconnected ? "Reconnecting…" : busy && v.started ? v.state+" "+seconds(Date.now()-v.started) : !v.view.shared&&["Idle","Asleep"].includes(v.state)?"":v.state;
     return '<div class="v2-status" data-stable="session-'+escape(opts.id)+'" data-session-agent="'+escape(opts.id)+'" role="group" aria-label="'+escape(opts.name)+'">'+
-      '<span>'+(v.view.shared?'<b>'+escape(opts.name)+'</b> · ':"")+escape(line.join(" · "))+'</span><span>'+escape(progress)+'</span>'+
+      '<span>'+(v.view.shared?'<b>'+escape(opts.name)+'</b> ':"")+(v.view.shared?picker:"")+'</span><span>'+escape(progress)+'</span>'+
       (busy&&v.view.shared&&!claude&&area?control(v,"steer","Steer",!v.activeTurn):"")+
       (busy&&claude&&area?control(v,"interrupt","Send now",!v.activeTurn):"")+
       (busy?control(v,"stop","Stop",!v.activeTurn):"")+menu+
@@ -352,7 +433,8 @@ window.maestroSession = (() => {
     if (current!==v || !v.log.isConnected) return;
     status(v);
     const log = v.log;
-    const follow = log.scrollHeight-log.clientHeight-log.scrollTop < 38;
+    const side=document.getElementById("tc-branch-log");
+    const pinned=side&&side.scrollHeight-side.clientHeight-side.scrollTop<4;
     for (const key of v.dirty) {
       const turn = v.turns.get(key);
       if (!turn) continue;
@@ -363,8 +445,17 @@ window.maestroSession = (() => {
         v.nodes.delete(key);
         continue;
       }
-      const visible = (!v.filter.length||v.filter.includes(turn.agent))&&(!v.thread||turn.messages?.some(id =>
+      const branch=turn.messages?.map(id=>v.parents?.get(id)).find(Boolean);
+      const intoSide=branch&&side?.dataset.root===branch;
+      if(!node&&branch&&!intoSide&&v.thread!==branch)continue;
+      const visible = intoSide||(!v.filter.length||v.filter.includes(turn.agent))&&(!v.thread||turn.messages?.some(id =>
         id===v.thread || log.querySelector('[data-msg="'+CSS.escape(id)+'"]')));
+      if(node?.closest(".v2-running")&&branch){
+        if(!visible||(!intoSide&&v.thread!==branch)){
+          node.closest("article").remove();v.nodes.delete(key);continue;
+        }
+        if(intoSide&&!side.contains(node))side.append(node.closest("article"));
+      }
       if (!node && (!turn.done || turn.live) && visible) {
         const article = document.createElement("article");
         article.className = "tc-msg from-agent v2-running";
@@ -374,13 +465,17 @@ window.maestroSession = (() => {
           window.talk.agentByline(turn.agent,turn.at)+'<div class="v2-items"></div></div></div>';
         node = article.querySelector(".v2-items");
         node.dataset.v2Key = key;
-        log.append(article);
+        (intoSide?side:log).append(article);
         v.nodes.set(key,node);
       }
       if (node) {
         const posted=!!node.closest("[data-msg]");
         if(posted) turn.live=false;
-        window.livePatch(node,markup(v,turn,posted));
+        const html=markup(v,turn,posted);
+        if(node.lastMarkup!==html){
+          window.livePatch(node,html);
+          node.lastMarkup=html;
+        }
         if(v.expanded) for(const fold of node.querySelectorAll("details[data-stable]")){
           if(!v.expanded.has(fold.dataset.stable)) continue;
           fold.open=true;
@@ -391,7 +486,7 @@ window.maestroSession = (() => {
     }
     v.expanded=null;
     v.dirty.clear();
-    if (follow) log.scrollTop=log.scrollHeight;
+    if(pinned)side.scrollTop=side.scrollHeight;
   }
 
   function receive(v, events, earlier=false) {
@@ -519,18 +614,18 @@ window.maestroSession = (() => {
 
   function preserve(log,room,thread,messages,filter=[]) {
     if(current?.room!==room) return "";
-    current.expanded=new Map(Array.from(log.querySelectorAll(".v2-items details[open]"),
+    current.expanded=new Map(Array.from(document.querySelectorAll(".tc-shell .v2-items details[open]"),
       n=>[n.dataset.stable,n.querySelector("pre")?.scrollTop||0]));
     // Keep the keyed live article during unrelated message refreshes. Once the
     // matching saved reply arrives, livePatch updates that same article.
-    if(thread) return "";
+    if(thread!==current.thread) return "";
     const saved=new Set(messages.filter(m=>m.turn_id).map(m=>"turn-"+turnKey(m.session_id,m.turn_id)));
     return Array.from(log.querySelectorAll("article.v2-running"))
       .filter(article=>!saved.has(article.dataset.stable)&&(!filter.length||
         filter.includes(current.turns.get(article.dataset.stable.slice(5))?.agent))).map(article=>article.outerHTML).join("");
   }
 
-  function attach(log,room,agent,thread,filter=[],limits={}) {
+  function attach(log,room,agent,thread,filter=[],limits={},messages=[]) {
     const shared=/^(group|channel)\./.test(room);
     if (!shared&&!agent?.session_available) {
       document.querySelectorAll("#tc-thread .v2-sessions,#tc-thread .v2-pending").forEach(n=>n.remove());
@@ -547,6 +642,7 @@ window.maestroSession = (() => {
     }
     const v=current;
     v.log=log;
+    v.parents=new Map(messages.filter(m=>m.parent).map(m=>[m.id,m.parent]));
     for(const [id,alert] of Object.entries(limits)){
       if(!v.sessions.has(id))v.sessions.set(id,{agent:participant(id),view:v,room,state:"",at:0});
       const session=v.sessions.get(id);
@@ -566,7 +662,7 @@ window.maestroSession = (() => {
     paintRequests();
 
 
-    v.nodes=new Map(Array.from(log.querySelectorAll("[data-v2-key]"),el=>[el.dataset.v2Key,el]));
+    v.nodes=new Map(Array.from(document.querySelectorAll("#tc-log [data-v2-key],#tc-branch-log [data-v2-key]"),el=>[el.dataset.v2Key,el]));
     olderButton(v);
     for(const k of v.turns.keys()) v.dirty.add(k);
     render(v);
@@ -595,5 +691,5 @@ window.maestroSession = (() => {
   window.addEventListener("pageshow",()=>{
     if (current?.socket?.readyState===WebSocket.CLOSED) {clearTimeout(current.retry); subscribe(current);}
   });
-  return {attach,close,preserve,refresh,requests,count:()=>pending.length,clear(){close();revision++;pending=[];}};
+  return {modelButton,attach,close,preserve,refresh,requests,count:()=>pending.length,clear(){close();revision++;pending=[];}};
 })();

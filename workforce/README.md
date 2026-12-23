@@ -1,4 +1,4 @@
-# Maestro Workforce Server 2.17.1
+# Maestro Workforce Server 2.18.0
 
 ## Pick up work
 

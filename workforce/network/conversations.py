@@ -237,6 +237,7 @@ def summary(s):
             ),
         )
     return dict(
+        chat_models=data.get("chat_models", {}),
         alerts=[dict(q, id=q["message"]) for q in inbox.requests(s)
                 if q["state"] == "open" and q["alert"]],
         requests=list(inbox.requests(s, include_closed=True)),
@@ -978,7 +979,7 @@ class Workspace(model.Store):
         if "_session_catalog" in d:
             d = {k: v for k, v in d.items() if k != "_session_catalog"}
         if (key is None and getattr(getattr(self, "sessions", None), "native", False)
-                and (op in ("state", "control", "machine_developer")
+                and (op in ("state", "control", "machine_developer", "v2_chat_model")
                      or op == "ops_action" and d.get("action") in ("policy", "runtime_settings"))):
             tools = ["Codex CLI", "Claude Code CLI", "Qwen CLI"]
             report = specialists.providers.host_catalog(tools)

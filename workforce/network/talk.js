@@ -404,7 +404,7 @@ window.talk = (() => {
     list:"M3 4h18v16H3zM9 4v16",
     unread:"M3 6h11M3 12h18M3 18h11M19 4a2 2 0 1 0 0 4a2 2 0 1 0 0-4",
     search:"M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6",
-    send:"M3 3l18 9-18 9 4-9-4-9M7 12h14",
+    send:"M12 20V4M5 11l7-7 7 7",
     write:"M14 5H4v15h15V10M10 14l1-4 9-9 3 3-9 9-4 1",
     info:"M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 11v6M12 7v.4",
     more:"M5 12h.2M12 12h.2M19 12h.2",
@@ -1128,15 +1128,15 @@ window.talk = (() => {
     if(!room||!log)return;
     threads.set(room,thread);
     if(area){
-      if(area.value||reply||area.form.elements.intent.value!=="Discuss")drafts.set(key(),{text:area.value,intent:area.form.elements.intent.value,reply});
+      if(area.value||reply)drafts.set(key(),{text:area.value,reply});
       else drafts.delete(key());
     }
     if(!loaded||paused||log.hasAttribute("aria-busy"))return;
     const top=log.getBoundingClientRect().top;
-    const rows=[...log.querySelectorAll("[data-msg],.team-fold:not([open])>summary")];
+    const rows=[...log.querySelectorAll("[data-msg],.v2-running[data-stable],.team-fold:not([open])>summary")];
     const first=rows.find(x=>x.getClientRects().length&&x.getBoundingClientRect().bottom>top);
-    if(first)positions.set(key(),{id:first.dataset.msg||first.parentElement.querySelector("[data-msg]")?.dataset.msg,
-      y:first.getBoundingClientRect().top-top,bottom:log.scrollHeight-log.scrollTop-log.clientHeight<35,
+    if(first)positions.set(key(),{stable:first.dataset.stable,id:first.dataset.msg||first.parentElement.querySelector("[data-msg]")?.dataset.msg,
+      y:first.getBoundingClientRect().top-top,bottom:log.classList.contains("follow-latest")||log.scrollHeight-log.scrollTop-log.clientHeight<4,
       last:rows.at(-1).dataset.msg,tail:history.at(-1)?.id,notify});
   }
   function snapshot(){capture();persist();}
@@ -1223,7 +1223,8 @@ window.talk = (() => {
     }
     const rows=Array.from(log.querySelectorAll("[data-msg]"));
     const target=jump?.room===room&&!jump.activity?jump:null;
-    const article=rows.find(x=>x.dataset.msg===(target?.id||pos?.id));
+    const article=rows.find(x=>x.dataset.msg===(target?.id||pos?.id))||
+      (!target&&pos?.stable&&log.querySelector('article[data-stable="'+CSS.escape(pos.stable)+'"]'));
     const row=article?.closest(".team-fold:not([open])")?.querySelector("summary")||article;
     const fresh=pos?.last&&pos.last!==rows.at(-1)?.dataset.msg&&pos.tail!==history.at(-1)?.id;
     notify=!!(pos?.notify||fresh&&(paused||!pos?.bottom));
@@ -1343,7 +1344,8 @@ window.talk = (() => {
     if(m.oversight&&m.text.length>3000){
       return '<details data-stable="oversight-'+esc(m.id)+'"><summary>Read full note to the Leader</summary><p>'+mark(m.text)+'</p></details>';
     }
-    return reportCard(m)||"<p>"+mark(m.text)+"</p>";
+    const body=mark(m.text);
+    return reportCard(m)||"<p>"+(m.author==="captain"?body:body.replace(/\*\*([^*\n]+)\*\*/g,"<strong>$1</strong>"))+"</p>";
   }
   function reportCard(m){
     if(!m.system)return "";
@@ -1378,7 +1380,8 @@ window.talk = (() => {
       (canWork?choice("splitTopic","Conversation"):"")+
       choice(m.decision?"read-unrecord":"read-record",m.decision?"Remove decision marker":"Decision record"):
       (m.usage_failure&&m.status==="failed"?choice("retry","Retry unanswered message")+choice("cancel","Dismiss failed request"):"")+
-      ($("#tc-form")?choice("reply","Reply"):"")+reading.discussionActions(m)+choice("defer","Remind me")+choice("copyMessage","Copy text")+choice("other","Create…");
+      ($("#tc-form")?choice("reply","Reply"):"")+
+      (!thread&&!m.parent&&!m.system&&$("#tc-form")?choice("thread",loadedMessages().some(x=>x.parent===m.id)?"Open thread":"Start thread"):"")+reading.discussionActions(m)+choice("defer","Remind me")+choice("copyMessage","Copy text")+choice("other","Create…");
     window.chatView.sheet(create?"Create from message":"Message actions",menu,"sheet",anchor);
   }
   function sprintNotice(project=""){
@@ -1494,7 +1497,18 @@ window.talk = (() => {
     }else if(segments[3]==="focus"&&segments[4]&&location.hash!==path&&/^[a-f0-9]{12}$/.test(segments[4])){
       jump={room:r,id:segments[4],parent:data().requests?.find(q=>q.message===segments[4])?.parent||cue(r)?.parent||""};
     }
-    if(jump?.room===r){thread=jump.parent;filters.delete(r);revision="";}
+    if(jump?.room===r){
+      thread=jump.parent;
+      if(wide()&&thread){
+        (shelf.branches??={})[r]=thread;
+        jump={...jump,child:jump.id,id:thread,parent:""};thread="";
+      }
+      filters.delete(r);revision="";
+    }
+    if(thread&&wide()){
+      (shelf.branches??={})[r]=thread;
+      threads.delete(r);thread="";
+    }
     const [kind, , key] = r.split("."),
       publicRoom = kind === "channel" || kind==="group",
       group=kind==="group"?data().groups[key]:null,
@@ -1521,10 +1535,10 @@ window.talk = (() => {
             ? "Project membership changed. Start a new group."
             : "A current member with an enabled CLI is required.") +
         "</div>"
-      : `<div id="tc-reply"></div><form id="tc-form" data-stable="${esc(thread)}"><div id="tc-suggest" role="listbox" aria-label="Participants" hidden></div>${desktop&&publicRoom?dbtn("mention","Mention a participant","message-square"):""}<textarea aria-controls="tc-suggest" aria-autocomplete="list" aria-expanded="false" aria-label="${topic ? "Message conversation" : "Message"}" rows="2" required placeholder="${thread ? "Reply in thread" : publicRoom ? (group?"Message group":topic?"Message conversation":"Message project") : "Write to " + esc(agent.name)}"></textarea><div class="row"><div class="actions"><select name="intent" aria-label="Intent"><option>Discuss</option><option>Suggest</option></select></div><button class="primary" aria-label="Send" type="submit">${desktop?glyph("send"):"Send"}</button></div><small>${hint}</small></form>`;
+      : `<div id="tc-reply"></div><form id="tc-form" data-stable="${esc(thread)}"><div id="tc-suggest" role="listbox" aria-label="Participants" hidden></div>${desktop&&publicRoom?dbtn("mention","Mention a participant","message-square"):""}<textarea aria-controls="tc-suggest" aria-autocomplete="list" aria-expanded="false" aria-label="${topic ? "Message conversation" : "Message"}" rows="2" required placeholder="${thread ? "Reply in thread" : publicRoom ? (group?"Message group":topic?"Message conversation":"Message project") : "Write to " + esc(agent.name)}"></textarea><div class="row"><button class="primary" aria-label="Send" type="submit">${desktop?glyph("send"):"Send"}</button></div><small>${hint}</small></form>`;
     const toolbar=options(p,r)+(publicRoom?filterButton()+(group?action("participants","Members"):""):"")+
       (r.endsWith(".general")?action("tidy","Hide read history"):"");
-    return `<div class="tc-shell" data-stable="${esc(r)}" data-kind="${kind}">${left||""}<div class="tc-chat"><div class="tc-head"><div class="grow"><h2>${esc(name)}</h2><small>${esc(sub)}</small>${desktop?workHeader(r):""}</div>${desktop?deskHeader(p,toolbar):'<details class="read-wide"><summary aria-label="Chat actions">Chat actions</summary><div>'+reading.controls(room)+projectControls(p)+(wide()?toolbar:"")+'</div></details>'+(wide()?"":toolbar)}</div><div id="topic-live" role="status">${topic?.working?.length?esc(topic.working.filter(v=>!v.toLowerCase().endsWith("queued")&&!v.includes("is responding")).join(" · ")):""}</div><div id="tc-thread"></div><div class="tc-new"><button id="tc-latest" type="button" data-talk="latest" hidden>New messages ↓</button></div><div id="tc-log" aria-label="Messages" role="log"></div>${form}</div></div>`;
+    return `<div class="tc-shell" data-stable="${esc(r)}" data-kind="${kind}">${left||""}<div class="tc-chat"><div class="tc-head"><div class="grow"><h2>${esc(name)}</h2>${!publicRoom&&!blocked?window.maestroSession?.modelButton(r,agent)||"":""}<small>${esc(sub)}</small>${desktop?workHeader(r):""}</div>${desktop?deskHeader(p,toolbar):'<details class="read-wide"><summary aria-label="Chat actions">Chat actions</summary><div>'+reading.controls(room)+projectControls(p)+(wide()?toolbar:"")+'</div></details>'+(wide()?"":toolbar)}</div><div id="topic-live" role="status">${topic?.working?.length?esc(topic.working.filter(v=>!v.toLowerCase().endsWith("queued")&&!v.includes("is responding")).join(" · ")):""}</div><div id="tc-thread"></div><div class="tc-new"><button id="tc-latest" type="button" data-talk="latest" hidden>New messages ↓</button></div><div id="tc-log" aria-label="Messages" role="log"></div>${form}</div><div id="tc-branch" role="complementary" aria-label="Follow-up" hidden></div></div>`;
   }
   function speakerColor(id){
     const a=person(id);
@@ -1533,17 +1547,8 @@ window.talk = (() => {
       ...(state.specialists||[]),...vals(A).filter(v=>v.role!=="Developer"&&v.role!=="Leader"&&v.runtime!=="Host inventory")];
     return 1+Math.max(0,roster.indexOf(a))%4;
   }
-  // Both live turns and saved replies keep the same speaker and timestamp layout.
   function agentByline(id,at,actions=""){
-    const name=agentName(id);
-    const clock=at?'<time datetime="'+new Date(at*1000).toISOString()+'">'+esc(stamp(at))+
-      '<span class="tab-date"> · '+esc(day(at))+'</span></time>':"";
-    return '<div class="tc-author"><span class="agent-tab">'+avatar(person(id)||{id,name})+
-      '<b>'+esc(name)+'</b>'+clock+
-      '<svg class="tab-curve" viewBox="0 0 40 39" aria-hidden="true" focusable="false">'+
-        '<path fill="var(--bubble-edge)" d="M0 0C22 0 16 38 40 38V39H0Z"/>'+
-        '<path fill="var(--bubble-face)" d="M0 1C21 1 15 39 40 39H0Z"/>'+
-      '</svg></span>'+actions+'</div>';
+    return '<div class="tc-author"><b>'+esc(agentName(id))+'</b>'+actions+'</div>';
   }
   function completionCard(m){
     const v=m.completion,close=topicAt(room)?"Close conversation":"Acknowledge";
@@ -1559,6 +1564,71 @@ window.talk = (() => {
       '<div class="done-links">'+link+'<button data-talk="outcomeReport" data-value="'+esc(m.id)+'">Sprint report</button></div>'+
       (v.closed?'<small>✓ Closed</small>':action("closeOutcome",close,m.id,"done-close"))+'</article>';
   }
+  // A branch uses the room's existing parent link and has its own draft.
+  const branchId=()=>wide()&&!thread?shelf?.branches?.[room]||"":"";
+  const branchKey=id=>room+"|"+id;
+  function openBranch(id,respond=""){
+    snapshot();
+    (shelf.branches??={})[room]=id;
+    if(respond)drafts.set(branchKey(id),{text:"",...drafts.get(branchKey(id)),reply:respond});
+    persist();drawLog();
+    if(id)$("#tc-branch textarea")?.focus({preventScroll:true});
+    else $("#tc-form textarea")?.focus({preventScroll:true});
+  }
+  function branchBar(panel,id){
+    const ref=drafts.get(branchKey(id))?.reply,source=ref&&findMessage(ref);
+    panel.querySelector(".branch-reply").innerHTML=source?action("cancelBranch","↩ "+esc(source.text.slice(0,48))+" ×"):"";
+  }
+  function drawBranch(messages){
+    const panel=$("#tc-branch");
+    if(!panel)return;
+    const id=branchId(),root=id&&(messages.find(m=>m.id===id)||findMessage(id));
+    if(!id||!root){panel.hidden=true;panel.replaceChildren();delete panel.dataset.root;return;}
+    const editable=!!$("#tc-form");
+    const fresh=panel.dataset.root!==id||!!panel.querySelector("form")!==editable;
+    if(fresh){
+      panel.hidden=false;
+      panel.dataset.root=id;
+      panel.innerHTML='<div class="branch-head"><strong>Follow-up</strong>'+action("closeBranch","×")+'</div>'+
+        '<button type="button" class="branch-root" data-talk="original" data-value="'+esc(id)+'"></button>'+
+        '<div id="tc-branch-log" data-root="'+esc(id)+'" role="log" aria-label="Follow-up replies"></div>'+
+        (editable?'<div class="branch-reply"></div><form id="branch-form"><textarea rows="1" aria-label="Reply in thread" placeholder="Reply in thread" required></textarea><button type="submit" aria-label="Send reply">'+glyph("send")+'</button></form>':"");
+      panel.querySelector("[data-talk=closeBranch]").setAttribute("aria-label","Close follow-up");
+      if(editable){
+        const form=panel.querySelector("form"),area=form.querySelector("textarea"),k=branchKey(id);
+        area.value=drafts.get(k)?.text||"";
+        area.oninput=()=>{
+          drafts.set(k,{...drafts.get(k),text:area.value});
+          area.style.height="auto";area.style.height=Math.min(145,area.scrollHeight)+"px";persist();
+        };
+        area.onkeydown=e=>{
+          if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();form.requestSubmit();}
+        };
+        form.onsubmit=send;
+      }
+    }
+    const origin=panel.querySelector(".branch-root");
+    if(origin.textContent!==root.text)origin.textContent=root.text;
+    if(editable)branchBar(panel,id);
+    const log=panel.querySelector("#tc-branch-log"),rows=messages.filter(m=>m.parent===id);
+    const pin=fresh||log.scrollHeight-log.clientHeight-log.scrollTop<5;
+    const html=rows.map((m,i)=>{
+      const mine=m.author==="captain",ref=m.reply_to&&m.reply_to!==id&&m.reply_to!==rows[i-1]?.id&&findMessage(m.reply_to);
+      const actions=m.local?"":moreActions(m.id);
+      const quoted=ref?action("branchJump","↩ "+esc(ref.text.slice(0,90)),ref.id,"tc-quote"):"";
+      const stream=m.turn_id?'<div class="v2-items" data-v2-key="'+esc(m.session_id+":"+m.turn_id)+'"></div>':"";
+      const pending=m.local&&m.error?esc(m.error)+action("retrySend","Retry",m.client_id)+action("discardSend","Dismiss",m.client_id):
+        m.status==="failed"&&!m.usage_failure?esc(m.failure||"No reply received")+action("retry","Retry",m.id):"";
+      return '<article class="tc-msg '+(mine?"from-owner":"from-agent")+'" data-msg="'+esc(m.id)+'" data-color="'+speakerColor(m.author)+'" '+
+        (m.turn_id?'data-stable="turn-'+esc(m.session_id+":"+m.turn_id)+'"':"")+'><div class="grow"><div class="message-bubble">'+
+        (mine?actions:agentByline(m.author,m.at,actions))+quoted+stream+messageBody(m)+requestActions(m)+pending+'</div></div></article>';
+    }).join("");
+    window.livePatch(log,html+(window.maestroSession?.preserve(log,room,"",rows)||""));
+    const target=jump?.room===room&&jump.child&&log.querySelector('[data-msg="'+CSS.escape(jump.child)+'"]');
+    if(target)target.scrollIntoView({block:"center"});
+    else if(pin)log.scrollTop=log.scrollHeight;
+  }
+
   function drawLog() {
     const log = $("#tc-log");
     if (!log) return;
@@ -1584,6 +1654,7 @@ window.talk = (() => {
     }
     const inside=messages.filter(x=>{
       if(thread)return x.id===thread||x.parent===thread;
+      if(x.parent&&x.parent===branchId())return false;
       if(x.completion)return true;
       if(selected.length)return x.author==="captain"||selected.includes(x.author);
       return x.following||x.discussion_protected||!x.parent||!history.some(y=>y.id===x.parent);
@@ -1641,14 +1712,12 @@ window.talk = (() => {
             failed: m.usage_failure?"":m.failure || "No reply received",
             cancelled: "Reply cancelled",
           }[m.status];
-          const who = !captain ? "" : grouped ? "<time>"+stamp(m.at)+"</time>" :
-            '<span class="avatar tc-cap">'+esc(state.owner.slice(0,1).toUpperCase())+'</span>';
           const job=m.spoken_for&&state.jobs[m.spoken_for[0]];
           const linkedReply=job?.reply_ids?.find(id=>history.some(v=>v.id===id));
           const sourceId=m.reply_to||m.parent||linkedReply;
           const ref=sourceId&&findMessage(sourceId);
           const quote=m.activity_quote?'<div class="tc-quote">↩ Earlier record · '+esc(m.activity_quote)+'</div>':
-            sourceId?action("original",'<b>↩ '+esc(ref?agentName(ref.author):"Original message")+'</b>'+
+            sourceId&&sourceId!==inside[i-1]?.id&&sourceId!==thread&&m.id!==thread?action("original",'<b>↩ '+esc(ref?agentName(ref.author):"Original message")+'</b>'+
               (ref?'<span>'+esc(ref.text.length<=132?ref.text:ref.text.slice(0,131).replace(/\s+\S*$/,"")+"…")+'</span>':""),sourceId,"tc-quote"):"";
           const last=replies.at(-1);
           const controls=!thread&&last?action("thread",'<span class="branch-mark" aria-hidden="true"></span><b>'+
@@ -1656,21 +1725,24 @@ window.talk = (() => {
             '<span class="branch-preview">'+esc(agentName(last.author)+" · "+last.text.slice(0,80))+'</span>',m.id,"branch-link"):"";
           const failed=m.local&&m.error?'<div class="tc-status" role="alert">'+esc(m.error)+
             action("retrySend","Retry",m.client_id)+action("discardSend","Dismiss",m.client_id)+'</div>':"";
-          const actions=(m.intent==="Suggest"?pill("Suggestion"):"")+
-            (m.local?'<span class="local-send" aria-label="'+(m.error?"Unconfirmed":"Sending")+'">'+(m.error?"!":"◷")+'</span>':moreActions(m.id));
-          const byline=!m.system&&!captain?agentByline(m.author,m.at,actions):
-            '<div class="tc-author"><b>'+(captain?"You":m.followup?"Deferred follow-up":"Project update")+
+          const actions=(m.local?'<span class="local-send" aria-label="'+(m.error?"Unconfirmed":"Sending")+'">'+(m.error?"!":"◷")+'</span>':moreActions(m.id));
+          const byline=captain?actions:!m.system?agentByline(m.author,m.at,actions):
+            '<div class="tc-author"><b>'+(m.followup?"Deferred follow-up":"Project update")+
             '</b><time>'+stamp(m.at)+'</time>'+actions+'</div>';
           return (
             head +
-            `<article class="tc-msg ${m.system?"tc-update":""} ${captain ? "from-owner" : "from-agent"} ${grouped ? "grouped" : ""}" ${m.turn_id?'data-stable="turn-'+esc(m.session_id+":"+m.turn_id)+'"':""} data-msg="${m.id}" data-color="${speakerColor(m.author)}">${who}<div class="grow"><div class="message-bubble">${byline}${quote}${m.decision?pill("Decision","good"):""}${m.request?.state==="open"?pill("Needs you","warn"):""}${m.linked_job?pill("Assigned","good"):""}${m.turn_id?'<div class="v2-items" data-v2-key="'+esc(m.session_id+":"+m.turn_id)+'"></div>':""}${messageBody(m)}${requestActions(m)}${m.following?reading.cmd("unfollow","Unfollow discussion",m.discussion_id,"link"):""}${window.leaderDesk?.inline(m.review) || ""}${status ? '<div class="tc-status">' + esc(status) + (m.status === "failed" ? action("retry", "Retry", m.id) + action("cancel", "Dismiss", m.id) : turn || m.status === "cancelled" ? "" : action("cancel", "Cancel reply", m.id)) + "</div>" : ""}${failed}</div>${controls}</div></article>`+close
+            `<article class="tc-msg ${m.system?"tc-update":""} ${captain ? "from-owner" : "from-agent"} ${grouped ? "grouped" : ""}" ${m.turn_id?'data-stable="turn-'+esc(m.session_id+":"+m.turn_id)+'"':""} data-msg="${m.id}" data-color="${speakerColor(m.author)}"><div class="grow"><div class="message-bubble">${byline}${quote}${m.decision?pill("Decision","good"):""}${m.request?.state==="open"?pill("Needs you","warn"):""}${m.linked_job?pill("Assigned","good"):""}${m.turn_id?'<div class="v2-items" data-v2-key="'+esc(m.session_id+":"+m.turn_id)+'"></div>':""}${messageBody(m)}${requestActions(m)}${m.following?reading.cmd("unfollow","Unfollow discussion",m.discussion_id,"link"):""}${window.leaderDesk?.inline(m.review) || ""}${status ? '<div class="tc-status">' + esc(status) + (m.status === "failed" ? action("retry", "Retry", m.id) + action("cancel", "Dismiss", m.id) : turn || m.status === "cancelled" ? "" : action("cancel", "Cancel reply", m.id)) + "</div>" : ""}${failed}</div>${controls}</div></article>`+close
           );
         })
         .join("") || (loaded && !selected.length && !thread && room.startsWith("channel.") && room.endsWith(".general") && Object.values(state.operations?.plans||{}).some(x=>x.project===projectId&&x.state==="Attention")
           ? '<div class="empty">No messages yet.<br>'+link(projectId+"/assignments","View work queue")+'</div>'
           : empty(loaded ? (selected.length?"No matching messages in this view.":"No messages yet.") : "Loading messages…")));
     const running=window.maestroSession?.preserve(log,room,thread,inside,selected)||"";
-    window.livePatch(log,rendered+running);
+    if(log.lastMessages!==rendered||running||log.querySelector(".v2-running")){
+      window.livePatch(log,rendered+running);
+      log.lastMessages=rendered;
+    }
+    drawBranch(messages);
     for(const fold of log.querySelectorAll(".team-fold")){
       if(jump&&Array.from(fold.querySelectorAll("[data-msg]")).some(el=>el.dataset.msg===jump.id))fold.open=true;
     }
@@ -1682,10 +1754,10 @@ window.talk = (() => {
         "<small>Load earlier messages to see the original post.</small>",
       );
     window.chatView.decorate(loaded);
-    window.maestroSession?.attach(log,room,person(room.split(".")[2]),thread,selected,info(room).limits);
+    window.maestroSession?.attach(log,room,person(room.split(".")[2]),thread,selected,info(room).limits,messages);
     log.removeAttribute("aria-busy");replyBar();position(log);
     watch?.disconnect();
-    const unread = inside.filter((x) => !x.seen);
+    const unread=inside.concat(branchId()?messages.filter(x=>x.parent===branchId()):[]).filter(x=>!x.seen);
     if (unread.length) {
       const r = room;
       watch = new IntersectionObserver(
@@ -1703,10 +1775,10 @@ window.talk = (() => {
               })
               .catch(() => {});
         },
-        { root: log },
+        { root: branchId()?null:log },
       );
       for (const m of unread) {
-        const el = log.querySelector('[data-msg="' + m.id + '"]');
+        const el = document.querySelector('#tc-log [data-msg="'+m.id+'"],#tc-branch-log [data-msg="'+m.id+'"]');
         if (el) watch.observe(el);
       }
     }
@@ -1738,8 +1810,7 @@ window.talk = (() => {
     if (form) {
       const area = form.querySelector("textarea");
       if (draft) {
-        if(area.value!==draft.text)area.value = draft.text;
-        form.elements.intent.value = draft.intent;
+        if(area.value!==(draft.text||""))area.value=draft.text||"";
       }
       reply=draft?.reply||"";
       const choosing=suggest(area);
@@ -1788,7 +1859,7 @@ window.talk = (() => {
       if(token!==generation)return;
       if(entry.activity||entry.cleared)threadSource={room,message:entry};
     }
-    const wanted=[jump?.room===room&&!jump.activity?jump.id:positions.get(key())?.id,threadSource?.room===room&&threadSource.message.id===thread?"":thread,reply].filter(Boolean);
+    const wanted=[branchId(),jump?.room===room&&!jump.activity?jump.id:positions.get(key())?.id,threadSource?.room===room&&threadSource.message.id===thread?"":thread,reply].filter(Boolean);
     while(more&&history.length&&wanted.some(id=>!history.some(m=>m.id===id)&&!kept.some(m=>m.id===id))){
       const older=await request("GET",timeline(room,history[0].id));
       if(token!==generation)return;
@@ -1809,7 +1880,7 @@ window.talk = (() => {
   }
   // A heartbeat must not replace the textarea while the phone keyboard is open.
   function refreshFocused() {
-    const interacting=performance.now()<scrollingUntil||document.body.classList.contains("resizing-chat")||
+    const interacting=!!document.querySelector(".tc-shell .v2-running,#tc-branch:focus-within,.chat-model-list[open]")||performance.now()<scrollingUntil||document.body.classList.contains("resizing-chat")||
       window.getSelection()?.anchorNode&&$("#tc-log")?.contains(window.getSelection().anchorNode)&&!window.getSelection().isCollapsed;
     if(interacting||document.activeElement===$("#tc-form textarea"))window.maestroSession?.refresh();
     const log = $("#tc-log");
@@ -1909,7 +1980,10 @@ window.talk = (() => {
     const form=e.target,area=form.querySelector("textarea"),text=area.value;
     if(!text.trim()||!room)return;
     const client_id=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
-    const body={...Object.fromEntries(new FormData(form)),text,parent:thread,reply_to:reply,client_id};
+    const side=form.id==="branch-form",parent=side?branchId():thread;
+    if(side&&!parent)return;
+    const body={...Object.fromEntries(new FormData(form)),text,parent,
+      reply_to:side?drafts.get(branchKey(parent))?.reply||parent:reply,client_id};
     const [kind,,channel]=room.split(".");
     if(kind==="channel"||kind==="group"){
       const people=kind==="group"?data().groups[channel].members:topicPeople(P[projectId]).map(a=>a.id);
@@ -1921,12 +1995,13 @@ window.talk = (() => {
       body.targets=form.dataset.sessionRecipient?[form.dataset.sessionRecipient]:tags.map(([id])=>id);
     }
     outgoing.set(client_id,{room,body,at:Date.now()/1000});
-    drafts.delete(key());positions.delete(key());notify=false;reply="";
+    if(side){capture();drafts.delete(branchKey(parent));}
+    else{drafts.delete(key());positions.delete(key());notify=false;reply="";}
     area.value="";
     area.dispatchEvent(new Event("input",{bubbles:true}));
     area.focus({preventScroll:true});
     drawLog();
-    const log=$("#tc-log");
+    const log=$(side?"#tc-branch-log":"#tc-log");
     log.scrollTop=log.scrollHeight;
     saveOutgoing();persist();
     deliver(room);
@@ -2031,7 +2106,7 @@ window.talk = (() => {
       if(op!=="correct")return save(op);
       return show("Correct record",'<small>Describe what the report got wrong and the correct cause. Project members and future reviews will see your correction. The original stays available.</small><label>Captain correction<textarea name="note" maxlength="1200" '+(m.feedback?.note?"":"required")+'>'+esc(m.feedback?.note||"")+'</textarea></label>'+(m.feedback?.note?"<small>Clear the text to remove your correction.</small>":""),"Save",async d=>{await save(d.note.trim()?"correct":"clear",d.note.trim());modal.close();});
     }
-    if(op==="other")return quick(m,Array.from(document.querySelectorAll("#tc-log .tc-quick")).find(b=>b.dataset.value===id),true);
+    if(op==="other")return quick(m,Array.from(document.querySelectorAll(".tc-shell .tc-quick")).find(b=>b.dataset.value===id),true);
     if(op==="retrySend"||op==="discardSend"){
       const item=outgoing.get(id);
       if(!item?.error||item.room!==room)return;
@@ -2049,7 +2124,10 @@ window.talk = (() => {
       if(source.activity||source.cleared)return show("Earlier message","<p>"+esc(source.text)+"</p>","");
       snapshot();filters.delete(r);
       jump={room:r,id,parent:source.parent||""};
-      if(thread!==id)thread=source.parent||"";
+      if(wide()&&source.parent){
+        (shelf.branches??={})[room]=source.parent;
+        jump={room:r,id:source.parent,child:id,parent:""};thread="";
+      }else if(thread!==id)thread=source.parent||"";
       threads.set(r,thread);revision="";
       await syncLog(++generation);
       return;
@@ -2090,6 +2168,7 @@ window.talk = (() => {
           return sent;
         });
     }
+    if(op==="reply"&&wide()&&m?.parent&&!thread)return openBranch(m.parent,id);
     if(op==="reply"||op==="cancelReply"){
       reply=op==="reply"?id:"";replyBar();$("#tc-form textarea")?.focus();snapshot();return;
     }
@@ -2156,9 +2235,23 @@ window.talk = (() => {
         "",
       );
     }
+    if(op==="closeBranch")return openBranch("");
+    if(op==="thread"&&wide()&&!thread){
+      if(reply===id)reply="";
+      return openBranch(id);
+    }
+    if(op==="branchJump"){
+      $("#tc-branch-log")?.querySelector('[data-msg="'+CSS.escape(id)+'"]')?.scrollIntoView({block:"center"});
+      return;
+    }
+    if(op==="cancelBranch"){
+      const k=branchKey(branchId());
+      drafts.set(k,{...drafts.get(k),reply:""});
+      branchBar($("#tc-branch"),branchId());persist();return;
+    }
     if (op === "thread" || op === "back") {
       remember();
-      if(op==="back"&&thread)jump={room,id:thread,parent:""};
+      if(op==="back"&&thread){jump={room,id:thread,parent:""};if(shelf.branches)delete shelf.branches[room];}
       thread = op === "thread" ? id : "";threads.set(room,thread);revision="";
       $("#tc-log").scrollTop = $("#tc-log").scrollHeight;
       view.innerHTML = "";
@@ -2520,6 +2613,8 @@ window.chatView = (() => {
     if (find(".mc-title")) return;
     const head = find(".tc-head");
     const title = find(".tc-head h2").textContent;
+    const model=head.querySelector(".grow .chat-model");
+    if(model&&!head.querySelector(":scope>.chat-model"))head.append(model.cloneNode(true));
     const project=P[window.talk.currentRoom().split(".")[1]];
     const indicator=find('.tc-head [data-talk="filterAgents"]')?.textContent;
     const work=window.talk.workLabel(window.talk.currentRoom());
@@ -2558,9 +2653,8 @@ window.chatView = (() => {
         area.removeAttribute("enterkeyhint");
         form.querySelector("[data-mc=options]")?.remove();
         send.textContent="Send";
-        form.classList.remove("mc-typed","mc-suggest");
+        form.classList.remove("mc-typed");
       };
-      form.classList.toggle("mc-suggest",form.elements.intent.value === "Suggest");
       sizeInput();
     }
     resize();
@@ -2574,16 +2668,6 @@ window.chatView = (() => {
       empty.innerHTML = find(".brand svg").outerHTML +
         '<h1>Start a conversation</h1>';
     }
-  }
-  function settings() {
-    const intent=find('#tc-form [name="intent"]');
-
-    sheet("Chat options",
-      '<label>Intent<select id="mc-intent">' + intent.innerHTML + '</select></label>' +
-      '<p>' + esc(find("#tc-form small").textContent) + '</p>' +
-
-      '<button type="button" class="primary" data-mc="apply">Done</button>');
-    find("#mc-intent").value=intent.value;
   }
 
   document.addEventListener("click",e => {
@@ -2644,25 +2728,17 @@ window.chatView = (() => {
           const hasProject=!!P[window.talk.currentRoom().split(".")[1]];
           sheet("Chat options",'<button data-talk="group">Invite to a new group</button>'+
             (hasProject?'<button data-talk="upload">Add project document</button>':'')+
-            '<button data-mc="shared">Conversation settings</button>');
+            (doc.classList.contains("mc-shared")?'<button data-mc="shared">Conversation settings</button>':""));
           break;
         }
-        if(!doc.classList.contains("mc-shared")){if(find("#tc-form"))settings();break;}
+        if(!doc.classList.contains("mc-shared")){find(".tc-head [data-chat-model]")?.click();break;}
         const controls=Array.from(document.querySelectorAll(".tc-head > [data-talk],.tc-side [data-talk=group]"));
         sheet("Conversation options",
           controls.map(x=>x.outerHTML).join("")+(route!=="messages"?'<button data-mc="topics">Conversations</button><button data-mc="sections">Project sections</button>':"")+
           '<button data-mc="close">Done</button>');
         break;
       }
-      case "apply": {
-        const form=find("#tc-form"),intent=find("#mc-intent").value;
-        panel.close();
-        if(form){
-          form.elements.intent.value=intent;
-          form.classList.toggle("mc-suggest",intent==="Suggest");
-        }
-        break;
-      }
+
 
     }
   });

@@ -285,7 +285,7 @@ window.conversationReading = function({action, agentName, getRoom, jumpTo, saveP
       button.type="button";button.className="link topic-link";button.dataset.talk="topics";
       button.dataset.value=id;button.textContent=title;button.title="AI topic · "+title;
       button.setAttribute("aria-label","Read related messages about "+title);
-      author.querySelector(".agent-tab, time")?.after(button);
+      author.querySelector("b")?.after(button);
     }
   }
   function topicList(rows,focus){

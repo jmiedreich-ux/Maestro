@@ -24,6 +24,14 @@ The Captain sets the default in More → Primary Leader when multiple Leaders ar
 
 Tap the conversation title on mobile to switch conversations or go to Work, Issues, Files or More. Tap a message to act on it. The bottom More menu includes Library, Home, theme and sign out. The Approvals count includes proposed milestones.
 
+## Workforce Server 2.18.0
+
+Open conversation shows the agent name above the reply and keeps the owner's message on the right. Replies to earlier messages carry a short link. Choose **Start thread** to follow up alongside the chat on desktop or in a dedicated view on a phone. Main and thread drafts are independent.
+
+Live replies and saved messages share the same place in the conversation. The model picker saves an approved choice per agent and conversation. Windows packages are unchanged.
+
+Browser checks replayed a recorded turn through refresh and final delivery in both panes. The reader stayed at the same offset when scrolled up. Checks also covered drafts, mobile navigation, typography and the next turn’s model and effort on a disposable workspace copy.
+
 ## Workforce Server 2.17.1
 
 Show one usage warning per affected agent in a conversation. Clear it and the related failure count after recovery. Keep previous requests and session evidence intact. Replaying earlier events must leave a recovered conversation clear. Windows packages are unchanged.

@@ -350,6 +350,12 @@ def create_api(hub):
     async def requests():
         return {"requests": await hub.sessions.store.requests()}
 
+    @api.post("/rooms/{room}/model")
+    def chat_model(room: str, data: dict):
+        result = hub.store.run("v2_chat_model", dict(data, room=room))
+        hub.changed()
+        return result
+
     @api.post("/rooms/{room}/control")
     async def session_control(room: str, req: Request, data: dict):
         try:

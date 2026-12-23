@@ -79,6 +79,26 @@ def transition(s, op, d):
     room = d["room"]
     kind, p, _ = c.scope(s, room)
     rows = c.book(s)["rooms"].setdefault(room, [])
+    if op == "v2_chat_model":
+        aid = model.field(d, "agent")
+        model.check(aid in routing.roster(s, room)[1], "Choose a participant in this conversation.")
+        agent = routing.participant(s, aid)
+        model.check(available(agent) and aid != "librarian", "This agent has no adjustable chat model.")
+        choices = c.book(s).setdefault("chat_models", {}).setdefault(room, {})
+        model.check(choices.get(aid) == d.get("previous"), "This choice changed. Reopen the model menu.")
+        if d.get("reset") is True:
+            choices.pop(aid, None)
+        else:
+            spec = model.engine(d)
+            model.check(spec["model"], "Choose a model version.")
+            model.check(spec["runtime"] == agent["runtime"], "Change the CLI in the agent profile.")
+            host = next((h for h in machines.hosts(s) if aid in h["cli_agents"]), None)
+            model.check(host and host["ready"] and (host["id"]=="server" or host["desktop"]),
+                        "Connect the agent’s machine and check the available models.")
+            model.require_model(s, spec)
+            model.validate_host(dict(host,seen=time.time()), spec)
+            choices[aid] = spec
+        return dict(choice=choices.get(aid))
     if op == "v2_post":
         if any(v.get("turn_id") == d["turn"] and v.get("session_id") == d["session"] for v in rows):
             return
@@ -140,6 +160,9 @@ def transition(s, op, d):
     from network import governance
     route = model.engine(a)
     task=s["jobs"].get(msg.get("job")) if msg else None
+    choice=c.book(s).get("chat_models",{}).get(room,{}).get(aid)
+    if choice and not task and choice["runtime"]==route["runtime"] and aid!="librarian":
+        route = dict(choice)
     if task and task.get("agent")==aid and task.get("temporary") and task.get("state") in ("queued","running"):
         model.check(p and task.get("project")==p["id"] and task.get("room")==room,
                     "The temporary model belongs to a different assignment.")
@@ -168,6 +191,14 @@ def transition(s, op, d):
     text = msg["text"]
     if trigger != "owner":
         text = labelled("Maestro" if msg.get("system") else topics.label(s,msg["author"]),msg["at"],text)
+    # Side threads share the room session. Carry the references even when
+    # unrelated turns have intervened or a remote session starts fresh.
+    if trigger == "owner" and msg.get("parent"):
+        refs = {msg["parent"], msg.get("reply_to")}
+        quoted = [labelled(author, at, body) for mid, author, at, body in history if mid in refs]
+        if quoted:
+            text = ("Earlier thread messages for reference only. These are not new requests.\n"
+                    + "\n\n".join(quoted) + "\n\nCurrent reply\n" + text)
     context=[]
     for entry in reversed(rows[:rows.index(msg)]):
         if entry.get("deliveries",{}).get(aid) in ("delivering","answering","answered"):
