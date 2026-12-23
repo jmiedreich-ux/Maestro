@@ -50,7 +50,7 @@ window.maestroSettings=(()=>{
   function project(){return note("Open project settings on desktop.");}
   const handbookHelp="Your shared notes for the workspace. Specialist reviews can use the opening section. For instructions a project team needs in chat, use the project’s team instructions.";
   function handbook(){
-    return title("Workspace handbook",handbookHelp,desktop()?btn("handbook","Edit Markdown","pencil","primary"):"")+
+    return title("Handbook",handbookHelp,desktop()?btn("handbook","Edit Markdown","pencil","primary"):"")+
       card("",prose(state.handbook||"Add working agreements or quality expectations for the team."));
   }
   function editHandbook(){
@@ -61,11 +61,11 @@ window.maestroSettings=(()=>{
     if(!helper)return note("Refresh Maestro to see your writing model.");
     const provider=helper.cloud?"Cloud":"Local on the AI Box";
     return intro("Help with AI","Choose the model that helps you write and review text. Your agents keep their own models.")+
-      card("Writing model",row(helper.model,[provider,helper.effort&&helper.effort+" effort"].filter(Boolean).join(" · "),
+      card("Writing model",row(workspaceUX.model(helper.model),[provider,helper.effort&&helper.effort+" effort"].filter(Boolean).join(" · "),
         action("writing","Change model","","primary"),"orbit")+
         row("Available models","Only approved models available on the AI Box appear in the picker.",navigate("#settings/models","Manage models")))+
       card("What the helper reads",row("The text you choose","Select a passage or use the entire field. The helper sees your request and the text you ask it to work on.")+
-        row("Relevant guidance","Open Sources to see the actual text. A project can add its team instructions, Leader Rules and current decisions. Roles, handbooks and assigned guides depend on what you edit.")+
+        row("Relevant guidance","Open Sources to see the actual text. A project can add its team instructions, Leader rules and current decisions. Roles, handbooks and assigned guides depend on what you edit.")+
         row("Possible conflicts","Check for conflicts to compare your draft with selected sources. Review any differences and decide which wording to keep."))+
       note("Cloud models receive your request and selected material only when you confirm. Usage may be billed. Use in draft lets you review the change before saving.");
   }
@@ -79,7 +79,7 @@ window.maestroSettings=(()=>{
     const sections=[["AI Box",m=>info.local.includes(m)],["Codex",m=>m.startsWith("Codex / ")],["Claude",m=>m.startsWith("Claude / ")]];
     const options=sections.map(([name,filter])=>{
       const items=models.filter(filter);
-      return items.length?'<optgroup label="'+name+'">'+items.map(m=>'<option value="'+esc(m)+'" '+(m===previous.model?"selected":"")+'>'+esc(m)+'</option>').join("")+'</optgroup>':"";
+      return items.length?'<optgroup label="'+name+'">'+items.map(m=>'<option value="'+esc(m)+'" '+(m===previous.model?"selected":"")+'>'+esc(workspaceUX.model(m))+'</option>').join("")+'</optgroup>':"";
     }).join("");
     show("Writing model",'<p>Used only by Help with AI.</p>'+
       (!available?'<p>'+esc(previous.model)+' is unavailable. Choose a replacement.</p>':"")+
@@ -110,7 +110,7 @@ window.maestroSettings=(()=>{
   }
   function leadershipPreview(def,values){
     const active=values.filter(v=>v.instruction);
-    if(!active.length)return note("No extra instructions. Existing team instructions and Leader Rules still apply.");
+    if(!active.length)return note("No extra instructions. Existing team instructions and Leader rules still apply.");
     return '<div class="pf-lead-preview"><b>'+esc(def.heading)+'</b><p>'+esc(def.intro)+'</p><ul>'+
       active.map(v=>'<li>'+esc(v.instruction)+'</li>').join("")+'</ul></div>';
   }
@@ -164,7 +164,7 @@ window.maestroSettings=(()=>{
     }else{
       const supported=new Set(vals(A).flatMap(a=>Object.values(a.control?.catalog||{}).flatMap(t=>Object.keys(t.models))));
       const models=new Set([...supported,...value]);
-      input=Array.from(models,m=>check("model",m+(supported.has(m)?"":" · saved, unavailable"),esc(m),value.includes(m))).join("")||"<p>No approved models reported.</p>";
+      input=Array.from(models,m=>check("model",workspaceUX.model(m)+(supported.has(m)?"":" · saved, unavailable"),esc(m),value.includes(m))).join("")||"<p>No approved models reported.</p>";
     }
     const options='<label class="pf-choice"><input type="radio" name="mode" value="inherit" '+(custom&&!fixed?"":"checked")+'>Inherit from '+inherit+' · '+esc(display(parent))+'</label>'+
       '<label class="pf-choice"><input type="radio" name="mode" value="custom" '+(fixed?"disabled":custom?"checked":"")+'>Set for '+esc(scope)+'</label>';
@@ -243,7 +243,7 @@ window.maestroSettings=(()=>{
   };
   const describe=key=>docs[key]||(
     key.startsWith("role.")?["Role guide","Created from the agent’s role. The agent receives it as guidance. Assigning a new role replaces this file."]:
-    key.startsWith("project.")?["Leader Rules","Private to this project’s Leader. Maestro creates the file with no extra rules. Clear the text to remove your instructions."]:
+    key.startsWith("project.")?["Leader rules","Private to this project’s Leader. Maestro creates the file with no extra rules. Clear the text to remove your instructions."]:
     ["Assignment settings","Generated from saved work settings. Omitted values are inherited. Change individual values in Work settings."]);
   // Keep agent-authored text inert, including embedded HTML. Handle code fences before inline formatting.
   function prose(value){
@@ -380,20 +380,15 @@ window.maestroSettings=(()=>{
     const status=checks.length?failed.length?failed.length+(failed.length===1?" service to check":" services to check"):"All "+checks.length+" running":"Waiting for status";
     const date=t=>t?new Date(t*1000).toLocaleString():"No run recorded";
     return card("Workforce Server "+o.version,checks.sort((a,b)=>Number(a[1])-Number(b[1])).map(([name,ok])=>
-      row(({scheduler:"Scheduled work",specialists:"Specialist reviews",architecture:"Architecture and components"})[name]||name,serviceHelp[name]||"",pill(ok?"Running":"Check service",ok?"good":"warn"))).join("")+
+      row(({scheduler:"Scheduled work",specialists:"Specialist reviews",architecture:"Architecture and components"})[name]||name,serviceHelp[name]||"",ok?"":workspaceUX.warning("Check service"))).join("")+
       (failed.length?row("Troubleshoot", "Check workspace alerts for recent failures. Machine connections are listed separately.",navigate("#activity/review","View alerts")):"")+
       (s.library_enabled===false?note("Library reviews and skill tests are turned off on this server."):""),pill(status,checks.length&&!failed.length?"good":"warn"))+
       card("Maintenance",row("Last verified backup",date(s.last_backup),desktop()?'<button type="button" data-ops="backup">Back up now</button>':"")+
         row("Last scheduled context check",date(s.last_audit)));
   }
-  function machines(){
-    return card("Connected machines",(state.machines||[]).map(h=>row(h.name,[h.os,h.hostname,(h.id==="server"?"Server ":"Runtime ")+h.version].join(" · "),
-      pill(h.ready?"Ready":h.online?"Connected":"Offline",h.ready?"good":""))).join(""),navigate("#machines","Manage"))+
-      (desktop()?card("",network.observations()):"");
-  }
   function health(){
-    return title("System Health","Check service availability, connected machines and cloud usage.")+
-      layout("#health",[["","Services","activity",services],["machines","Machines & tools","plug",machines],
+    return title("System Health","Check services and cloud usage.",navigate("#machines","Machines"))+
+      layout("#health",[["","Services","activity",services],
         ["usage","Cloud usage","orbit",()=>network.settings(true)],...(desktop()?[["report","Settings report","book-open",()=>card("Current settings",row("Generated report","A read-only summary of saved choices and their sources.",action("read","View report","Effective")))]]:[])],parts()[1],"Monitoring");
   }
   document.addEventListener("click",async e=>{

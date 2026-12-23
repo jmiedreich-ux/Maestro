@@ -87,7 +87,7 @@ window.workforceOps=(()=>{
     const o=ops();
     const owners=Object.entries(o.owners?.[p.id]||{});
     return panel("Workload and ownership",'<div class="pad op-box">'+
-      summary("Team capacity",lines((o.staffing?.[p.id]||[]).map(a=>esc(a.name+" · "+(!a.ready?"Offline or unavailable":a.capacity==="full"?"Queue full":a.capacity==="waiting"?"Committed":"Available"))+note(a.running+" running · "+a.queued+" queued · "+a.other_running+" active elsewhere"))))+
+      summary("Team capacity",lines((o.staffing?.[p.id]||[]).map(a=>esc(a.name+" · "+(!online(A[a.id]||vals(A).find(v=>v.name===a.name)||{})?"Offline":a.capacity==="full"?"Queue full":a.capacity==="waiting"?"Committed":"Available"))+note(a.running+" running · "+a.queued+" queued · "+a.other_running+" active elsewhere"))))+
       summary("Component ownership · "+owners.length,lines(owners.map(([k,v],i)=>button("owner",k,String(i))+note(name(v.primary)+(v.secondary?" · secondary "+name(v.secondary):"")+(v.manual?" · Captain override":""))))||note("Waiting for a mapped component"))+'</div>');
   }
 

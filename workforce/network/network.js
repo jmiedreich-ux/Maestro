@@ -16,7 +16,7 @@ window.maestroNetwork = (() => {
     if(!providerInfo)return head+(modelError?empty(esc(modelError)):'<p role="status">Checking connected providers…</p>');
     const d=providerInfo;
     const groups=["llama.cpp","Ollama","Codex","Claude"].map(name=>{
-      const choices=d.models.map((m,i)=>provider(m)===name?check("allowed",m.split(" / ").pop(),String(i),chosenModels.has(m)):"").join("");
+      const choices=d.models.map((m,i)=>provider(m)===name?check("allowed",workspaceUX.model(m),String(i),chosenModels.has(m)):"").join("");
       return '<fieldset class="wf-models"><legend>'+esc(name)+'</legend><small>'+esc(d.status[name]||"Local")+(name==="Claude"&&choices?" · Fable may use paid usage credits.":"")+'</small>'+choices+'</fieldset>';
     }).join("");
     const providerUsage=(name,windows)=>{
@@ -31,7 +31,7 @@ window.maestroNetwork = (() => {
     };
     const quota=panel("Cloud usage",'<div class="wf-quotas">'+providerUsage("Codex",d.windows)+providerUsage("Claude",d.claudeWindows||[])+'</div>',
       '<small>Updated '+esc(new Date(d.at*1000).toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"}))+'</small>');
-    const activity=Object.entries(d.usage).map(([m,x])=>'<div class="line"><div><b>'+esc(m)+'</b><small>'+x.requests+(x.requests===1?' request · ':' requests · ')+x.failed+' failed · '+x.tokens.toLocaleString()+' reported tokens'+(x.measured===x.requests?'':' · '+x.measured+' measured')+'</small></div></div>').join("");
+    const activity=Object.entries(d.usage).map(([m,x])=>'<div class="line"><div><b>'+esc(workspaceUX.model(m))+'</b><small>'+x.requests+(x.requests===1?' request · ':' requests · ')+x.failed+' failed · '+x.tokens.toLocaleString()+' reported tokens'+(x.measured===x.requests?'':' · '+x.measured+' measured')+'</small></div></div>').join("");
     const total=Object.values(d.usage).reduce((n,x)=>n+x.requests,0);
     if(usage)return head+'<div class="wf-settings">'+quota+
       '<section class="panel pad wf-usage"><h3>Maestro cloud activity · '+total+(total===1?' request':' requests')+'</h3>'+
@@ -75,7 +75,7 @@ window.maestroNetwork = (() => {
     show("Librarian settings",'<b>Local · Qwen4 35B-A3B</b><small>Knowledge advice only. Arthur and engineering reviewers decide acceptance.</small>'+
       select("effort","Review depth",["Standard","Thorough"],x.effort)+
       '<label>Second opinion for disputed sources<select name="escalation_model"><option value="">Off · local only</option>'+
-      choices.map(m=>'<option value="'+esc(m)+'" '+(!stale&&m===x.escalation_model?"selected":"")+'>'+esc(m)+'</option>').join("")+'</select></label>'+
+      choices.map(m=>'<option value="'+esc(m)+'" '+(!stale&&m===x.escalation_model?"selected":"")+'>'+esc(workspaceUX.model(m))+'</option>').join("")+'</select></label>'+
       (stale?'<small>The saved model or effort is unavailable. Saving without a selection switches escalation off.</small>':"")+
       '<div id="knowledge-limits" hidden><label>Reasoning effort<select name="escalation_effort"></select></label>'+
       '<label>Maximum calls per rolling 24 hours<input required type="number" min="1" max="30" name="daily_limit" value="'+esc(x.daily_limit)+'"></label>'+
@@ -105,7 +105,7 @@ window.maestroNetwork = (() => {
     const providers=[...new Set(names.map(provider))];
     show(esc(x.name),'<small>'+esc([info.host,...Object.entries(info.versions||{}).map(([cli,v])=>cli+" "+v)].join(" · "))+'</small>'+warning+(x.id==="dee"?"<b>Engineering Oversight</b><small>Ongoing checks and consultations</small>":"")+select("provider","Provider",providers,provider(x.model))+
       '<label>Model<select required name="model"></select></label><label id="wf-effort">Reasoning effort<select name="reasoning"></select></label>'+
-      (x.id==="dee"?'<label>Sprint Review<select name="sprint_model"><option value="">Same as Engineering Oversight</option>'+names.map(m=>'<option '+(m===x.sprint_model?"selected":"")+' value="'+esc(m)+'">'+esc(m)+'</option>').join("")+'</select></label><label id="sprint-effort">Sprint reasoning effort<select name="sprint_reasoning"></select></label>':"")+
+      (x.id==="dee"?'<label>Sprint Review<select name="sprint_model"><option value="">Same as Engineering Oversight</option>'+names.map(m=>'<option '+(m===x.sprint_model?"selected":"")+' value="'+esc(m)+'">'+esc(workspaceUX.model(m))+'</option>').join("")+'</select></label><label id="sprint-effort">Sprint reasoning effort<select name="sprint_reasoning"></select></label>':"")+
       select("effort","Review depth",["Standard","Thorough"],x.effort)+field("memory","Standing guidance",x.memory,true,true)+consent(true)+
       '<small>Applies to future requests. No automatic fallback.</small>',"Save",d=>send("settings",{...d,...(d.sprint_model==="same"?{sprint_model:""}:{}),version:x.version,consent:d.consent==="yes"}),{agent:x.id});
     const f=modal.querySelector("form").elements;
@@ -125,7 +125,7 @@ window.maestroNetwork = (() => {
       f.sprint_model.onchange=sprintEffort;sprintEffort();
     }
     function models(){
-      f.model.innerHTML=names.filter(m=>provider(m)===f.provider.value).map(m=>'<option value="'+esc(m)+'" '+(m===x.model?"selected":"")+'>'+esc(m.split(" / ").pop())+'</option>').join("");
+      f.model.innerHTML=names.filter(m=>provider(m)===f.provider.value).map(m=>'<option value="'+esc(m)+'" '+(m===x.model?"selected":"")+'>'+esc(workspaceUX.model(m))+'</option>').join("");
       effort();
     }
     f.provider.onchange=models;f.model.onchange=effort;models();
@@ -155,7 +155,7 @@ window.maestroNetwork = (() => {
   function summary(a){
     const local=!!a.history;
     const model=local?a.model:a.runtime==="Host inventory"?"Host inventory":a.model||a.control?.route?.model||(a.needsModel?"Not selected":a.runtime+" default");
-    const connected=local?a.online:!!(a.enabled&&online(a));
+    const connected=online(a);
     const status=pill(!local&&!a.enabled?"Disabled":connected?"Online":"Offline",connected?"good":"");
     const jobs=local?a.history:J.filter(j=>j.agent===a.id);
     const current=jobs.find(j=>j.state==="running"||j.status==="Running")||jobs.find(j=>j.state==="queued"||j.status==="Queued");
@@ -171,24 +171,24 @@ window.maestroNetwork = (() => {
     if(trials.some(x=>x.status==="Running"))activity="Testing skills";
     else if(trials.some(x=>x.status==="Queued"))activity="Test queued";
     if(a.needsModel&&a.enabled)activity="Choose a model";
-    return {model,status,activity};
+    return {model:workspaceUX.model(model),status,activity,warning:/needs attention|check runtime|choose a model|blocked|failed/i.test(activity)};
   }
   function identity(a,profile=false){
-    const {status,model,activity}=summary(a);
+    const {status,model,activity,warning}=summary(a);
     const tag=profile?"h1":"h2";
-    return '<div class="wf-top">'+avatar(a)+status+'</div><div class="wf-identity"><'+tag+'>'+esc(agentName(a))+'</'+tag+'><div>'+esc(roleName(a))+'</div></div>'+
-      '<dl class="wf-info"><div><dt>Model</dt><dd>'+esc(model)+'</dd></div><div class="'+(activity==="No active work"?"wf-idle":"")+'"><dt>Status</dt><dd>'+esc(activity)+'</dd></div></dl>';
+    return '<div class="wf-top">'+avatar(a)+status+'</div><div class="wf-identity"><'+tag+'>'+esc(agentName(a))+'</'+tag+'><div>'+esc(roleName(a)===agentName(a)?"Component development":roleName(a))+'</div></div>'+
+      '<dl class="wf-info"><div><dt>'+(a.runtime==="Host inventory"?"Capability":"Model")+'</dt><dd>'+esc(model)+'</dd></div><div class="'+(activity==="No active work"?"wf-idle":"")+'"><dt>Status</dt><dd>'+(warning?workspaceUX.warning(activity):esc(activity))+'</dd></div></dl>';
   }
   function workforce(){
     const agents=[...vals(A),...(state.specialists||[])];
     const [,id,tab]=location.hash.slice(1).split("/");
     const selected=agents.find(a=>a.id===id);
     if(selected)return profile(selected,tab);
-    const cards=agents=>agents.sort((a,b)=>Number(b.id===state.leadership?.primary)-Number(a.id===state.leadership?.primary))
+    const cards=agents=>agents.sort((a,b)=>Number(summary(b).warning)-Number(summary(a).warning)||Number(b.id===state.leadership?.primary)-Number(a.id===state.leadership?.primary))
       .map(a=>'<a class="panel wf-card" href="'+href(a)+'">'+identity(a)+'</a>').join("");
-    return title("Workforce","Open a profile to see responsibilities, skills and current work.",btn("newDev","Add developer","plus","primary")+(phone()?"":btn("agent","Add another role","user-plus")))+
+    return title("Workforce","Open a profile to see responsibilities, skills and current work.",btn("newDev","Add developer","plus","primary")+(phone()?"":btn("agent","Add non-developer","user-plus")))+
       [["Team",vals(A).filter(a=>!a.mcl)],["Workspace",[...(state.specialists||[]),...vals(A).filter(a=>a.mcl)]]]
-        .map(([label,list])=>list.length?'<section class="wf-group"><h2>'+label+'<span class="ux-total">'+list.length+'</span></h2><div class="wf-grid">'+cards(list)+'</div></section>':"").join("")+
+        .map(([label,list])=>list.length?'<section class="wf-group"><h2>'+label+'<span class="ux-total">'+list.length+'</span></h2><p class="ux-caption">'+(label==="Team"?"Agents who lead projects and carry out work.":"Specialists who support all projects.")+'</p><div class="wf-grid">'+cards(list)+'</div></section>':"").join("")+
         (agents.length?"":empty("Add a developer on a connected machine or start with a Leader."));
   }
   const testsFor=a=>(state.skillTests||[]).filter(t=>t.agent===a.id);
@@ -198,9 +198,9 @@ window.maestroNetwork = (() => {
   function testPanel(a){
     const rows=testsFor(a);
     return panel("Skill tests",'<div class="pad"><small>Compare text-only responses from enabled models. Your active model and proficiency ratings stay unchanged.</small>'+
-      rows.map(t=>'<details id="trial-'+esc(t.id)+'"><summary>'+esc(t.label)+'<small>'+esc(new Date(t.at*1000).toLocaleString()+" · "+t.runs.filter(r=>r.status==="Ready").length+" of "+t.runs.length+" ready")+'</small></summary>'+
+      rows.map(t=>'<details id="trial-'+esc(t.id)+'"><summary>'+esc(t.label)+'<small>'+workspaceUX.when(t.at)+" · "+esc(t.runs.filter(r=>r.status==="Ready").length+" of "+t.runs.length+" ready")+'</small></summary>'+
         '<small>'+esc(t.mode)+'</small>'+(t.verification?'<p>'+esc(t.verification)+'</p>':"")+'<details id="input-'+esc(t.id)+'"><summary>Objective and evidence</summary><div class="text">'+esc(t.objective)+'</div></details>'+
-        '<div class="wf-results">'+t.runs.map(r=>'<section><b>'+esc(r.model)+'</b><small>'+esc([r.status,r.reasoning,new Date(r.at*1000).toLocaleString()].filter(Boolean).join(" · "))+'</small>'+
+        '<div class="wf-results">'+t.runs.map(r=>'<section><b>'+esc(workspaceUX.model(r.model))+'</b><small>'+esc([r.status,r.reasoning].filter(Boolean).join(" · "))+" · "+workspaceUX.when(r.at)+'</small>'+
           (r.answer?'<div class="sr-body">'+window.talk.formatted(r.answer)+'</div>'+(r.agent_data?.coverage?'<details><summary>Evidence coverage</summary>'+esc(r.agent_data.coverage)+'</details>':"")+'<button type="button" data-prefer="'+esc(t.id)+'" data-result="'+esc(r.id)+'" aria-pressed="'+(t.preferred===r.id)+'">'+(t.preferred===r.id?"✓ Preferred":"Prefer this result")+'</button>':
            r.status==="Failed"?"<p>Request failed. Check model access and try again.</p>":window.githubDesk.loading())+'</section>').join("")+'</div>'+
         testButton(a,"Replay objective",'data-test="'+esc(t.id)+'"')+'</details>').join("")+'</div>',testButton(a,"Test skills"));
@@ -223,7 +223,7 @@ window.maestroNetwork = (() => {
     const groups=["Local","Codex","Claude"].map(name=>{
       const rows=models.map((m,i)=>{
         if((isCloud(m)?provider(m):"Local")!==name)return "";
-        const caption=m.split(" / ").pop();
+        const caption=workspaceUX.model(m);
         const effort=info.levels[m]?.length?'<label hidden data-level="'+i+'">Effort<select aria-label="'+esc(caption)+' reasoning effort" name="level'+i+'">'+levels(info,m,a.model===m?a.reasoning:"")+'</select></label>':"";
         return '<div class="trial-choice">'+check("models",caption,String(i),m===a.model)+effort+'</div>';
       }).join("");
@@ -279,14 +279,14 @@ window.maestroNetwork = (() => {
 
   function history(a,rows){
     return rows.map(r=>'<details id="sp-'+esc(r.id)+'"><summary>'+esc([P[r.project]?.name,r.kind==="Monitoring"?"Engineering Oversight":r.kind,r.status].filter(Boolean).join(" · "))+'<small>'+
-      esc([new Date(r.at*1000).toLocaleString(),r.model||a.model,r.reasoning].filter(Boolean).join(" · "))+'</small></summary>'+
+      workspaceUX.when(r.at)+" · "+esc([workspaceUX.model(r.model||a.model),r.reasoning].filter(Boolean).join(" · "))+'</small></summary>'+
       (r.question?'<div class="text">'+esc(r.question)+'</div>':"")+
       (r.project&&r.answer?read(r,r.kind==="Consultation"?"Read response":"View report")+testButton(a,"Replay objective",'data-source="'+esc(r.id)+'"'):'<div class="text">'+esc(r.answer||(r.status==="Failed"?"Review failed. Check local model settings.":""))+'</div>')+'</details>').join("")||empty("No activity yet.");
   }
-  function profile(a,section,settingsOnly=false){
+  function profile(a,section,settingsOnly=false,settingsPanel=""){
     const local=!!a.history,primary=state.leadership?.primary===a.id;
     const available=tabs.filter(x=>x!=="Chat"||local||window.talk.canChat(a));
-    if(!local && vals(P).some(p=>p.lead===a.id))available.splice(2,0,"Leader Rules");
+    if(!local && vals(P).some(p=>p.lead===a.id))available.splice(2,0,"Leader rules");
     const slug=x=>x.toLowerCase().replace(" ","-");
     const tab=available.find(x=>slug(x)===section)||tabs[0];
     const links=available.map(x=>'<a href="'+href(a,slug(x))+'"'+(tab===x?' aria-current="page"':"")+'>'+x+'</a>').join("");
@@ -302,15 +302,15 @@ window.maestroNetwork = (() => {
     const experience=window.experience?.link("library/experience/"+a.id,"Experience")||"";
     let body="";
     switch(tab){
-      case "Leader Rules":{
+      case "Leader rules":{
         const selected=location.hash.split("/")[3];
         const choices=projects.filter(p=>p.lead===a.id);
         const p=choices.find(p=>p.id===selected)||choices[0];
         const rules=state.operations?.leader_rules?.[p.id];
-        body=box("Leader Rules",'<label>Project<select id="leader-project" data-lead="'+esc(a.id)+'">'+
+        body=box("Leader rules",'<label>Project<select id="leader-project" data-lead="'+esc(a.id)+'">'+
           choices.map(v=>'<option value="'+esc(v.id)+'" '+(v===p?'selected':'')+'>'+esc(v.name)+'</option>').join("")+
           '</select></label><p>Optional instructions for '+esc(a.name)+' in this project. Changes apply on the next turn.</p>'+
-          (rules?.text?window.maestroSettings.prose(rules.text):'<small>No Leader Rules set.</small>')+
+          (rules?.text?window.maestroSettings.prose(rules.text):'<small>No Leader rules set.</small>')+
           (p.status==="archived"?"":actions('<button class="primary" data-leader-rules="'+esc(p.id)+'">'+(rules?.text?"Edit rules":"Add rules")+'</button>')));
         break;
       }
@@ -337,13 +337,14 @@ window.maestroNetwork = (() => {
       case "Knowledge":
         body=box(local?"Standing guidance":"Individual memory",window.maestroSettings.prose(a.memory||"No saved guidance yet.")+
           (!local&&a.suggestion?text(a.suggestion)+btn("profile","Review suggestion","","link",a.id):""))+
-          box("Workspace handbook",window.maestroSettings.prose(state.handbook||"No handbook saved.")+actions('<a class="link" href="#memory">View handbook</a>'));
+          box("Handbook",window.maestroSettings.prose(state.handbook||"No handbook saved.")+actions('<a class="link" href="#memory">View handbook</a>'));
         break;
       case "Activity":
         body=local?box("Activity history",actions(compare)+history(a,a.history)):
           panel("Work history",jobRows(J.filter(j=>j.agent===a.id)),experience)+sessions(a);
         break;
       case "Settings":{
+        if(settingsPanel){body=settingsPanel;break;}
         if(a.needsModel)body+='<p role="status">Work is paused until you choose an approved model for this agent.</p>';
         if(phone()&&!local){
           const editable=a.runtime!=="Host inventory"&&Object.keys(a.control?.catalog||{}).length&&(a.control.session_host||state.now-a.control.seen<30);
@@ -355,7 +356,7 @@ window.maestroNetwork = (() => {
         body+=box(a.runtime==="Host inventory"?"Inventory":"Model & effort",(a.id==="dee"?text(["Engineering Oversight",a.model,a.reasoning].filter(Boolean).join(" · "))+text(["Sprint Review",a.sprint_model||a.model,a.sprint_model?a.sprint_reasoning:a.reasoning].filter(Boolean).join(" · ")):text(local?[a.runtime,a.model,a.reasoning,a.effort].filter(Boolean).join(" · "):[engineName(a),a.machine,a.os,a.control?.session_host?"Server session":a.seen?elapsed(a.seen):"No heartbeat yet",a.service].filter(Boolean).join(" · ")))+
           actions(local?special(a,"settings","Model & guidance"):(a.runtime==="Host inventory"?"":btn("runtime","Model settings","plug","",a.id))+
             (a.local||a.control?.route?"":btn("switch","Switch model","refresh-cw","",a.id))+(a.local?"":btn("connect","Connect worker","plug","",a.id))));
-        if(a.id==="librarian")body+=box("Knowledge escalation",text(a.escalation_model?[a.escalation_model,a.escalation_effort,a.daily_limit+" calls per 24 hours",a.cooldown+" min between calls"].join(" · "):"Off · local only")+text((a.opinion_history||[]).length+" calls in the last 24 hours")+(a.opinion_history||[]).slice(0,5).map(v=>text([new Date(v.at*1000).toLocaleString(),v.model,v.category,v.status].join(" · "))).join(""));
+        if(a.id==="librarian")body+=box("Knowledge escalation",text(a.escalation_model?[workspaceUX.model(a.escalation_model),a.escalation_effort,a.daily_limit+" calls per 24 hours",a.cooldown+" min between calls"].join(" · "):"Off · local only")+text((a.opinion_history||[]).length+" calls in the last 24 hours")+(a.opinion_history||[]).slice(0,5).map(v=>text([new Date(v.at*1000).toLocaleString(),v.model,v.category,v.status].join(" · "))).join(""));
         if(local)body+=box("Access",text("Advisory reviews and consultations. No publishing access."));
         else body+=box("Profile and access",text("Agent ID · "+a.id)+actions(btn("profile","Edit profile","pencil","",a.id)+
           (state.leadership&&a.enabled&&a.role==="Leader"&&!primary?'<button type="button" data-mc="primary" data-leader="'+a.id+'">Make primary</button>':"")+
@@ -554,7 +555,7 @@ window.maestroNetwork = (() => {
       return '<a class="cr-person" '+(active?'aria-current="page"':'')+' href="'+agentLink(v)+'">'+(v?avatar(v):'<span class="cr-machine">'+ico("layers")+'</span>')+
         '<span>'+esc(v?agentName(v):"Machine defaults")+'<small>'+esc(n?n+" custom "+(n===1?"setting":"settings")+" across tools":who?"Uses machine defaults":"Uses defaults")+'</small></span></a>';
     };
-    const models=a&&A[id]?'<a class="cr-model" href="'+href(a,"settings/model")+'"><span>Model & effort</span><b>'+esc([a.model,a.level].filter(Boolean).join(" · ")||"Choose model")+' ›</b></a>':"";
+    const models=a&&A[id]?'<a class="cr-model" href="'+href(a,"settings/model")+'"><span>Model & effort</span><b>'+esc([workspaceUX.model(a.model),a.level].filter(Boolean).join(" · ")||"Choose model")+' ›</b></a>':"";
     return '<div class="cr"><a class="wf-back" href="#machines">‹ Machines</a><div class="cr-top"><h1>Runtime settings</h1>'+pill(h.ready?"Online":"Offline",h.ready?"good":"")+'</div><p class="cr-sub">'+esc(h.name+" · "+h.os+" · "+h.hostname)+'</p>'+
       '<div class="cr-layout"><div role="navigation" class="cr-side" aria-label="Settings scope">'+side(null)+'<h3>Agent overrides</h3>'+agents.map(side).join("")+'</div><div class="cr-body">'+
       '<label class="cr-pick">Settings for<select id="cr-scope">'+[null,...agents].map(v=>'<option value="'+agentLink(v)+'" '+((v?.id||"")===id?"selected":"")+'>'+esc(v?agentName(v):"Machine defaults")+'</option>').join("")+'</select></label>'+
@@ -689,8 +690,8 @@ window.maestroNetwork = (() => {
     return '<section class="host-release"><h3>Windows software</h3>'+
       '<div class="host-versions"><small>Component</small><small>Installed</small><small>Available</small>'+
       rows.map(([name,version])=>'<span>'+name+'</span><span>'+esc(version||"Unknown")+'</span><span>'+esc(u.version||"—")+'</span>').join("")+'</div>'+
-      '<p role="status"><b>'+esc(u.status)+'</b> '+esc(u.detail||"")+'</p>'+
-      (u.verified?'<small>Verified '+esc(new Date(u.verified*1000).toLocaleString())+'</small>':"")+
+      '<p role="status">'+(u.status==="verified"?"":pill(u.status[0]?.toUpperCase()+u.status.slice(1))+" ")+esc(u.detail||"")+'</p>'+
+      (u.verified?'<small>Verified '+workspaceUX.when(u.verified)+'</small>':"")+
       (u.active?'<progress aria-label="Update in progress"></progress>':"")+
       (u.can_update?btn("machineUpdate","Update when idle","refresh-cw","primary",h.id):
       ["waiting","preparing"].includes(u.status)?btn("machineCancel","Cancel update","","",h.id):"")+'</section>';
@@ -701,13 +702,14 @@ window.maestroNetwork = (() => {
       const list=h.agents.map(id=>A[id]).filter(Boolean);
       const capabilities=[h.cpu?h.cpu+" logical CPUs":"",h.memory?h.memory+" GB RAM":"",h.git?"Git":"",h.dotnet?".NET "+h.dotnet:"",h.wpf?"WPF":"",h.os==="Windows"?(h.desktop?"Desktop connected":"Desktop unavailable"):""].filter(Boolean);
       return '<section class="panel pad host-card"><div class="row"><h2>'+esc(h.name)+'</h2>'+pill(h.ready?"Ready":h.online?"Connected":"Offline",h.ready?"good":"")+'</div><small>'+esc(h.os+" · "+h.hostname+" · "+(h.id==="server"?"Server ":"Runtime ")+h.version)+'</small>'+
-        '<p>'+esc(capabilities.join(" · "))+'</p><small>'+esc((h.tools||[]).join(" · ")||"Waiting for development tools")+'</small><h3>Agents · '+list.length+'</h3>'+
-        list.map(a=>'<a class="host-line" href="'+href(a)+'">'+avatar(a)+'<span>'+esc(a.name)+'<small>'+esc(a.role)+'</small></span></a>').join("")+
-        updateCard(h)+(h.id==="server"?'<a href="#health/machines">Tools and retained worktrees ›</a>':"")+
-        '<div class="cr-actions">'+(h.ready?btn("newDev","Add developer","plus","primary",h.id):'<small>'+(h.online?"Development tools are unavailable. Check the runtime on this machine.":"Connect the Runtime Client to add developers.")+'</small>')+
+        '<h3>Agents · '+list.length+'</h3>'+
+        list.map(a=>'<a class="host-line" href="'+href(a)+'">'+avatar(a)+'<span>'+esc(a.name)+'<small>'+esc(a.name===a.role?"Component development":a.role)+'</small></span></a>').join("")+
+        '<details><summary>Details</summary><p>'+esc(capabilities.join(" · "))+'</p><small>'+esc((h.tools||[]).join(" · ")||"Waiting for development tools")+'</small>'+
+        (h.id==="server"&&window.maestroSettings.desktop()?observations():"")+'</details>'+updateCard(h)+
+        '<div class="cr-actions">'+(h.ready?btn("newDev","Add developer","plus","",h.id):'<small>'+(h.online?"Development tools are unavailable. Check the runtime on this machine.":"Connect the Runtime Client to add developers.")+'</small>')+
         (h.tools?.some(k=>cliGroups[k])?'<a href="'+cliLink(h)+'">Runtime settings ›</a>':"")+'</div></section>';
     }).join("");
-    return title("Machines","See where agents run. Choose a connected machine to add a developer.",btn("inviteMachine","Add machine","plus"))+'<div class="host-grid">'+cards+'</div><section class="panel pad"><h2>Network access</h2>'+accessList()+'</section>';
+    return title("Machines","See where agents run. Choose a connected machine to add a developer.",btn("inviteMachine","Add machine","plus","primary"))+'<div class="host-grid">'+cards+'</div><section class="panel pad"><h2>Network access</h2>'+accessList()+'</section>';
   }
   function developer(id){
     const hosts=(state.machines||[]).filter(x=>x.ready);
@@ -925,5 +927,5 @@ window.maestroNetwork = (() => {
       if ($("#inviteCode")) modal.replaceChildren();
     });
   });
-  return {settings,modelDraft,observations,cliPage,cliData,cliGroups,cliLabel,cliLink,agentCLI,availableCLIs,cliCount,workforce,profile, request, api, action, assign, machines, account };
+  return {summary,settings,modelDraft,observations,cliPage,cliData,cliGroups,cliLabel,cliLink,agentCLI,availableCLIs,cliCount,workforce,profile, request, api, action, assign, machines, account };
 })();

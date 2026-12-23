@@ -264,6 +264,10 @@ window.conversationReading = function({action, agentName, getRoom, jumpTo, saveP
   }
   function openReader(title,body){
     show(title,body,"");
+    if(title==="General history"||title==="Topics in General"){
+      modal.classList.add("ux-drawer");
+      modal.addEventListener("close",()=>modal.classList.remove("ux-drawer"),{once:true});
+    }
     modal.querySelector('[aria-label="Close"]').textContent="×";
   }
   function labelTopics(log){
@@ -360,6 +364,8 @@ window.conversationReading = function({action, agentName, getRoom, jumpTo, saveP
   function readPast(r=getRoom(),focus=""){
     archiveRows=[];archiveRoom=r;
     openReader("General history",'<div class="chat-reader"><small>Resolved discussions move here after 48 hours without activity. Follow or reopen one to return it to General.</small>'+
+      ((state.talk.rooms[r]?.cleared||0)?'<div class="ux-restore">'+state.talk.rooms[r].cleared+' hidden messages'+
+        (P[r.split(".")[1]]?.status==="archived"?"":' <button type="button" data-talk="restoreChat">Restore hidden messages</button>')+'</div>':"")+
       '<input type="search" id="past-query" aria-label="Search history" placeholder="Search messages, people or topics">'+
       '<div id="past-results" aria-live="off"></div><small id="past-status" role="status">Loading history…</small></div>');
     const input=modal.querySelector("#past-query"),out=modal.querySelector("#past-results"),status=modal.querySelector("#past-status");

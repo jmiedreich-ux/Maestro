@@ -205,6 +205,7 @@ def plan(s, p, task, when="Now", room="", paths=None, agent="", route=None):
         id=uid(),
         project=pid,
         task=task,
+        display_title=topics.conversation_title(task, work=True),
         room=room,
         paths=paths,
         agent=target,
@@ -687,6 +688,7 @@ def _owner_action(s, lib, d):
         task = field(d, "task", 5000 if x.get("source_issue") else 6000)
         x["task"] = (issue_objective(task, x["source_repo"], x["source_issue"])
                      if x.get("source_issue") else task)
+        x["display_title"] = topics.conversation_title(x["task"], work=True)
         log(s, "Objective updated", x["task"][:180], pid)
         return {}
     if act == "evaluation":

@@ -42,7 +42,7 @@ window.workDesk=(()=>{
     const ref="https://github.com/"+x.source_repo+"/issues/"+x.source_issue;
     return x.task.toLowerCase().endsWith("\n"+ref.toLowerCase())?x.task.slice(0,-ref.length).trimEnd():x.task;
   }
-  const titleOf=x=>x.task.trim().split("\n")[0].replace(/^#+\s+|^\*\*|\*\*$/g,"");
+  const titleOf=x=>x.display_title||workspaceUX.subject(x.task,P[x.project]?.name+" work update");
   const jobs=x=>x.jobs.map(k=>state.jobs[k]).filter(Boolean);
   const roomOf=x=>x.room||x.origin_room||jobs(x).find(j=>j.room)?.room||"";
   const describe=x=>[titleOf(x),x.task,A[x.agent]?.name,status(x),x.source_issue?"#"+x.source_issue:"",...jobs(x).map(j=>A[j.agent]?.name)].join(" ").toLowerCase();
@@ -70,10 +70,10 @@ window.workDesk=(()=>{
   }
   function navigation(p,tabs,active,tools=""){
     const compact=matchMedia("(max-width:800px)").matches;
-    const main=compact?["conversation","assignments","issues"]:["conversation","assignments","issues","files","settings"];
+    const main=compact?["overview","conversation","assignments"]:["overview","conversation","assignments","issues","files","settings"];
     const url=k=>k==="conversation"?workspaceUX.conversation(p):"#"+p.id+"/"+k;
     const links=main.filter(id=>tabs.some(([key])=>key===id)).map(id=>{
-      const name=({conversation:"Conversations",assignments:"Work",issues:"Issues",files:"Files",settings:"Project settings"})[id];
+      const name=({overview:"Overview",conversation:"Chat",assignments:"Work",issues:"Issues",files:"Files",settings:"Project settings"})[id];
       return '<a href="'+esc(url(id))+'" '+(id===active?'aria-current="page" class="selected"':'')+'>'+name+'</a>';
     });
     const secondary=tabs.filter(([id])=>!main.includes(id));
@@ -83,10 +83,10 @@ window.workDesk=(()=>{
     const change=p.status==="archived"?"":btn(paused?"active":"paused",paused?"Resume project":"Pause project",paused?"play":"pause","",p.id);
     const heading='<div class="wk-title"><h1>'+esc(p.name)+'</h1>'+(p.status!=="active"?small(p.status):"")+
       link("#messages/"+p.lead+"/"+p.id,"Message "+leader(p))+'</div>';
-    const menu='<button type="button" data-work="more" data-project="'+esc(p.id)+'" aria-haspopup="dialog" class="link ux-project-more"'+
-      (selected?' aria-current="page"':'')+'>'+(selected?selected[1]:compact?'More':'More project tools')+ico("chevron-right")+'</button>';
+    const menu='<details class="ux-tools"><summary class="ux-project-more"'+(selected?' aria-current="page"':'')+'>More'+ico("chevron-right")+'</summary>'+
+      '<div class="ux-fly">'+more+(compact?change:"")+'</div></details>';
     return (tools?"":heading)+'<div class="wk-project'+(tools?' ds-tabs':'')+'" role="navigation" aria-label="Project">'+(tools?window.talk.sidebarToggle():"")+links.join("")+
-      menu+'<template id="wk-more">'+more+change+'</template>'+tools+'</div>';
+      menu+tools+'</div>';
   }
   const steps=[["backlog","Backlog"],["next","Next sprint"],["now","Current"],["history","Done"]];
   function lifecycle(x){
@@ -99,10 +99,10 @@ window.workDesk=(()=>{
     const next=tab==="next",tag=x.source_issue?"GitHub #"+x.source_issue:roomOf(x)?"From chat":"Assignment";
     const first=jobs(x).at(-1);
     const extra=tab==="now"&&workspaceUX.attempt(x)==="Stopped"?"Last attempt stopped":"";
-    const label=pending[tab]?(n+1)+" · "+tag:status(x)+(x.source_issue?" · "+tag:"");
+    const label=extra||status(x);
     return '<article class="wk-card" data-card="'+esc(x.id)+'" data-stable="card-'+esc(x.id)+'"'+
       (movable?' draggable="true"':'')+'><a draggable="false" href="'+url(x)+'">'+
-      '<span>'+esc(label)+'</span><b>'+esc(titleOf(x))+'</b>'+small(extra||A[first?.agent]?.name||leader(p))+'</a>'+
+      (extra||label==="Blocked"?workspaceUX.warning(label):pill(label))+'<b title="'+esc(workspaceUX.clean(x.task))+'">'+esc(titleOf(x))+'</b>'+small(tag+" · "+(A[first?.agent]?.name||leader(p)))+'</a>'+
       (movable?button("shift",next?"← Backlog":"Next sprint →",x.id,"link"):"")+'</article>';
   }
   function initialLane(p) {
@@ -121,11 +121,11 @@ window.workDesk=(()=>{
       const list=lists[i],shown=filtered[i];
       const cards=shown.map(x=>queueCard(p,x,key,list.indexOf(x))).join("");
       const start=key==="next"&&list.length&&can&&!ss.current?button("start",startLabel(p,list),"","link"):"";
-      return '<section class="wk-lane" data-lane="'+key+'" aria-label="'+label+'"><a class="wk-lane-head" href="'+path(p.id,key)+'">'+
+      return '<section class="wk-lane" data-lane="'+key+'" aria-label="'+label+'"><a class="wk-lane-head" title="Open '+label+' work" href="'+path(p.id,key)+'">'+
         '<span>'+label+'<b>'+(q?shown.length+" of "+list.length:list.length)+'</b>'+ico("chevron-right")+'</span>'+small(labels[key])+'</a>'+start+
         '<div class="wk-cards" data-stable="lane-'+key+'">'+(cards||'<div class="wk-blank">'+(q?"No matches":empty[key])+'</div>')+'</div></section>';
     });
-    return '<section class="wk-board wk-visual"><div class="wk-queue-head"><h2>Work queue</h2>'+
+    return '<section class="wk-board wk-visual"><div class="wk-queue-head"><h2>Work</h2>'+
       searchBox(query(p),"Find work, agent or issue #")+(can?button("add","Add work","","primary"):"")+'</div>'+
       '<div class="wk-jump" role="group" aria-label="Show a stage">'+nav+'</div>'+
       '<div class="wk-lanes" data-stable="queue-'+esc(p.id)+'">'+columns.join("")+'</div></section>';
@@ -235,9 +235,9 @@ window.workDesk=(()=>{
   }
   function record(p,x,i,chosen,v,tab){
     const team=[...new Set(jobs(x).map(j=>A[j.agent]?.name).filter(Boolean))];
-    const meta=[x.source_issue?"#"+x.source_issue:"",tab==="now"?status(x):"",...(team.length?team:[leader(p)]),stamp(x.ended||x.created)].filter(Boolean);
+    const meta=[x.source_issue?"#"+x.source_issue:"",tab==="now"?status(x):"",...(team.length?team:[leader(p)])].filter(Boolean);
     const content=(pending[tab]?'<span class="wk-pos">'+(i+1)+'</span>':"")+
-      '<span class="wk-subject"><b>'+esc(titleOf(x))+'</b>'+small(meta.join(" · "))+'</span>';
+      '<span class="wk-subject"><b title="'+esc(workspaceUX.clean(x.task))+'">'+esc(titleOf(x))+'</b>'+'<small>'+esc(meta.join(" · "))+" · "+workspaceUX.when(x.ended||x.created)+'</small></span>';
     if(v.selecting)return '<label class="wk-record"><input type="checkbox" data-pick="'+esc(x.id)+'" '+(v.picks.has(x.id)?"checked":"")+'>'+content+'</label>';
     return '<a class="wk-record" data-stable="'+esc(x.id)+'" href="'+url(x)+'" '+(chosen===x?'aria-current="true"':'')+'>'+content+ico("chevron-right")+'</a>';
   }
@@ -295,12 +295,12 @@ window.workDesk=(()=>{
       (stopped?small("The assignment is still "+status(x).toLowerCase()+". Open the conversation to follow up with "+leader(p)+".")+historyLink:"")+'</div>':"";
     const activity=live.length&&tab==="now"?'<h4>Working and queued</h4>'+live.map(j=>'<p>'+esc(A[j.agent]?.name+" · "+j.state)+small(j.task)+'</p>').join(""):"";
     const taskRows=tasks.map(j=>'<div class="wk-task"><b>'+esc((A[j.agent]?.name||"Team")+" · "+(j.state==="attention"?"Stopped":j.state))+'</b>'+small(j.task)+
-      small([j.engine?.model,j.engine?.level,j.artifact?.commit?.slice(0,10)].filter(Boolean).join(" · "))+
+      small([workspaceUX.model(j.engine?.model),j.engine?.level].filter(Boolean).join(" · "))+(j.artifact?.commit?'<details><summary>Revision</summary>'+esc(j.artifact.commit)+'</details>':"")+
       (active&&tab==="now"&&!j.planning&&["queued","attention"].includes(j.state)?op("delegate","Task settings",j.id):"")+'</div>').join("");
     return '<article class="wk-detail" data-stable="'+esc(x.id)+'"><div class="wk-detail-top">'+
       (tab==="now"&&list.length===1&&!query(p).trim()?"":link(path(p.id,tab),"‹ Back to list","wk-back"))+(planning?small("Position "+(index+1)+" of "+list.length):badge(x))+small("Leader · "+leader(p))+'</div>'+toolbar+
       references(p,x)+(tab==="now"?context:"")+'<h4>Objective</h4>'+window.maestroSettings.prose(objective(x))+order+
-      (x.route?.model?small("Temporary model · "+x.route.model):"")+(tab==="history"?context:"")+activity+
+      (x.route?.model?small("Temporary model · "+workspaceUX.model(x.route.model)):"")+(tab==="history"?context:"")+activity+
       '<div class="wk-actions">'+(stopped?"":historyLink)+
       (active&&x.state==="Attention"?button("resume","Resume with "+leader(p),x.id,"primary"):"")+'</div>'+
       (x.issue_reference?.text?'<details class="wk-extra" data-stable="github-'+x.id+'"><summary>GitHub description and comments · '+esc(stamp(Date.parse(x.issue_reference.updated)/1000))+'</summary><div class="gh-reference">'+esc(x.issue_reference.text)+'</div></details>':"")+
@@ -357,11 +357,6 @@ window.workDesk=(()=>{
     });
   }
   async function command(cmd,id,p){
-    if(cmd==="more"){
-      show(esc(p.name),'<div class="wk-menu">'+$("#wk-more").innerHTML+'</div>');
-      modal.querySelectorAll(".wk-menu a,.wk-menu button").forEach(a=>a.onclick=()=>modal.close());
-      return;
-    }
     const tab=scope(),v=view(p,tab),list=rows(p,tab);
     const version=ops().plan_versions[p.id],x=tab==="queue"?plans(p).find(row=>row.id===id):list.find(row=>row.id===id),ss=sprint(p);
     if(cmd==="lane")return showLane(id);

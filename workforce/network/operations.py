@@ -6,7 +6,7 @@ from pathlib import Path
 from model import check, uid, approved_catalog
 from . import specialists as sp, agent_files, settings_files, leader_preferences, writing_context
 
-VERSION = "2.18.3"
+VERSION = "2.19.0"
 DEFAULTS = dict(
     minutes=0,
     projects=2,
@@ -259,6 +259,7 @@ def overview(s, lib):
         source = None  # A malformed optional file must not take down the workspace.
     return dict(
         version=VERSION,
+        show_tools=b.get("show_tools", False),
         services=status,
         system=system,
         source=source,
@@ -372,6 +373,10 @@ def transition(s, lib, op, d):
         act = d.get("action")
         pid = d.get("project", "")
         check(not pid or pid in s["projects"], "Unknown project.")
+        if act == "chat_display":
+            check(not pid and type(d.get("show_tools")) is bool, "Choose a workspace display setting.")
+            b["show_tools"] = d["show_tools"]
+            return {}
         if act in ("document","save_document"):
             return settings_files.document(s,d)
         if act=="machine_update":

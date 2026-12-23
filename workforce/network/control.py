@@ -423,8 +423,11 @@ def create_api(hub):
     @api.get("/workspace")
     def workspace(req: Request, name=Depends(auth)):
         snapshot = state()
+        with hub.library.tx() as db:
+            pending = db.execute("SELECT count(*) FROM items WHERE status='Pending'").fetchone()[0]
         return dict(
             **snapshot,
+            pendingFiles=pending,
             skillBook=library.agent_skills.dashboard(hub.library, snapshot),
             owner=name,
             network=True,

@@ -108,6 +108,7 @@ def issue(x, detail=False):
         state=x["state"],
         updated=x["updated_at"],
         labels=[v["name"] for v in x["labels"]],
+        assignees=[user["login"] for user in x.get("assignees", [])],
         **(dict(body=x.get("body") or "") if detail else {}),
     )
 

@@ -1,6 +1,8 @@
 # Workforce Server operations
 
-## Workforce Server 2.18.3
+## Workforce Server 2.19.0
+
+Use **Approvals** for agent requests, proposals and milestones. In **Library → Pending**, use Select pending to include every pending file matching the filters. Review selected opens a read-only preview until you check files and choose Publish checked files. Only one version of a file can be published per batch. If a file has changed, review it individually. A failed batch stops at the first error and reports how many files were published.
 
 The desktop project sidebar groups open conversations by Project and Agents. Search includes closed conversations and agents you have not contacted yet. Unread narrows the list. An amber label indicates a pending decision.
 
@@ -18,9 +20,9 @@ With General open, the server can ask local Qwen4 to group up to 16 eligible exc
 
 The signed-in view requests short summaries for nearby discussions. The hub checks the current messages and local Qwen4 setting, then runs one exchange at a time outside the workspace transaction. A summary stays in memory for up to a day. A correction or a different set of messages changes the summary key. If the model is unavailable or disabled, or its supporting phrase cannot be found in the exchange, the row shows an excerpt. A matching phrase does not guarantee an accurate summary. No cloud model, agent turn or chat post is involved.
 
-Home separates open Leader questions from approvals, ordinary unread messages and the state of the team's work. Use the project name to open General, the question badge to read a request, or the assignment to see its objective and attempts. Earlier flags remain available through the chat actions menu. The project count comes from the assignment list. Repeated attempts do not add assignments.
+Home groups Leader questions, failures, approvals and pending reviews in Needs you. Use the project name to open Overview or select an alert to open its destination. Earlier flags remain available through the chat actions menu. The project count comes from the assignment list. Repeated attempts do not add assignments.
 
-The desktop rail keeps project navigation separate from workspace tools. **Jump to** searches available destinations in the loaded workspace. It does not send search text to providers. Returning to Conversations from within a project restores the most recent shared topic in this tab if it is still open. Private conversations are never used for that route.
+The desktop rail keeps project navigation separate from workspace tools. **Jump to** searches available destinations in the loaded workspace. It does not send search text to providers. Returning to Chat from within a project restores the most recent shared topic in this tab if it is still open. Private conversations are never used for that route.
 
 The Library shows a brief subject for generated engineering decisions with a Problem section. This is derived for the Captain's view. It does not change the document, filename, visibility, agent manifest or approval state.
 
@@ -92,12 +94,12 @@ System Health → Services checks the session journal, team tools, reminders, ph
 
 ## Finding a setting
 
-Workspace settings live in Settings, project settings in each project, and agent settings on each profile. Only the agent preview combines all three. Use the section picker under the current name. The workspace opens on the last section or Leadership. The browser stores destination identifiers per owner and console. Draft text stays in the tab. System Health holds services, machine diagnostics, usage and the generated settings report.
+Workspace settings live in Settings, project settings in each project, and agent settings on each profile. Only the agent preview combines all three. Choose a section from the side list. Workspace settings open on Standards. The browser stores destination identifiers per owner and console. Draft text stays in the tab. System Health holds services, cloud usage and the generated settings report. For machine diagnostics, open Machines and expand Details.
 
 - **Work & reviews** separates shared rules from assignment defaults. An individual project choice can equal its parent and still be an exception. Inheriting removes only that choice.
 - **Brief & team** holds the project roster, objective and notes. **Team instructions** goes to the project team. **Leader rules** goes to the named Leader. **Source access** displays the project instructions alongside the technical read-only switch. An off switch confers no authority.
 - **Role & memory** applies across projects. Changing the role replaces the guide after comparison. **Machine settings** shows the host defaults and agent exceptions. Using a tool default skips that machine setting.
-- **Written guidance** identifies the audience for each guide. Use **Formatted** to read and **Write** to edit the original text. Structured settings stay in their existing storage format with surrounding notes intact.
+- **Handbook** identifies the audience for each guide. Use **Formatted** to read and **Write** to edit the original text. Structured settings stay in their existing storage format with surrounding notes intact.
 - **What [agent name] gets** calls the same introduction and tool resolution as a new session. It uses saved profile and project data. Unsaved Leadership choices are validated separately and applied to a copy for comparison. The preview excludes chat history and does not inspect a running process or dispatch work.
 
 Run `python -m network.verify_settings /path/to/office.db` from the workforce directory against a trusted snapshot with its sibling agents folder. It opens the database read-only, copies the needed guides into a temporary directory and compares the preview with the session introduction and tool settings. It never contacts a model.

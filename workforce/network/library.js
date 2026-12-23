@@ -17,11 +17,28 @@ window.libraryDesk=(()=>{
   let skillQuery="", category="";
   function list(data){
     const only=routeKey==="#library/skills";
-    const items=data.items.filter(x=>only?x.kind==="Skill"&&x.status==="Published":!scope||scope===x.scope);
-    const rows=items.map(x=>'<a class="line" href="#library/'+esc(x.id)+'" data-kind="'+esc(x.kind)+'" data-search="'+
-      esc([x.name,x.subject,x.kind,x.status,audience(x.scope)].join(" ").toLowerCase())+'"><div class="grow"><b>'+
-      esc(x.subject||x.name)+'</b><small>'+summary(x)+' · '+esc(new Date(x.at*1000).toLocaleDateString())+
-      '</small></div>'+pill(x.status,x.status==="Published"?"good":"")+ico("chevron-right")+'</a>').join("");
+    const pendingOnly=routeKey==="#library/pending";
+    const items=data.items.filter(x=>only?x.kind==="Skill"&&x.status==="Published":(!pendingOnly||x.status==="Pending")&&(!scope||scope===x.scope));
+    const groups=new Map();
+    for(const x of items){
+      const label=x.subject||x.name;
+      const key=JSON.stringify([x.scope,x.kind,label.trim().toLowerCase()]);
+      if(!groups.has(key))groups.set(key,{label,rows:[],pending:0});
+      if(x.status==="Pending")groups.get(key).pending++;
+      groups.get(key).rows.push('<div class="lib-item" data-kind="'+esc(x.kind)+'" data-search="'+
+        esc([x.name,x.subject,x.kind,x.status,audience(x.scope)].join(" ").toLowerCase())+'">'+
+        (x.status==="Pending"?'<input type="checkbox" data-review-file="'+esc(x.id)+'" aria-label="Select '+esc(workspaceUX.clean(label))+'">':"")+
+        '<a class="line" href="#library/'+esc(x.id)+'"><div class="grow"><b>'+
+        workspaceUX.heading(label,x.kind+" for review")+'</b><small>'+summary(x)+' · '+workspaceUX.when(x.at)+
+        '</small></div>'+(x.status==="Pending"?workspaceUX.warning("Pending review"):pill(x.status,x.status==="Published"?"good":""))+ico("chevron-right")+'</a></div>');
+    }
+    const buckets=Array.from(groups.values(),({label,rows:linked,pending})=>{
+      if(linked.length===1)return linked[0];
+      return '<details class="lib-group"><summary>'+workspaceUX.heading(label,"Related library files")+' · '+linked.length+' files'+(pending?workspaceUX.warning(pending+" pending"):"")+'</summary>'+linked.join("")+'</details>';
+    }).join("");
+    const pending=data.items.filter(x=>x.status==="Pending").length;
+    const review=only?"":'<div class="ux-filters"><div class="ux-switches"><a href="#library" '+(!pendingOnly?'aria-current="page"':'')+'>All</a><a href="#library/pending" '+(pendingOnly?'aria-current="page"':'')+'>Pending ('+pending+')</a></div>'+
+      (items.some(x=>x.status==="Pending")?button("select","Select pending")+button("review","Review selected"):"")+'</div>';
     const teams=data.ownership.map((o,i)=>'<div class="line"><div class="grow"><b>'+esc(o.component)+'</b><small>'+
       esc(P[o.project]?.name)+" · "+esc(P[o.project]?.team.includes(o.agent)?A[o.agent]?.name:"Needs an owner")+
       '</small><small>'+esc(o.paths)+'</small></div>'+button("owner","Edit",i)+'</div>').join("");
@@ -33,7 +50,7 @@ window.libraryDesk=(()=>{
       only?"":button("upload","Add file","","primary"))+navigation(only?"skills":"files")+
       '<div class="lib-find"><input aria-label="Search library" id="lib-query" type="search" placeholder="Find '+(only?"a skill":"a file, topic or status")+
       '" value="'+esc(only?skillQuery:query)+'">'+filters+'</div>'+
-      panel(only?"Published skills":"Files",rows+'<div class="empty" id="lib-empty">No matches. Try a different search or filter.</div>',
+      review+panel(only?"Published skills":"Files",buckets+'<div class="empty" id="lib-empty">No matches. Try a different search or filter.</div>',
         '<div class="actions"><small id="lib-total" role="status"></small>'+button("refresh","Refresh")+"</div>")+
       (only?"":panel("Component ownership",teams||empty("Assign responsibility within a project."),button("owner","Assign"))+
         '<p class="lib-foot">'+esc(data.local?"Local reviews · "+data.model:"Local reviews unavailable")+'</p>');
@@ -43,8 +60,8 @@ window.libraryDesk=(()=>{
     const valid=x.status==="Published"||x.status==="Pending";
     const controls=x.status==="Uploading"?button("upload","Resume",x.id)+button("cancel","Cancel upload",x.id):
       button("download","Download",x.id)+(x.status==="Pending"?(x.basis===x.latest?button("publish","Publish",x.id,"primary"):button("rebase","Review changed version",x.id)):"")+(valid?button("archive","Archive",x.id):"");
-    return '<a class="link" href="#library">‹ Library</a>'+title(x.subject||x.name,summary(x))+
-      '<section class="panel pad"><b>'+esc(x.status+" · "+bytes(x.bytes))+'</b><p>'+esc(x.subject?x.name:x.source||"No source note")+'</p><small>Submitted by '+esc(x.creator?A[x.creator]?.name:"Captain")+'</small><div class="actions">'+controls+'</div></section>'+
+    return '<a class="link" href="#library">‹ Library</a>'+title(workspaceUX.subject(x.subject||x.name,"Library file details"),summary(x))+
+      '<section class="panel pad"><b>'+esc(x.status+" · "+bytes(x.bytes))+'</b><details><summary>File details</summary><p>'+esc(x.name)+'</p><p>'+esc(x.source||"No source note")+'</p></details><small>Submitted by '+esc(x.creator?A[x.creator]?.name:"Captain")+'</small><div class="actions">'+controls+'</div></section>'+
       (x.extract?'<details class="panel pad"><summary>Read document</summary>'+window.maestroSettings.prose(x.extract)+'<details><summary>Plain text</summary><pre class="gh-patch">'+esc(x.extract)+'</pre></details></details>':"")+
       window.agentSkills.detail(x)+
       (x.extract?panel("Specialist reviews",x.reviews.map(role).join("")+
@@ -52,6 +69,41 @@ window.libraryDesk=(()=>{
       '<details class="panel pad"><summary>Version and activity</summary>'+(x.subject&&x.source?'<p>'+esc(x.source)+'</p>':'')+'<p>SHA-256 · '+esc(x.sha)+'</p>'+x.events.map(e=>'<small>'+esc(when(e.at)+" · "+e.action+" · "+(e.actor?A[e.actor]?.name:"Captain"))+'</small>').join("")+'</details>';
   }
   let current;
+  const picks=()=>Array.from(document.querySelectorAll("#lib-page .lib-item:not([hidden]) [data-review-file]"));
+  function refreshPicks(){
+    const all=picks(),n=all.filter(el=>el.checked).length;
+    const go=document.querySelector('[data-lib="review"]'),pick=document.querySelector('[data-lib="select"]');
+    if(go){go.disabled=!n;go.textContent=n?"Review selected ("+n+")":"Review selected";}
+    if(pick){pick.disabled=!all.length;pick.textContent=n&&n===all.length?"Clear selection":"Select pending";}
+  }
+  document.addEventListener("change",e=>{if(e.target.matches("[data-review-file]"))refreshPicks();});
+  async function batchReview(){
+    const key=routeKey,files=[];
+    const chosen=picks().filter(el=>el.checked);
+    if(!chosen.length)return;
+    for(const el of chosen){
+      if(routeKey!==key)return;
+      files.push(await call("detail",{id:el.dataset.reviewFile}));
+    }
+    if(routeKey!==key||modal.open)return;
+    const entries=files.map((x,i)=>{
+      const valid=x.status==="Pending"&&x.latest===x.basis&&!!x.extract;
+      return '<section class="lib-note"><label class="check"><input type="checkbox" data-release="'+i+'" '+(valid?"":"disabled")+'>'+
+        workspaceUX.heading(x.subject||x.name,"Library file review")+'</label><small>'+summary(x)+' · '+workspaceUX.when(x.at)+'</small>'+
+        (valid?"":'<p>Open this file separately to review its version or contents.</p>')+
+        '<details><summary>Read file and reviews</summary><p>'+esc(x.name)+'</p>'+window.maestroSettings.prose(x.extract||"")+
+        x.reviews.map(r=>'<b>'+esc(r.role)+'</b>'+window.maestroSettings.prose(r.answer||r.status)).join("")+'</details></section>';
+    }).join("");
+    show("Review "+files.length+" files","<p>Check the files to publish to the audiences shown. Unchecked files stay unchanged. Published text may enter agent requests.</p>"+entries,"Publish checked files",async()=>{
+      const list=Array.from(modal.querySelectorAll("[data-release]:checked"),el=>files[Number(el.dataset.release)]);
+      if(!list.length)throw Error("Check the files you want to publish.");
+      if(new Set(list.map(x=>JSON.stringify([x.scope,x.name]))).size!==list.length)throw Error("Choose one version per file.");
+      let count=0;
+      try{for(const x of list){await call("publish",{id:x.id});count++;}}
+      catch(e){modal.close();await load();return toast(count+" published. Stopped. "+e.message);}
+      modal.close();await load();toast(count+" published.");
+    });
+  }
   function filterRows(){
     const only=routeKey==="#library/skills";
     const key=(only?skillQuery:query).trim().toLowerCase();
@@ -61,12 +113,17 @@ window.libraryDesk=(()=>{
       el.hidden=(!only&&category&&el.dataset.kind!==category)||!el.dataset.search.includes(key);
       if(!el.hidden)count++;
     }
+    for(const group of document.querySelectorAll("#lib-page .lib-group")){
+      group.hidden=!group.querySelector("[data-search]:not([hidden])");
+      if(key)group.open=true;
+    }
+    refreshPicks();
     const label=document.querySelector("#lib-total");
     if(label)label.textContent=count+" of "+rows.length;
   }
   async function load(){
     const key=routeKey,turn=++generation;
-    const id=key==="#library/skills"?"":key.split("/")[1];
+    const id=["#library/skills","#library/pending"].includes(key)?"":key.split("/")[1];
     try{
       const data=await call(id?"detail":"catalog",id?{id}:{});
       if(turn!==generation)return;
@@ -79,7 +136,7 @@ window.libraryDesk=(()=>{
   function screen(){
     if(location.hash.split("/")[1]==="components"){routeKey="";return window.mcl.screen();}
     if(["experience","work"].includes(location.hash.split("/")[1])){routeKey="";return window.experience.screen();}
-    if(routeKey!==location.hash){routeKey=location.hash;cache=empty("Opening Library…");load();}
+    if(routeKey!==location.hash){if(location.hash==="#library/pending")scope=category=query="";routeKey=location.hash;cache=empty("Opening Library…");load();}
     queueMicrotask(filterRows);
     return '<div id="lib-page">'+cache+'</div>';
   }
@@ -147,6 +204,8 @@ window.libraryDesk=(()=>{
     const b=e.target.closest("[data-lib]");if(!b)return;
     const {lib:op,item:id}=b.dataset;b.disabled=true;
     try{
+      if(op==="select"){const all=picks(),yes=all.some(el=>!el.checked);for(const el of all)el.checked=yes;refreshPicks();return;}
+      if(op==="review")return await batchReview();
       if(op==="refresh")return await load();
       if(op==="upload")return await upload(id?current:null);
       if(op==="lesson"){
@@ -198,8 +257,8 @@ window.experience=(()=>{
     const facts=data.facts.filter(x=>x.agent===who).sort((x,y)=>y.ended-x.ended);
     const jobs=facts.map(x=>{
       const j=state.jobs[x.job];
-      const info=[P[x.project]?.name,x.state,x.role,x.skills,x.references?.length?x.references.length+" references":"",x.working_revision?.slice(0,8),"Attempt "+x.attempt,x.engine?.runtime,x.engine?.model||"Model unspecified",x.engine?.level,x.seconds!=null?x.seconds+"s":"",fmt(x.ended)].filter(Boolean).join(" · ");
-      return row(j?.task.slice(0,90)||x.job,info,j?.attempt===x.attempt?jobLink(j):"");
+      const info=[P[x.project]?.name,x.state,x.role,x.skills,x.references?.length?x.references.length+" references":"","Attempt "+x.attempt,x.engine?.runtime,workspaceUX.model(x.engine?.model)||"Model unspecified",x.engine?.level,x.seconds!=null?x.seconds+"s":"",fmt(x.ended)].filter(Boolean).join(" · ");
+      return row(workspaceUX.subject(j?.task,"Project work update"),info,j?.attempt===x.attempt?jobLink(j):"");
     }).join("");
     return title("Library","See what an agent has worked on and which skills have evidence.")+window.libraryDesk.navigation("experience")+
       '<label>Agent<select id="exp-agent">'+vals(A).map(x=>'<option value="'+esc(x.id)+'" '+(x.id===who?"selected":"")+'>'+esc(x.name)+'</option>').join("")+'</select></label>'+
@@ -216,10 +275,13 @@ window.experience=(()=>{
     const sections=m.components.map(x=>{
       const details=[["Depends on",x.depends],["Used by",x.affected],["Differences from GitHub",x.changes],["Source files",x.files]].map(([label,values])=>values.length?fold(label,body(values.join("\n"))):"").join("");
       const know=x.familiarity.map(r=>row(agent(r.agent)+" · "+r.currency,metrics(r))).join("");
-      return fold(x.name+" · "+x.count+" files"+(x.changed?" · "+x.changed+" differences":""),row("Responsible",agent(x.owner),action("assign","Ownership",x.name))+action("notes","Component knowledge",x.name)+(x.secondary?body("Secondary · "+agent(x.secondary)):"")+(x.notes?body(x.notes):"")+x.collection.map(r=>link("library/"+r.id,r.name+" v"+r.version)).join("")+know+details);
+      return fold(x.name+" · "+x.count+(x.count===1?" file":" files")+(x.changed?" · "+x.changed+(x.changed===1?" difference":" differences"):""),row("Responsible",agent(x.owner),action("assign","Ownership",x.name))+action("notes","Component knowledge",x.name)+(x.secondary?body("Secondary · "+agent(x.secondary)):"")+(x.notes?body(x.notes):"")+x.collection.map(r=>link("library/"+r.id,r.name+" v"+r.version)).join("")+know+details);
     }).join("");
     return panel("Architecture",
-      (sources.length?'<div class="pad">'+select("origin","View",sources,m.origin)+body([fmt(m.at),m.commit?"GitHub "+m.branch+" · "+m.commit.slice(0,10):"No GitHub baseline",m.origin==="github"?"Committed paths only. Dependencies come from a working checkout.":"Detected references only. Dynamic dependencies may be missing.",m.partial?"Partial scan. Differences may include unscanned files.":""].join(" "))+'</div>':"")+
+      (sources.length?'<div class="pad">'+select("origin","View",sources,m.origin)+'<p>Last scan '+workspaceUX.when(m.at)+(m.partial?" · partial":"")+'</p>'+
+        '<div class="ux-notice">'+(m.partial?workspaceUX.warning("Incomplete scan"):"")+body((m.commit?"Compared with "+m.branch+". A difference means a file is missing, added or changed compared with GitHub.":"No GitHub baseline.")+
+        (m.partial?" Unscanned files can count as differences.":"")+(m.origin==="github"?" Dependencies require a working copy.":" Dynamic references may be missing."))+'</div>'+
+        (m.commit?fold("Scan details",body(m.commit)):"")+'</div>':"")+
       (sections||empty(project.repo?"Waiting for a supported checkout. You can also read the GitHub branch.":"Link a repository under Edit project to compare source revisions. You can assign components in the Library now."))+
       '<div class="actions">'+link("library","Library")+(project.repo?action("baseline","Read GitHub branch"):"")+'</div>',action("reload","Refresh"))+
       (m.history.length?fold("Recent changes",m.history.map(x=>row(fmt(x.at)+" · "+x.total+" paths",x.paths.join(", "))).join("")):"");

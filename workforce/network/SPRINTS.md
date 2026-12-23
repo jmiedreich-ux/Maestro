@@ -114,3 +114,11 @@ Browser checks at 1900 and 1280 pixels use recorded chat history and replay an e
 The desktop project sidebar uses one list grouped by Project, Agents and Closed. All and Unread stay above the scrolling rows. Each row shows the latest message, active work or a pending approval. Search includes closed conversations. Existing mobile pins and chat history are preserved.
 
 Browser checks at 1900 and 1280 pixels covered sorting, filters, search, long lists, empty states and replayed work and approval events in isolation.
+
+## Workforce Server 2.19.0
+
+Home brings work interruptions, failed replies, agent warnings, approvals and pending files together. Projects open on Overview. Chat shares its conversation controls across project and workspace views. Work distinguishes status from source, and Issues shows GitHub assignees. Display titles leave source text and identifiers available in the original records.
+
+Settings open on Standards and use visible section lists across workspace, project and profile. Inherited Leadership choices show the effective value. The workspace Chat section controls tool visibility. Machines consolidates host diagnostics. Library groups same-subject files by audience and collection and supports batch review. Activity filters time and type independently.
+
+Fidelity checks used isolated browser sessions with a workspace snapshot, recorded agent events and read-only GitHub issue listings. The Windows Runtime Client and companion remain on 0.9.0.

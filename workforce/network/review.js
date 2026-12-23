@@ -14,8 +14,8 @@ window.leaderDesk = (() => {
   const pending=()=>queue()?.pending?.length||0;
   const waiting=()=>pending()+Object.values(state.talk.plans).flat().filter(x=>x.status==="Proposed").length;
   function badge(){
-    const n=waiting();
-    return n?'<span class="tc-count">'+n+'</span>':"";
+    const n=waiting(),count=n+(window.maestroSession?.count()||0);
+    return '<span class="tc-count" data-v2-count="'+n+'" '+(count?"":"hidden")+'>'+count+'</span>';
   }
   function chatButton(){
     return '<a class="lp-short" href="#approvals" aria-label="Approvals, '+waiting()+' pending" title="Approvals">'+ico("list-checks")+badge()+'</a>';
@@ -28,15 +28,15 @@ window.leaderDesk = (() => {
   function nav(){
     const a=document.querySelector('nav a[href="#approvals"]');
     if(a)a.insertAdjacentHTML("beforeend",badge());
-    document.querySelector("#wf-more summary")?.insertAdjacentHTML("beforeend",badge());
+
   }
   function row(r){
-    return '<button type="button" class="lp-row" data-lp="read" data-ref="'+esc(r.id)+'"><div class="grow"><b>'+esc(r.summary)+'</b><small>'+esc(person(r.leader))+' · '+esc(project(r.scope))+' · '+esc(stamp(r.updated))+'</small></div>'+pill(r.status,r.status==="Applied"?"good":r.status==="Pending"?"warn":"")+ico("chevron-right")+'</button>';
+    return '<button type="button" class="lp-row" data-lp="read" data-ref="'+esc(r.id)+'"><div class="grow"><b>'+esc(r.summary)+'</b><small>'+esc(person(r.leader))+' · '+esc(project(r.scope))+' · '+workspaceUX.when(r.updated)+'</small></div>'+pill(r.status,r.status==="Applied"?"good":r.status==="Pending"?"warn":"")+ico("chevron-right")+'</button>';
   }
   function screen(){
     const tab=location.hash.split("/")[1]||"pending", q=queue();
-    const tabs=[["pending","Pending ("+waiting()+")"],["history","History"],["lessons","Guidance"]];
-    const head=title("Approvals","Review Leader proposals before changes take effect.","")+
+    const tabs=[["pending",'Pending (<span data-v2-total>'+(waiting()+(window.maestroSession?.count()||0))+'</span>)'],["history","History"],["lessons","Guidance"]];
+    const head=title("Approvals","Review agent requests, Leader proposals and milestones.","")+
       '<div class="tc-tabs lp-tabs">'+tabs.map(([k,t])=>'<a class="'+(tab===k?"selected":"")+'" '+(tab===k?'aria-current="page"':'')+' href="#approvals/'+k+'">'+t+'</a>').join("")+'</div>';
     if(tab==="lessons"){
       return head+panel("Approved guidance",q.lessons.slice().reverse().map(x=>
@@ -45,9 +45,9 @@ window.leaderDesk = (() => {
     if(tab==="history")return head+panel("Recent decisions",q.recent.map(row).join("")||empty("No proposals decided yet."));
     const plans=Object.values(P).flatMap(p=>(state.talk.plans[p.id]||[]).filter(x=>x.status==="Proposed").map(x=>
       '<a class="line" href="#'+esc(p.id)+'/roadmap"><div class="grow"><b>'+esc(x.text)+'</b><small>'+esc(p.name)+' · Review on Roadmap</small></div>'+ico("chevron-right")+'</a>'));
-    return head+(q.pending.length?panel("Proposals",q.pending.map(row).join("")):"")+
+    return head+'<div id="ux-requests">'+(window.maestroSession?.requests()||"")+'</div>'+(q.pending.length?panel("Proposals",q.pending.map(row).join("")):"")+
       (plans.length?panel("Roadmap proposals",plans.join("")):"")+
-      (!waiting()?panel("No pending approvals",'<div class="pad">Changes that need your approval will appear here. <a class="link" href="#approvals/history">View past decisions</a></div>'):"");
+      (!waiting()?panel("No pending proposals",'<div class="pad">Changes that need your approval will appear here. <a class="link" href="#approvals/history">View past decisions</a></div>'):"");
   }
   const value=v=>esc(Array.isArray(v)?v.join(", ")||"None":v===""?"Empty":String(v));
   function effect(e,i){

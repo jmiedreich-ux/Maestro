@@ -13,7 +13,7 @@ const $ = (q) => document.querySelector(q),
           "'": "&#39;",
         })[c],
     );
-const ico = (n) =>
+const ico = (n) => n==="gear"?'<svg aria-hidden="true" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M10 2h4l.7 2.6 2 .9 2.5-1.1 2 3.5-2 1.9v4.4l2 1.9-2 3.5-2.5-1.1-2 .9L14 22h-4l-.7-2.6-2-.9-2.5 1.1-2-3.5 2-1.9V9.8l-2-1.9 2-3.5 2.5 1.1 2-.9Z"/><circle cx="12" cy="12" r="3.4"/></svg>':
   `<svg aria-hidden="true" class="icon"><use href="/icons.svg#${n}"/></svg>`;
 const btn = (action, text, icon = "", cls = "", id = "") =>
   `<button type="button" class="${cls}" data-action="${action}" data-id="${id}">${icon ? ico(icon) : ""}${text}</button>`;
@@ -24,7 +24,7 @@ const pages = {
   ...(window.talk ? { messages: ["Messages", "message-square"] } : {}),
   team: ["Workforce", "users"],
   work: ["Assignments", "list-checks"],
-  activity: ["Activity", "activity"],
+  activity: ["Activity", "timer"],
   memory: ["Handbook", "book-open"],
 };
 let state,
@@ -38,11 +38,11 @@ let state,
 if(window.maestroNetwork){
   pages.home[0]="Home";
   pages.messages[0]="Chat";
-  pages.settings=["Settings","layers"];
+  pages.settings=["Settings","gear"];
   pages.health=["System Health","activity"];
 }
 if (window.maestroNetwork) pages.machines = ["Machines", "plug"];
-if(window.libraryDesk)pages.library=["Library","layers"];
+if(window.libraryDesk)pages.library=["Library","book-open"];
 if (window.talk) pages.deferred=["Deferred","timer"];
 if (window.githubDesk) pages.issues=["Issues","circle-alert"];
 if (window.githubDesk) pages.github = ["GitHub","folder"];
@@ -75,12 +75,12 @@ function toast(text) {
 const vals = Object.values;
 const avatar = (a) =>
   `<span class="avatar t${[...vals(A),...(state.specialists||[])].indexOf(a) % 5}" title="${esc(a.name)}">${esc(
-    (a.id==="reviewer"?"Reviewer":a.name)
+    ((a.name.split(/\s+/).length===1&&[...vals(A),...(state.specialists||[])].some(v=>v.id!==a.id&&v.name[0]?.toLowerCase()===a.name[0]?.toLowerCase())?a.name.slice(0,2):"")|| (a.id==="reviewer"?"Reviewer":a.name)
       .split(/\s+/)
       .slice(0, 2)
       .map((w) => w[0])
       .join("")
-      .toUpperCase(),
+      .toUpperCase()),
   )}</span>`;
 const pill = (v, c = "") =>
   `<span class="pill ${c}"><i class="dot"></i>${esc(v)}</span>`;
@@ -92,11 +92,12 @@ const elapsed = (t) => {
       ? Math.floor(n / 60) + "m ago"
       : n < 86400
         ? Math.floor(n / 3600) + "h ago"
-        : Math.floor(n / 86400) + "d ago";
+        : new Date(t*1000).toLocaleDateString([],{month:"short",day:"numeric",...(new Date(t*1000).getFullYear()!==new Date().getFullYear()?{year:"numeric"}:{})});
 };
 const busy = (a) => J.some((j) => j.agent === a.id && j.state === "running");
-const online = (a) => a.control?.session_host ? a.session_available && !a.needsModel : a.seen && state.now - a.seen < 35;
+const online = a=>!!(a.history?a.online:a.enabled&&a.control?.mode!=="stopped"&&(a.control?.session_host?a.session_available&&!a.needsModel:a.seen&&state.now-a.seen<35));
 function presence(a) {
+  if(window.maestroNetwork)return window.maestroNetwork.summary(a).status;
   if (a.enabled && a.control?.mode === "stopped" && !busy(a))
     return pill("Stopped");
   return !a.enabled
@@ -125,7 +126,7 @@ const badge = (j) =>
       queued: "Queued",
       closed: "Closed",
     }[j.state],
-    { attention: window.workspaceUX?"warn":"bad", done: "good", running: "run", queued: "warn" }[j.state],
+    { attention: j.state==="attention"&&(!window.workspaceUX||workspaceUX.needsJob(j))?"warn":"", done: "good", running: "run", queued: "warn" }[j.state],
   );
 function projectRow(p) {
   if (window.workspaceUX) return workspaceUX.projectRow(p);
@@ -182,7 +183,7 @@ function feed(items, limit = 0) {
   );
 }
 function engineName(a) {
-  return [a.runtime, a.model || "Worker default", a.level]
+  return [a.runtime, window.workspaceUX?workspaceUX.model(a.model):a.model || "Worker default", a.level]
     .filter(Boolean)
     .join(" · ");
 }
@@ -233,7 +234,7 @@ function jobRows(jobs) {
     jobs
       .map(
         (j) =>
-          `<details id="job-${j.id}"><summary>${badge(j)} ${esc(j.task.slice(0, 80))}${j.task.length > 80 ? "…" : ""}<small>${esc(P[j.project].name)} · ${esc(A[j.agent].name)} · ${elapsed(j.created)}${queueHint(j)}</small></summary><p class="text">${esc(j.task)}</p>${j.result ? "<pre>" + esc(j.result) + "</pre>" : ""}<small>${j.attempt} attempts · ${j.id} ${j.engine ? " · " + esc(engineName(j.engine)) : ""}</small><div class="actions">${window.experience && j.result && ["done","attention","closed"].includes(j.state) ? window.experience.jobLink(j) : ""}${j.state === "queued" && j.agent !== P[j.project].lead ? btn("reassign", "Reassign", "users", "", j.id) : ""}${j.state === "attention" ? btn("retry", "Retry", "rotate-ccw", "", j.id) : ""}${["attention", "queued"].includes(j.state) ? btn("close", "Close assignment", "", "danger", j.id) : ""}</div></details>`,
+          `<details id="job-${j.id}"><summary>${badge(j)} ${window.workspaceUX?workspaceUX.jobHeading(j):esc(j.task)}<small>${esc(P[j.project].name)} · ${esc(A[j.agent].name)} · ${window.workspaceUX?workspaceUX.when(j.created):elapsed(j.created)}${queueHint(j)}</small></summary><p class="text">${esc(j.task)}</p>${j.result ? "<pre>" + esc(j.result) + "</pre>" : ""}<small>${j.attempt} attempts · ${j.id} ${j.engine ? " · " + esc(engineName(j.engine)) : ""}</small><div class="actions">${window.experience && j.result && ["done","attention","closed"].includes(j.state) ? window.experience.jobLink(j) : ""}${j.state === "queued" && j.agent !== P[j.project].lead ? btn("reassign", "Reassign", "users", "", j.id) : ""}${j.state === "attention" ? btn("retry", "Retry", "rotate-ccw", "", j.id) : ""}${["attention", "queued"].includes(j.state) ? btn("close", "Close assignment", "", "danger", j.id) : ""}</div></details>`,
       )
       .join("") || empty("No assignments in this view.")
   );
@@ -527,11 +528,11 @@ function paint() {
         : "home";
   const navLink=id=>{
     const [name,icon]=pages[id];
-    return '<a href="#'+id+'"'+(current===id?' class="active" aria-current="page"':'')+'>'+ico(icon)+(id==="messages"?"Chat":name)+'</a>';
+    return '<a href="#'+id+'" aria-label="'+esc(id==="messages"?"Chat":name)+'"'+(current===id?' class="active" aria-current="page"':'')+'>'+ico(icon)+(id==="messages"?"Chat":name)+(id==="home"?'<span class="ux-alert-count tc-count" hidden></span>':"")+'</a>';
   };
   if(window.maestroNetwork){
-    const primary=["home","messages","projects","team",...(window.maestroSettings.desktop()?["settings"]:[])].filter(id=>pages[id]);
-    const extra=["approvals","health","machines","library","activity","memory"].filter(id=>pages[id]);
+    const primary=["home","messages","projects","team","approvals",...(window.maestroSettings.desktop()?["settings"]:[])].filter(id=>pages[id]);
+    const extra=["health","machines","library","activity"].filter(id=>pages[id]);
     const openMore=$("#wf-more")?.open;
     livePatch($("#nav"),primary.map(navLink).join("")+
       '<details id="wf-more"'+(openMore?' open':'')+'><summary'+(extra.includes(current)?' class="wf-active"':'')+'>'+ico("chevron-right")+
@@ -546,7 +547,7 @@ function paint() {
       .filter((p) => p.status !== "archived")
       .map(
         (p, i) =>
-          `<a href="#${p.id}" class="${route === p.id ? "active" : ""}">${ico("folder")}<span class="truncate">${esc(p.name)}</span></a>`,
+          `<a href="#${p.id}/overview" class="${route === p.id ? "active" : ""}">${ico("folder")}<span class="truncate">${esc(p.name)}</span></a>`,
       )
       .join("") +
     (window.maestroNetwork?"":'<a href="#projects">'+ico("folder-plus")+"Manage projects</a>"));
@@ -567,14 +568,14 @@ function paint() {
     projects: () =>
       title(
         "Projects",
-        "Open a conversation or follow the work behind it.",
+        "Open a project to see its team, chats and work.",
         btn("project", "New project", "plus", "primary"),
       ) +
-      tabs(["all", "active", "paused", "archived"]) +
+      tabs(window.workspaceUX?["all",...new Set([...vals(P).map(p=>workspaceUX.summary(p).status.toLowerCase()),"paused","archived"])]:["all","active","paused","archived"]) +
       (window.talk&&projectNews?'<div class="read-projects">'+window.talk.reading.cmd("read","Mark all projects as read","projects","link")+'</div>':"") +
       '<div class="panel">' +
       (vals(P)
-        .filter((p) => filter === "all" || p.status === filter)
+        .filter((p) => filter === "all" || (window.workspaceUX?workspaceUX.summary(p).status.toLowerCase():p.status) === filter)
         .map(projectRow)
         .join("") || empty(filter==="all"?"Create your first project to give the team an objective.":"No "+filter+" projects. Choose All to see the rest.")) +
       "</div>",

@@ -36,9 +36,11 @@ def title(text):
     return memory.clip(" ".join(text.split()), 84)
 
 
-def conversation_title(text):
+def conversation_title(text, *, work=False):
     """Extract a compact topic locally, leaving the full opening message intact."""
-    source = " ".join(text.split())
+    source = re.sub(r"\b(?:[a-f\d]{8}-[a-f\d-]{27,}|[a-f\d]{10,64})\b", "", text, flags=re.I)
+    source = re.sub(r"(?:[A-Za-z]:)?[./\w-]+/[\w./-]+\.\w+(?::\d+)?", "", source)
+    source = " ".join(source.replace("_", " ").split())
     sentence = re.split(r"(?<=[.!?])\s+", source, maxsplit=1)[0]
     # Remove common introductions before picking the subject of the request.
     pattern = (r"^(?:(?:hi|hey|hello|please|let's|let’s|can we|could we|we should|"
@@ -47,16 +49,17 @@ def conversation_title(text):
                r"that focuses on|focused on|about|regarding|the|a|an)\b[\s,:-]*)+")
     subject = re.sub(pattern, "", sentence, flags=re.I)
     words = re.findall(r"[\w@#]+(?:[./’'-][\w]+)*", subject)
-    skip = {"the", "a", "an", "this", "that", "to", "on", "in", "and", "for", "with", "of"}
-    terms = [word for word in words if word.lower() not in skip]
-    if len(terms) >= 3:
-        short = " ".join(terms[:3])
-        if len(short) <= 52:
-            return short[:1].upper() + short[1:]
-    if len(source) <= 40:
-        return source
-    boundary = source[:40].rsplit(" ", 1)
-    return boundary[0] + "…" if len(boundary) > 1 else "New project conversation"
+    tails = set("the a an this that to on in and for with of can has have is are by from as or we unless will when only was into every".split())
+    terms = words[:7 if work else 5]
+    while terms and (terms[-1].lower() in tails or len(" ".join(terms)) > 48):
+        terms.pop()
+    trimmed = len(terms) < len(words)
+    if len(terms) == 2:
+        terms.append("task" if work else "discussion")
+    if len(terms) < 3:
+        return "Project work update" if work else "New project conversation"
+    short = " ".join(terms)
+    return short[:1].upper() + short[1:] + ("…" if trimmed else "")
 
 
 def display_title(item):

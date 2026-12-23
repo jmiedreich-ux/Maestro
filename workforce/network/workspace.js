@@ -3,8 +3,82 @@ window.workspaceUX = (() => {
   const path = () => location.hash.slice(1).split("/");
   const short = (text, limit=125) => {
     const line = String(text||"").replace(/\s+/g," ").trim();
-    return esc(line.length > limit ? line.slice(0,limit).trimEnd()+"…" : line);
+    return esc(line.length > limit ? line.slice(0,limit).replace(/\s+\S*$/,"").trimEnd()+"…" : line);
   };
+  const clean=value=>String(value||"").replace(/\b(?:[a-f\d]{8}-[a-f\d-]{27,}|[a-f\d]{10,64})\b/gi,"")
+    .replace(/(?:[A-Za-z]:)?[./\w-]+\/[\w./-]+\.\w+(?::\d+)?/g,"").replace(/[*#\x60_]+/g," ").replace(/\s+/g," ").trim().replace(/^[\s·:–-]+|[\s·:–-]+$/g,"");
+  function subject(value,fallback="Project work update"){
+    const s=clean(value).replace(/^(?:(?:ok(?:ay)?|yes|please|let['’]s|i want to|can we|we need to|i agree|discuss|open(?:ing)? a new thread of work|that focuses on|captain|decision|sent to the leader session)\b[\s.,:·-]*)+/i,"");
+    // Keep the risk qualifier. Removing "could" can turn a finding into a harmful instruction.
+    const phrase=s.replace(/^conversation message from \S+[\s:·]+/i,"")
+      .replace(/^(?:the reported (?:behavior|change)|this|it) (could|may|might)\s+/i,"$1 ")
+      .replace(/^(?:(?:the|a|an|this|just|we should|we need|i think|i found|please|lets|it seems|ok so|i would like to|new)\b[ ,]+)+/i,"")
+      .replace(/^(?:visible |proposed )?changes (?:support|include|cover) (?:the )?(?:sprint['’]s )?/i,"")
+      .replace(/\s+(?:so (?:that )?|because |before |has (?:one |a )?|which |when |and (?:I |make|show|have|traced|we )).*$/i,"")
+      .split(/[.!?]\s|,\s+(?:but|and|which)\b/)[0];
+    const words=phrase.match(/[\p{L}\p{N}]+(?:['’.-][\p{L}\p{N}]+)*/gu)||[];
+    if(!words.length||/^(?:are you doing it|now|ok|no|yes|get going|do it|continue|go ahead|deploy the fix|proceed)$/i.test(words.join(" ")))return clean(fallback);
+    const pick=words.slice(0,7);
+    if(words.length===1&&/^\w+(-\w+)*\.md$/i.test(pick[0]))return pick[0].slice(0,-3).replaceAll("-"," ")+(pick[0].split("-").length<3?" notes":"");
+    while(pick.length>2&&(/^(a|an|the|to|with|for|by|that|and|can|or|in|from|of|on|we|as|is)$/i.test(pick.at(-1))||pick.join(" ").length>62))pick.pop();
+    if(pick.length===2)pick.push("update");
+    if(pick.length===1)pick.push("work","update");
+    const name=pick.join(" ");
+    return name[0].toUpperCase()+name.slice(1)+(pick.length<words.length||s.endsWith("…")||phrase.length<s.length&&s.length>=96?"…":"");
+  }
+  const heading=(value,fallback)=>'<span title="'+esc(clean(value))+'">'+esc(subject(value,fallback))+'</span>';
+  function jobHeading(job){
+    const plan=projectPlans(P[job.project]).find(x=>x.jobs?.includes(job.id));
+    const generic=/^(?:team return from|conversation message from|independent reports returned|resumed this sprint|source paths approved)/i.test(job.task);
+    const source=plan&&generic?plan.task:job.task;
+    const fallback=plan?subject(plan.task):P[job.project].name+" work update";
+    return heading(source,fallback);
+  }
+  const model=id=>String(id||"").replace(/^(Codex|Claude)\s*\/\s*/i,(_,p)=>p==="Claude"?"Claude ":"")
+    .replace(/^gpt-(\d+(?:\.\d+)?)-(.+)$/i,(_,v,n)=>"GPT-"+v+" "+n[0].toUpperCase()+n.slice(1))
+    .replace(/^claude-(\w+)-(\d+)-(\d+).*$/i,(_,n,v,d)=>"Claude "+n[0].toUpperCase()+n.slice(1)+" "+v+"."+d)
+    .replace(/^qwen([\d.]+):?([\d]+b(?:-a\d+b)?)$/i,(_,v,n)=>"Qwen"+v+" "+n.toUpperCase());
+  const when=value=>{
+    const t=typeof value==="string"&&!/^\d+(\.\d+)?$/.test(value)?Date.parse(value)/1000:Number(value);
+    return t?'<time datetime="'+new Date(t*1000).toISOString()+'" title="'+esc(new Date(t*1000).toLocaleString())+'">'+esc(elapsed(t))+'</time>':"";};
+  const emptyCard=(label,description,action="")=>'<div class="ux-blank"><b>'+esc(label)+'</b><p>'+esc(description)+'</p>'+action+'</div>';
+  const warning=label=>'<span class="ux-warning">'+esc(label)+'</span>';
+  function serviceStatus(){
+    const checks=Object.values(state.operations.services?.health||state.operations.health||{});
+    const bad=checks.filter(x=>!x).length;
+    return bad?warning(bad+" to check"):checks.length?"All "+checks.length+" running":"Waiting for status";
+  }
+  function attention(){
+    const rows=[],add=(href,name,detail,count=1)=>rows.push({href,name,detail,count});
+    for(const p of vals(P).filter(p=>p.status==="active")){
+      for(const q of decision(p))add(decisionUrl(q),p.name,"Decision for "+lead(p));
+      for(const x of summary(p).current){
+        const stopped=attempt(x)==="Stopped";
+        if(stopped||stage(x)==="Blocked")add(workDesk.url(x),subject(x.task),p.name+" · "+(stopped?"Last attempt stopped":"Blocked"));
+      }
+    }
+    for(const [r,v] of Object.entries(state.talk.rooms)){
+      if(v.failed&&!state.talk.trash?.[r]&&(r.split(".")[1]==="all"||P[r.split(".")[1]]?.status==="active"))
+        add("#"+routeFor(r),[P[r.split(".")[1]]?.name,nameFor(r)].filter(Boolean).join(" · "),v.failed+" failed "+(v.failed===1?"reply":"replies"),v.failed);
+    }
+    for(const a of agency()){
+      const info=maestroNetwork.summary(a);
+      if(info.warning)add("#team/"+a.id+"/overview",a.name,info.activity);
+    }
+    if(state.pendingFiles)add("#library/pending","Library",state.pendingFiles+" pending review",state.pendingFiles);
+    const pending=leaderDesk.waiting();
+    if(pending)add("#approvals","Approvals",pending+" pending",pending);
+    const requests=window.maestroSession?.count()||0;
+    if(requests)add("#approvals","Agent requests",requests+" pending",requests);
+    return rows;
+  }
+  function attentionSummary(){
+    const rows=attention(),n=rows.reduce((sum,r)=>sum+r.count,0);
+    const badge=document.querySelector('#nav a[href="#home"] .ux-alert-count');
+    if(badge){badge.hidden=!n;badge.textContent=String(n);badge.setAttribute("aria-label",n+" need you");}
+    const list=document.querySelector("#ux-attention");
+    if(list)window.livePatch(list,rows.length?panel("Needs you",'<div class="ux-notices">'+rows.map(r=>'<a href="'+esc(r.href)+'"><b>'+esc(r.name)+'</b>'+warning(r.detail)+ico("chevron-right")+'</a>').join("")+'</div>'):"");
+  }
   const lead = p => A[p.lead]?.name || "Leader";
   const routeFor = r => {
     const [kind,pid,k]=r.split(".");
@@ -14,9 +88,9 @@ window.workspaceUX = (() => {
   };
   const nameFor = r => {
     const [kind,,id]=r.split(".");
-    if(kind==="channel") return state.talk.topics?.[r]?.title || "General";
+    if(kind==="channel") return state.talk.topics?.[r]?.short_title || "General";
     if(kind==="group") return state.talk.groups?.[id]?.name || "Group";
-    return A[id]?.name || state.specialists?.find(x=>x.id===id)?.name || "Private chat";
+    return A[id]?.name || state.specialists?.find(x=>x.id===id)?.name || "Chat";
   };
   const projectPlans = p => vals(state.operations.plans).filter(x=>x.project===p.id);
   const decisionUrl = q => "#"+q.room.split(".")[1]+"/conversation/"+q.room.split(".")[2]+"/focus/"+q.message;
@@ -30,6 +104,10 @@ window.workspaceUX = (() => {
     if(jobs.some(j=>j.state==="queued"))return "Queued";
     return jobs.at(-1)?.state==="attention"?"Stopped":"";
   }
+  function needsJob(j){
+    if(j.closed||j.resolved)return false;
+    return !!P[j.project]&&summary(P[j.project]).current.some(x=>x.jobs?.at(-1)===j.id&&attempt(x)==="Stopped");
+  }
   function stage(x) {
     if(x.state==="Completed") return x.disposition==="LIMITED"?"Completed with limitations":"Complete";
     if(["Backlog","Next sprint"].includes(x.state)) return x.state;
@@ -41,6 +119,7 @@ window.workspaceUX = (() => {
     if(step==="Stopped" && x.state==="Active")return "Blocked";
     return x.state==="Active"?"In progress":x.state;
   }
+  const workStatus=x=>attempt(x)==="Stopped"?warning("Last attempt stopped"):stage(x)==="Blocked"?warning(stage(x)):pill(stage(x));
   function summary(p) {
     const plans=projectPlans(p), asks=decision(p);
     const current=plans.filter(x=>!["Backlog","Next sprint","Completed"].includes(x.state));
@@ -50,38 +129,30 @@ window.workspaceUX = (() => {
     const item=hold||running||latest(current);
     const answering=Object.entries(state.talk.rooms).some(([r,v])=>r.startsWith("channel."+p.id+".")&&v.answering);
     const status=p.status==="archived"?"Archived":p.status==="paused"?"Paused":
-      asks.length?"Needs you":hold?"Blocked":running||answering?"Working":"Active";
+      asks.length?"Needs you":hold?"Blocked":running||answering?"Working":item&&stage(item)==="In review"?"In review":"Active";
     return {plans,asks,item,status,current};
   }
   const assigned=(n)=>n+" assignment"+(n===1?"":"s");
   function projectRow(p) {
-    const {plans,asks,item,status}=summary(p), n=vals(P).indexOf(p)%5;
-    const unread=window.talk.updates(p.id);
-    const due=(state.talk.deferred||[]).filter(x=>x.project===p.id&&x.attention).length;
-    const target=status==="Needs you"?decisionUrl(asks[0]):item&&p.status==="active"?workDesk.url(item):"";
-    const detail=status==="Active"&&item?" · "+esc(stage(item)):"";
-    const tag=window.talk.statusBadge({label:status});
-    const action=target?`<a class="project-question" href="${esc(target)}" aria-label="${esc(status)} · ${status==="Needs you"?"Open the question from "+esc(lead(p)):"Open work for "+esc(p.name)}">${tag}${ico("chevron-right")}</a>`:tag;
-    return `<div class="line project-row" data-stable="project-${esc(p.id)}">
-      <a class="project-open" href="#${esc(p.id)}">${square(["layers","timer","panels-top-left","box","orbit"][n],n)}
-        <div class="grow"><h3 class="project-chat-title"><span>${esc(p.name)}</span>
-        ${unread?`<span class="tc-count" aria-label="${unread} unread messages">${unread}</span>`:""}</h3>
-        <small>${esc(lead(p))} leads · ${assigned(plans.length)}${detail}</small></div></a>
-      ${due?`<a class="link" href="#${p.id}/deferred">${due} due</a>`:""}${action}
-      ${asks.length>1?`<button type="button" class="link" data-talk="read-requests" data-value="${p.id}" aria-label="Review all requests">+${asks.length-1}</button>`:""}</div>`;
+    const {plans,status}=summary(p), unread=talk.updates(p.id);
+    const ss=state.operations.sprints?.[p.id];
+    const at=Math.max(0,...Object.entries(state.talk.rooms).filter(([r])=>r.split(".")[1]===p.id).map(([,x])=>x.last||0));
+    return '<a class="line project-row project-open" href="#'+esc(p.id)+'/overview">'+square("folder")+
+      '<div class="grow"><h3 class="project-chat-title">'+esc(p.name)+(unread?' <span class="tc-count">'+unread+'</span>':"")+'</h3>'+
+      '<small>'+esc(lead(p))+' leads'+(ss?.number?" · Sprint "+ss.number:"")+(at?" · "+when(at):"")+'</small></div>'+
+      (["Blocked","Needs you"].includes(status)?warning(status):pill(status))+ico("chevron-right")+'</a>';
   }
   const row=(href,icon,label,sub,aside="")=>`<a class="ux-row" href="${esc(href)}">${ico(icon)}
     <div><b>${label}</b>${sub?"<small>"+sub+"</small>":""}</div>${aside}${ico("chevron-right")}</a>`;
   function projectWork(p) {
     const {plans,current}=summary(p), sprint=state.operations.sprints?.[p.id];
     const next=plans.filter(x=>x.state==="Next sprint").length;
-    const list=current.map(x=>row(workDesk.url(x),"layers",short(x.task),esc(lead(p))+" · "+esc(stage(x))+
-      (attempt(x)==="Stopped"?" · Last attempt stopped":""))).join("");
+    const list=current.map(x=>row(workDesk.url(x),"list-checks",heading(x.task),esc(lead(p)),workStatus(x))).join("");
     const finished=plans.filter(x=>x.state==="Completed").sort((a,b)=>(b.ended||b.created)-(a.ended||a.created))[0];
-    return panel(sprint?.current?"Sprint "+sprint.number:"Current work",
+    return panel(sprint?.current?"Sprint "+sprint.number:"Work",
       (list||empty("No work in progress."))+
       (next?row("#"+p.id+"/assignments/next","list-checks","Next sprint",assigned(next)+" planned"):"")+
-      (finished?row(workDesk.url(finished),"archive","Last completed",short(finished.task)):""),
+      (finished?row(workDesk.url(finished),"archive","Last completed",heading(finished.task)):""),
       `<a class="link" href="#${p.id}/assignments">Open work</a>`);
   }
   function overview(p) {
@@ -96,17 +167,11 @@ window.workspaceUX = (() => {
       <small>Project ID · ${esc(p.id)} · ${esc(p.priority||"Normal")} priority</small></details>
       <div class="actions">${btn("message","Leave note","message-square","",p.id)}${controls}</div></div>`,edit)}</div>
       <div>${panel("Project team",roster(who),`<a class="link" href="#${p.id}/team">Open team</a>`)}
-      ${p.status!=="archived"?btn("archived","Archive project","archive","link",p.id):btn("active","Reopen project","play","",p.id)}</div></div>`;
+      ${!maestroSettings.desktop()?(p.status!=="archived"?btn("archived","Archive project","archive","link",p.id):btn("active","Reopen project","play","",p.id)):""}</div></div>`;
   }
 
   function home() {
     const projects=vals(P).filter(p=>p.status!=="archived"), active=projects.filter(p=>p.status==="active");
-    const asks=active.flatMap(p=>decision(p).map(q=>row(decisionUrl(q),"message-square",
-      esc(lead(p))+" · "+esc(p.name),short(q.text||"Open the question in "+nameFor(q.room)))));
-    const reviews=leaderDesk.pending();
-    const milestones=active.filter(p=>state.talk.plans[p.id]?.some(x=>x.status==="Proposed"));
-    const reviewLinks=(reviews?row("#approvals","list-checks","Approvals",reviews+" pending"):"")+
-      milestones.map(p=>row("#"+p.id+"/roadmap","layers",esc(p.name),"Review proposed milestones")).join("");
     const rooms=Object.entries(state.talk.rooms).filter(([r,v])=>{
       const [kind,pid,k]=r.split(".");
       return !state.talk.trash?.[r] && (v.last||v.failed||v.unread) && (pid==="all"||P[pid]?.status==="active") &&
@@ -114,36 +179,35 @@ window.workspaceUX = (() => {
     }).sort(([,a],[,b])=>Number(!!b.unread)-Number(!!a.unread)||b.last-a.last);
     const chats=rooms.map(([r,v])=>{
       const [kind,pid]=r.split(".");
-      const info=[P[pid]?.name,kind!=="channel"?"Private":"",v.failed?v.failed+" failed "+(v.failed===1?"reply":"replies"):"",v.last?elapsed(v.last):""].filter(Boolean);
-      return row("#"+routeFor(r),"message-square",esc(nameFor(r)),esc(info.join(" · ")),v.unread?`<span class="tc-count">${Number(v.unread)}</span>`:"");
+      const info=[P[pid]?.name,kind!=="channel"?"Private":"",].filter(Boolean);
+      return row("#"+routeFor(r),"message-square",esc(nameFor(r)),esc(info.join(" · "))+(v.last?" · "+when(v.last):"")+(v.failed?" "+warning(v.failed+" failed "+(v.failed===1?"reply":"replies")):""),v.unread?`<span class="tc-count">${Number(v.unread)}</span>`:"");
     });
-    const work=active.flatMap(p=>summary(p).current.map(x=>row(workDesk.url(x),"layers",short(x.task,108),
-      esc(p.name)+" · "+esc(stage(x))+" · "+esc(lead(p))+(attempt(x)==="Stopped"?" · Last attempt stopped":""))));
+    const work=active.flatMap(p=>summary(p).current.map(x=>row(workDesk.url(x),"list-checks",heading(x.task),
+      esc(p.name)+" · "+esc(lead(p)),workStatus(x))));
     const leader=workspaceLeaders()[0];
-    const begin=leader?row("#messages/"+leader.id+"/all","message-square","Message "+esc(leader.name),"Private chat"):"";
-    return title("Home","Pick up where you left off.",leader?btn("project","New project","plus","primary"):btn("leader","Add Leader","user-plus","primary"))+
-      (asks.length?panel("Needs you",asks.join("")):"")+
+    const begin=leader?row("#messages/"+leader.id+"/all","message-square","Message "+esc(leader.name),"Chat"):"";
+    return title("Home","Pick up where you left off.",leader?btn("project","New project","plus"):btn("leader","Add Leader","user-plus","primary"))+
+      '<div id="ux-attention"></div>'+
       `<div class="ux-columns"><div>${projects.length?panel("Projects",projects.map(projectRow).join(""),more("projects")):
         panel("Get started",empty(leader?"Create a project to share a goal with your team.":"Add a Leader to coordinate your first project."))}
-      ${work.length?panel("Current work",work.join("")):""}</div><div>
-      ${reviewLinks?panel("Ready to review",reviewLinks):""}
-      ${panel("Recent conversations",chats.slice(0,5).join("")||begin||empty("Your chats will appear here."),
-        `<a href="#messages" class="link">Chat</a>`)}
-      ${panel("Workspace",row("#team","users","Workforce",vals(A).filter(a=>a.enabled&&online(a)).length+" team agents online")+
-        row("#health","activity","System Health","Workforce Server "+esc(state.operations?.version||""))+
+      ${work.length?panel("Work",work.join("")):""}</div><div class="ux-secondary">
+      ${panel("Recent chats",chats.slice(0,5).join("")||begin||empty("Your chats will appear here."),
+        `<a href="#messages" class="link">View all</a>`)}
+      ${panel("Workspace",row("#team","users","Workforce",agency().filter(online).length+" agents online")+
+        row("#health","activity","System Health",serviceStatus())+
         row("#library","book-open","Library","Files, skills and components"))}</div></div>`;
   }
 
-  const sections = {conversation:"Conversations",assignments:"Work",issues:"Issues",files:"Files",overview:"Overview",
+  const sections = {conversation:"Chat",assignments:"Work",issues:"Issues",files:"Files",overview:"Overview",
     roadmap:"Roadmap",team:"Team",decisions:"Decisions",deferred:"Deferred",architecture:"Architecture",settings:"Settings"};
   const areas = {home:"Home",messages:"Chat",projects:"Projects",team:"Workforce",approvals:"Approvals",
     machines:"Machines",library:"Library",memory:"Handbook",activity:"Activity",health:"System Health",settings:"Settings"};
   const caption = {standards:"Standards",reviewmd:"Review guidance",leadership:"Leadership",work:"Work & reviews",
-    models:"Models",source:"Source checks",guidance:"Written guidance",writing:"Help with AI",handbook:"Workspace handbook",
-    access:"Source access",leader:"Leader Rules",brief:"Brief & team",instructions:"Team instructions",
+    chat:"Chat",models:"Models",source:"Source checks",guidance:"Handbook",writing:"Help with AI",handbook:"Handbook",
+    access:"Source access",leader:"Leader rules",brief:"Brief & team",instructions:"Team instructions",
     receives:"What this agent gets",exceptions:"Work preferences",profile:"Role & memory",model:"Model & tools",
     machine:"Machine settings",usage:"Cloud usage",machines:"Machines & tools",report:"Settings report",lessons:"Guidance",
-    goal:"Objective",notes:"Project notes",role:"Role",memory:"Memory",common:"Common standards",next:"Next sprint",now:"Current",history:"History",backlog:"Backlog","leader-rules":"Leader Rules"};
+    goal:"Objective",notes:"Project notes",role:"Role",memory:"Memory",common:"Common standards",next:"Next sprint",now:"Current",history:"History",backlog:"Backlog","leader-rules":"Leader rules"};
   const agency=()=>[...vals(A),...(state.specialists||[])];
   const friendly=k=>caption[k]||k?.[0]?.toUpperCase()+k?.slice(1).replaceAll("-"," ");
   const activeProject=()=>{
@@ -168,22 +232,22 @@ window.workspaceUX = (() => {
     const add=(title,href)=>items.push([title,href]);
     if(p) {
       add("Projects","#projects");
-      add(p.name,"#"+p.id);
-      if(k==="messages") add("Private chat");
+      add(p.name,"#"+p.id+"/overview");
+      if(k==="messages") add("Chat");
       else if(sub&&sub!=="conversation") {
-        add(sections[sub]||"Conversations",navTo(p,sub));
+        add(sections[sub]||"Chat",navTo(p,sub));
         if((sub==="settings"||sub==="assignments")&&caption[tab])add(caption[tab]);
       }
     } else if(agent) {
       add("Workforce","#team");
       add(agent.name,"#team/"+agent.id+"/overview");
       if(tab&&tab!=="overview")add(friendly(tab),"#team/"+agent.id+"/"+tab);
-      if(tab==="settings"&&caption[section])add(caption[section]);
+      if(tab==="settings"&&caption[section])add(section==="receives"?"What "+agent.name+" gets":caption[section]);
     } else {
       add(areas[current]||pages[current]?.[0]||"Home","#"+current);
       if(current==="machines"&&tab==="runtime")add((state.machines||[]).find(h=>h.id===sub)?.name||"Runtime settings");
       if(sub&&["settings","approvals","health"].includes(current))add(friendly(sub));
-      if(current==="library"&&sub)add(["experience","skills","components"].includes(sub)?friendly(sub):"File");
+      if(current==="library"&&sub)add(["experience","skills","components","pending"].includes(sub)?friendly(sub):"File");
       if(current==="messages")add("Private");
     }
     document.title=items.map(([t])=>t).reverse().join(" · ")+" · Maestro";
@@ -198,25 +262,26 @@ window.workspaceUX = (() => {
     if(p) for(const [k,name] of Object.entries(sections)){
       if(branch(p,k)&&(desktop||k!=="settings"))add(name,p.name,navTo(p,k),"folder");
     }
-    for(const pr of vals(P))add(pr.name,pr.status==="archived"?"Archived project":"Project","#"+pr.id,"folder-kanban");
+    for(const pr of vals(P))add(pr.name,pr.status==="archived"?"Archived project":"Project","#"+pr.id+"/overview","folder-kanban");
     for(const a of agency())add(a.name,a.role,"#team/"+a.id+"/overview","users");
-    for(const [k,label] of Object.entries(areas))if(desktop||!["settings","memory"].includes(k))add(label,"Workspace","#"+k,pages[k][1]);
+    for(const [k,label] of Object.entries(areas))if(k!=="memory"&&(desktop||k!=="settings"))add(label,"Workspace","#"+k,pages[k][1]);
     for(const [key,label] of Object.entries(caption)){
-      if(desktop&&["standards","reviewmd","leadership","work","models","source","guidance","writing","handbook"].includes(key))
+      if(desktop&&["standards","reviewmd","leadership","work","models","source","guidance","writing","chat"].includes(key))
         add(label,"Workspace settings","#settings/"+key,"layers");
     }
     for(const k of ["skills","components","experience"])add(friendly(k),"Library","#library/"+k,"book-open");
-    for(const k of ["machines","usage",...(desktop?["report"]:[])])add(caption[k],"System Health","#health/"+k,"activity");
+    for(const k of ["usage",...(desktop?["report"]:[])])add(caption[k],"System Health","#health/"+k,"activity");
     for(const h of state.machines||[]) {
       if(desktop&&h.tools?.length&&maestroNetwork.availableCLIs(h).length)
         add(h.name,"Runtime settings",maestroNetwork.cliLink(h),"plug");
     }
     for(const [r,t] of Object.entries(state.talk.topics||{})){
       const pr=P[r.split(".")[1]];
-      if(pr&&t.title&&!state.talk.trash?.[r])add(t.title,pr.name+" · "+(t.state==="Completed"?"Closed conversation":"Conversation"),"#"+routeFor(r),"message-square");
+      if(pr&&t.title&&!state.talk.trash?.[r])add(t.short_title||t.title,pr.name+" · "+(t.state==="Completed"?"Closed conversation":"Conversation"),"#"+routeFor(r),"message-square");
     }
-    for(const x of vals(state.operations.plans))if(P[x.project])add(x.task,P[x.project].name+" · "+stage(x),workDesk.url(x),"list-checks");
-    return entries;
+    for(const x of vals(state.operations.plans))if(P[x.project])add(subject(x.task),P[x.project].name+" · "+stage(x),workDesk.url(x),"list-checks");
+    for(const item of entries)item.group=({"folder-kanban":"Projects",folder:"Projects",users:"Agents","message-square":"Chats","list-checks":"Work"})[item.icon]||"Settings & tools";
+    return [...new Map(entries.map(x=>[x.url,x])).values()];
   }
   function openJump() {
     if(document.querySelector("dialog[open]")||!state)return;
@@ -230,7 +295,10 @@ window.workspaceUX = (() => {
     function filter(){
       const words=input.value.toLowerCase().trim().split(/\s+/);
       const matches=options.filter(({label,meta})=>words.every(w=>(label+" "+meta).toLowerCase().includes(w)));
-      list.innerHTML=matches.map(({label,meta,url,icon})=>row(url,icon,short(label,80),esc(meta))).join("")||empty("No results. Try a project name, agent or page.");
+      const recent=recentPages.map(url=>matches.find(x=>x.url===url)).filter(Boolean);
+      const group=(name,items)=>items.length?'<h3>'+name+'</h3>'+items.map(({label,meta,url,icon})=>row(url,icon,short(label,80),esc(meta))).join(""):"";
+      list.innerHTML=group("Recent",recent)+["Projects","Agents","Chats","Work","Settings & tools"].map(name=>
+        group(name,matches.filter(x=>x.group===name&&!recent.includes(x)))).join("")||empty("No results. Try a project name, agent or page.");
       list.scrollTop=0;
       box.querySelector("#ux-count").textContent=matches.length+" destinations · ↑ ↓ to move · Enter to open";
     }
@@ -255,6 +323,7 @@ window.workspaceUX = (() => {
 
   function sync(current) {
     const doc=document.documentElement;
+    doc.classList.toggle("ux-hide-tools",!state.operations?.show_tools);
     if(!doc.classList.contains("ux-ready")){
       doc.classList.add("ux-ready");
       const header=$("main > header");
@@ -283,6 +352,10 @@ window.workspaceUX = (() => {
       document.body.insertAdjacentHTML("afterbegin",'<a href="#view" class="ux-skip">Skip to content</a>');
       $(".ux-skip").onclick=e=>{e.preventDefault();view.focus({preventScroll:true});};
     }
+    attentionSummary();
+    $("#ux-expand").innerHTML=ico("layout-dashboard");
+    const theme=document.querySelector("main>header button:last-child");
+    if(theme&&!theme.textContent.trim()&&!theme.getAttribute("aria-label"))theme.setAttribute("aria-label","Switch light or dark theme");
     const crumbs=trail(current);
     if($("#crumb").innerHTML!==crumbs)$("#crumb").innerHTML=crumbs;
     const more=$("#wf-more");
@@ -303,9 +376,63 @@ window.workspaceUX = (() => {
       const strip=q.parentElement;
       strip.scrollLeft=q.offsetLeft-strip.offsetLeft-16;
     }
+    if(lastPage!==location.hash)recentPages=[location.hash,...recentPages.filter(x=>x!==location.hash)].slice(0,6);
     lastPage=location.hash;
   }
-  let lastPage;
+  let lastPage,recentPages=[];
+  const menus="details.ds-picker,details.ux-switch,details.ux-tools,details.v2-tools,details#ds-options,details.read-wide,details.ux-issue";
+  function dismiss(except){
+    for(const el of document.querySelectorAll(menus))if(el.open&&!el.contains(except))el.open=false;
+  }
+  function position(el){
+    const panel=el.querySelector(":scope > .ux-fly");
+    if(!panel||!el.open)return;
+    const b=el.querySelector("summary").getBoundingClientRect();
+    panel.style.left=Math.max(8,Math.min(innerWidth-panel.offsetWidth-12,b.left))+"px";
+    panel.style.top=Math.max(8,Math.min(innerHeight-panel.offsetHeight-10,b.bottom+6))+"px";
+  }
+  document.addEventListener("click",e=>{
+    const el=e.target.closest(menus);
+    dismiss(el);
+    if(el&&e.target.closest("button,a")&&!e.target.closest("summary"))el.open=false;
+  },true);
+  document.addEventListener("toggle",e=>{
+    if(e.target.matches(menus)&&e.target.open){dismiss(e.target);position(e.target);}
+  },true);
+  document.addEventListener("keydown",e=>{
+    if(e.key==="Escape"){
+      const el=[...document.querySelectorAll(menus)].find(x=>x.open);
+      if(el){dismiss();el.querySelector("summary").focus({preventScroll:true});e.stopImmediatePropagation();}
+      hideTip();
+    }
+  },true);
+  window.addEventListener("hashchange",()=>{dismiss();hideTip();});
+  window.addEventListener("resize",()=>dismiss());
+  let tip,timer,anchor;
+  function hideTip(){
+    clearTimeout(timer);tip?.remove();tip=null;anchor=null;
+  }
+  function showTip(e){
+    const target=e.target.closest?.("button,summary,a,[role=button]");
+    if(!target||target===anchor)return;
+    hideTip();
+    const label=target.getAttribute("aria-label")||target.title;
+    if(!label||target.textContent.trim().length>3&&!target.title)return;
+    anchor=target;
+    timer=setTimeout(()=>{
+      if(!target.isConnected)return;
+      tip=document.createElement("div");tip.className="ux-tip";tip.role="tooltip";tip.textContent=label;
+      (target.closest("dialog")||document.body).append(tip);
+      const b=target.getBoundingClientRect();
+      tip.style.left=Math.max(8,Math.min(innerWidth-tip.offsetWidth-8,b.x+(b.width-tip.offsetWidth)/2))+"px";
+      tip.style.top=(b.bottom+tip.offsetHeight+12>innerHeight?b.top-tip.offsetHeight-7:b.bottom+7)+"px";
+    },360);
+  }
+  document.addEventListener("pointerover",showTip);
+  document.addEventListener("focusin",showTip);
+  document.addEventListener("pointerout",e=>{if(anchor&&!anchor.contains(e.relatedTarget))hideTip()});
+  for(const name of ["focusout","pointerdown","scroll"])document.addEventListener(name,hideTip,true);
+
   function dialog(name,submit) {
     const heading=modal.querySelector("h2");
     heading.id="ux-form-title";
@@ -337,5 +464,5 @@ window.workspaceUX = (() => {
     const open=$(".read-wide[open],#ds-options[open]");
     if(open){open.open=false;open.querySelector("summary").focus();}
   });
-  return {home,projectRow,overview,sync,conversation,dialog,summary,stage,attempt,decision,routeFor,openJump};
+  return {jobHeading,needsJob,emptyCard,attentionSummary,clean,subject,heading,model,warning,when,home,projectRow,overview,sync,conversation,dialog,summary,stage,attempt,decision,routeFor,openJump};
 })();

@@ -129,3 +129,27 @@ body.ms-open #view {flex:1;min-height:0;max-width:none;width:100%;padding:0;marg
   .ms-content {padding:21px 17px 35px}
 
 }
+
+#ms-desk:not(.ms-machine){grid-template-columns:clamp(185px,15vw,234px) minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+#ms-desk .ms-index{padding:22px 12px;overflow:auto;border:0;border-right:1px solid var(--border);background:var(--mc-panel)}
+.ms-index h1{font-size:18px;letter-spacing:-.02em;padding:2px 10px 16px;margin:0}
+.ms-index nav{display:grid;gap:4px}
+html.ux-ready #view #ms-desk .ms-index nav a{display:flex;align-items:center;gap:10px;padding:11px 10px;color:var(--ink);font-size:14px;font-weight:500;text-decoration:none;border-radius:9px}
+.ms-index a:hover{background:var(--ux-hover)}
+html.ux-ready #view #ms-desk .ms-index nav a[aria-current]{background:var(--ux-tint);color:var(--purple);font-weight:600}
+.ms-index svg{width:16px;height:16px;flex:none}
+#ms-desk .ms-index>.ms-link{font-size:13px;margin:15px 6px 0;padding:12px 5px;border-top:1px solid var(--border)}
+#ms-desk .ms-content{padding:24px clamp(18px,2.3vw,40px) 36px}
+#ms-desk .ms-choice{grid-template-columns:minmax(0,1fr) minmax(206px,min(36%,320px))}
+#ms-desk .ms-choice p{color:var(--muted);font-size:14px;margin:5px 0;line-height:1.5}
+#ms-desk .ms-choice select{padding-right:26px}
+#ms-desk .ms-intro span{color:var(--muted)}
+#ms-tools{width:19px;height:19px;accent-color:var(--purple)}
+#ms-desk .ms-content:not(:has(.ms-writing))>*,#ms-desk .ms-content>.ms-writing:not(:has(.ms-dock:not([hidden]))){max-width:930px;margin-inline:auto}
+body.ms-open #view>.wf-profile{height:100%;display:flex;flex-direction:column;gap:10px;padding:15px 22px 0;margin-inline:auto}
+body.ms-open #view>.wf-profile .wf-content{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+body.ms-open #view>.wf-profile #ms-desk{width:100%}
+@container(max-width:590px){
+ #ms-desk .ms-choice{grid-template-columns:1fr}
+ #ms-desk .ms-choice select{max-width:100%}
+}

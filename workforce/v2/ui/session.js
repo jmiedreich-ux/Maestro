@@ -139,12 +139,17 @@ window.maestroSession = (() => {
     if(next!==sidebarState){
       sidebarState=next;
       window.talk?.refreshList();
+      window.workspaceUX?.attentionSummary();
     }
   }
   function paintRequests(){
     updateSidebar();
     const pane=document.querySelector("#tc-thread .v2-pending");
     if(pane&&current&&!pane.querySelector("[inert]")) window.livePatch(pane,pending.filter(r=>r.room===current.room).map(r=>card(r,false)).join(""));
+    const inbox=document.querySelector("#ux-requests");
+    if(inbox&&!inbox.querySelector("[inert]")&&!inbox.matches(":focus-within"))window.livePatch(inbox,requests());
+    const total=document.querySelector("[data-v2-total]");
+    if(total)total.textContent=window.leaderDesk.waiting()+pending.length;
     const list=document.querySelector("[data-v2-alerts]");
     if(list&&modal.open&&!list.querySelector("[inert]")) window.livePatch(list,requests()||"<p>All requests answered.</p>");
     document.querySelectorAll("[data-v2-count]").forEach(el=>{
@@ -322,7 +327,7 @@ window.maestroSession = (() => {
     } else return '<small class="v2-mark">'+escape(title)+'</small>';
     const ms = data.ms ?? obj.durationMs;
     const status = [it.done ? result || "Done" : "Running", ms != null ? seconds(ms) : ""].filter(Boolean).join(" · ");
-    return '<details class="v2-step" data-stable="'+escape(key)+'"><summary><span>'+escape(title)+
+    return '<details class="v2-step" data-kind="'+escape(kind)+'" data-stable="'+escape(key)+'"><summary><span>'+escape(title)+
       '</span><small>'+escape(status)+'</small></summary>'+
       (kind==="command"?'<code>'+escape(title)+'</code>':"")+
       '<pre>'+escape(it.full ?? body)+'</pre>'+
@@ -353,8 +358,7 @@ window.maestroSession = (() => {
     const models=host?.catalog?.[cli]?.models||{};
     return {cli,models,previous,choice,ready:host?.ready&&(host.id==="server"||host.desktop)};
   }
-  const pretty=id=>String(id||"Choose model").replace(/^gpt-(\d+(\.\d+)?)-(.+)$/i,(_,v,d,n)=>"GPT-"+v+" "+n[0].toUpperCase()+n.slice(1))
-    .replace(/^claude-(\w+)-(\d+)-(\d+).*$/i,(_,n,v,d)=>"Claude "+n[0].toUpperCase()+n.slice(1)+" "+v+"."+d);
+  const pretty=id=>workspaceUX.model(id||"Choose model");
   const level=v=>v==="xhigh"?"Extra high":v?v[0].toUpperCase()+v.slice(1):"Default";
   function modelButton(room,a){
     if(!a||!a.session_available||a.id==="librarian")return "";
@@ -456,7 +460,7 @@ window.maestroSession = (() => {
     const broken=v.state==="Broken";
     const canCompact=!qwen&&/context/i.test(v.reason||"");
     const menu=v.session?'<details data-stable="v2-tools" class="v2-tools"><summary>Session<svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></summary><div><small>'+escape(line.join(" · "))+'</small>'+
-      (qwen?"":control(v,"compact","Compact now",busy))+control(v,"new","New session",busy)+
+      (qwen?"":control(v,"compact","Shorten session history",busy)+"<small>Free up context space. Your saved chat stays intact.</small>")+control(v,"new","New session",busy)+
       control(v,"terminal","Open in terminal",busy)+'</div></details>':"";
     const progress = v.view.disconnected ? "Reconnecting…" : busy && v.started ? v.state+" "+seconds(Date.now()-v.started) : !v.view.shared&&["Idle","Asleep"].includes(v.state)?"":v.state;
     return '<div class="v2-status" data-stable="session-'+escape(opts.id)+'" data-session-agent="'+escape(opts.id)+'" role="group" aria-label="'+escape(opts.name)+'">'+
@@ -464,7 +468,7 @@ window.maestroSession = (() => {
       (busy&&v.view.shared&&!claude&&area?control(v,"steer","Steer",!v.activeTurn):"")+
       (busy&&claude&&area?control(v,"interrupt","Send now",!v.activeTurn):"")+
       (busy?control(v,"stop","Stop",!v.activeTurn):"")+menu+
-      (broken?'<div class="v2-actions">'+(canCompact?control(v,"compact","Compact now"):control(v,"retry","Reconnect"))+control(v,"new","New session")+'</div>':"")+
+      (broken?'<div class="v2-actions">'+(canCompact?control(v,"compact","Shorten session history"):control(v,"retry","Reconnect"))+control(v,"new","New session")+'</div>':"")+
       (v.limit?'<small role="status" class="v2-limit">'+escape(v.limit)+'</small>':"")+
       (v.reason&&!usageWarning(v.reason)?'<small>'+escape(v.reason)+'</small>':"")+'</div>';
   }

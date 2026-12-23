@@ -4,7 +4,7 @@ window.githubDesk=(()=>{
   const filters=new Map(),fromList=new Map(),receipts=new Map();
   let listing=null, selecting=false, busy=false, picker=null, progress="";
   const picked=new Set();
-  const shortDate=t=>new Date(t).toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"});
+  const shortDate=t=>workspaceUX.when(t);
   const destination=x=>["Backlog","Next sprint"].includes(x?.state);
   function linked(p,x){
     const a=window.workDesk.linkedIssue(p,x.number);
@@ -234,7 +234,7 @@ window.githubDesk=(()=>{
     }
     const path=hash(),tab=path.split("/")[2]||"open",id=Number(path.split("/")[3]||1);
     const can=listing?.items.some(x=>available(p,x,linked(p,x)));
-    const tabs='<div class="wk-tabs" role="navigation" aria-label="Issue state">'+["open","closed"].map(k=>'<a href="#'+pid+'/issues/'+k+'" '+(k===tab?'aria-current="page"':'')+'>'+(k==="open"?"Open":"Closed")+'</a>').join("")+'</div>';
+    const tabs='<div class="wk-tabs ux-switches" role="navigation" aria-label="Issue state">'+["open","closed"].map(k=>'<a href="#'+pid+'/issues/'+k+'" '+(k===tab?'aria-current="page"':'')+'>'+(k==="open"?"Open":"Closed")+'</a>').join("")+'</div>';
     const batch=can?(selecting?'<div class="gh-batch" role="group" aria-label="Schedule selected issues"><button type="button" data-bulk="all" class="link">Select all</button><button type="button" class="primary" data-bulk="place" aria-haspopup="dialog">Schedule</button><button type="button" class="link" data-bulk="cancel">Cancel</button></div>':'<button type="button" data-bulk="start">Select</button>'):"";
     const head='<div class="wk-heading"><div><h2>Issues</h2><small>'+esc(name)+' · GitHub</small></div><div class="wk-actions">'+action("refresh","Refresh","link")+(writable?action("create","New issue","primary"):"")+'</div></div>';
     if(!repo.issues)return head+empty("GitHub Issues is disabled.");
@@ -244,7 +244,7 @@ window.githubDesk=(()=>{
       '<div class="wk-issues-list">'+(listing.items.map(x=>{
         const checkbox=selecting&&available(p,x,linked(p,x))?'<label class="gh-check"><input type="checkbox" data-pick="'+x.number+'" value="'+x.number+'" aria-label="Select issue #'+x.number+'"></label>':"";
         return '<div class="wk-issue-row" data-issue="'+x.number+'" data-stable="issue-'+x.number+'">'+checkbox+
-          '<a class="gh-title" href="#'+esc(pid)+'/issues/issue/'+x.number+'"><span>#'+x.number+'</span><div><b>'+esc(x.title)+'</b><small>'+esc([shortDate(x.updated),...x.labels].join(" · "))+'</small></div></a>'+
+          '<a class="gh-title" href="#'+esc(pid)+'/issues/issue/'+x.number+'"><span>#'+x.number+'</span><div><b>'+workspaceUX.heading(x.title,"Project issue report")+'</b><small>'+pill(x.state==="open"?"Open":"Closed")+" "+esc((x.assignees||[]).join(", ")||"Unassigned")+" · "+workspaceUX.when(x.updated)+esc(x.labels.length?" · "+x.labels.join(" · "):"")+'</small></div></a>'+
           (checkbox?"":controls(p,x))+'</div>';
       }).join("")||empty((listing.more||id>1)?"No issues on this page.":"No "+tab+" issues."))+
       '<p data-no-results hidden>No matches on this page.</p></div><div class="wk-actions">'+
@@ -408,7 +408,7 @@ window.githubDesk=(()=>{
     const options=candidates.map(p=>({id:p.id,name:p.name}));
     if(!initial)options.unshift({id:"-choose-",name:"Choose a project"});
     show("Create issue",select("project","Project",options,initial?.id||"-choose-")+
-      field("title","Title",text.trim().split("\n")[0].slice(0,100))+
+      field("title","Title",workspaceUX.subject(text,"Project issue report").replace(/…$/,""))+
       field("body","Description",text,true,true)+
       '<small id="gh-visibility"></small>',"Review",async d=>{
         const leader=P[d.project]?.lead;
