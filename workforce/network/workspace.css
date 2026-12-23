@@ -481,3 +481,74 @@
   .ux-ready .wf-profile .wf-head .wf-info div {flex-wrap:wrap}
   .ux-ready #mc-panel .ph-project {margin-top:2px}
 }
+/* Shared project navigation and account controls */
+#account-menu{display:inline-grid;place-items:center;padding:0;min-width:34px;min-height:34px;border:none;border-radius:50%;background:transparent;color:inherit}
+#account-menu:hover{box-shadow:0 0 0 3px var(--ux-hover)}
+#logout[popover]{position:fixed;margin:0;inset:auto;min-width:146px;border:1px solid var(--border);border-radius:10px;padding:5px;background:var(--mc-card);box-shadow:0 6px 24px #0003}
+#logout[popover] button{display:flex;justify-content:flex-start;width:100%;padding:9px 14px;border-radius:6px;color:var(--ink)}
+.pin-title{display:none}
+.tc-working{display:flex;align-items:center;gap:7px;margin-top:7px;font-size:12px;line-height:1.5;color:var(--muted)}
+.tc-working[hidden]{display:none}
+.tc-working>span{width:6px;height:6px;border-radius:50%;background:currentColor}
+.tc-shell[data-kind=dm] .message-bubble .chat-list{padding-inline-start:1.6em;margin:.65em 0;white-space:normal;list-style:revert;text-align:left}
+.tc-shell[data-kind=dm] .message-bubble .chat-list li{display:list-item;font:inherit;line-height:1.5;margin:.24em 0;padding-inline-start:.25em;overflow-wrap:anywhere}
+.tc-shell[data-kind=dm] .message-bubble .chat-list li::marker{color:var(--muted)}
+.tc-shell[data-kind=dm] .message-bubble .chat-list:last-child{margin-bottom:0}
+@media(min-width:801px){
+  .ux-ready body>aside .owner{flex-shrink:0;padding-bottom:12px}
+  .ux-ready:not(.ux-wide) body>aside .brand>span{display:none}
+  .ux-ready body>aside .brand svg{color:var(--ink)}
+  .ux-ready body>aside .owner .avatar{background:var(--mc-panel);color:var(--ink)}
+  .ux-ready .ds-layout #ds-list{padding-bottom:20px}
+  .ux-ready .ds-layout #ds-list :is(.ds-meta,summary>span:not(.tc-count)){font-size:11px;font-weight:400;color:var(--muted)}
+  .ux-ready .ds-layout #ds-list .ds-entry b{font-weight:600}
+  .ux-ready .ds-layout #ds-list .ds-entry.chosen b{font-weight:680}
+  .ux-ready .ds-layout .ds-project label>.icon:first-child{color:var(--muted)}
+  .ux-ready .ds-layout .ds-pins a:not([aria-current]){color:var(--ink);background:transparent}
+  .ux-ready .ds-layout .ds-pins a:not([aria-current])>span{color:var(--muted);background:transparent;box-shadow:none}
+  .ux-ready .ds-layout .ds-pins a:hover b{text-decoration:underline;text-underline-offset:3px}
+  .ds-pins{position:relative}
+  .ds-pins>div:nth-child(3n+2){--tip-offset:calc(-100% - 2px)}
+  .ds-pins>div:nth-child(3n+3){--tip-offset:calc(-200% - 4px)}
+  .ds-pins a:is(:hover,:focus-visible)+.pin-title{
+    display:block;position:absolute;z-index:4;left:var(--tip-offset,0px);width:calc(300% + 4px);box-sizing:border-box;top:100%;
+    padding:9px 11px;background:var(--mc-panel);color:var(--ink);border:1px solid var(--border);
+    font-size:12px;line-height:1.45;overflow-wrap:anywhere;border-radius:8px;box-shadow:0 4px 12px #0003;pointer-events:none
+  }
+  .ux-ready .ds-layout .ds-tabs :is(a,button.ux-project-more){font-weight:500;font-size:13px}
+  .ux-ready .ds-layout .ds-tabs a.selected{font-weight:680}
+  .ux-ready .ds-center .wk-project.ds-tabs{gap:clamp(9px,1.6cqw,22px)}
+  /* The log scrolls separately. Size against the chat pane so a scrollbar
+     cannot change the right edge of the date line or the user messages. */
+  .ds-layout .tc-shell[data-kind=dm] .tc-chat{--inset:clamp(22px,3cqi,48px);--column:calc(100cqi - 2 * var(--inset))}
+  .ds-layout .tc-shell[data-kind=dm] .tc-head{padding-inline:var(--inset)}
+  .ds-layout .tc-shell[data-kind=dm] #ds-options{margin-right:-7.5px}
+  .ds-layout .tc-shell[data-kind=dm] #ds-options>div{right:var(--inset)}
+  .ds-layout .tc-shell[data-kind=dm] #tc-thread .v2-status .v2-tools{right:calc(var(--inset) + 32px)}
+  @container conversation (min-width:730px){
+    .ds-layout .tc-shell[data-kind=dm] #tc-thread .v2-status:not(:has(>small,.v2-actions)){right:calc(var(--inset) + 114px)}
+    .ds-layout .tc-shell[data-kind=dm] #tc-thread .v2-status:not(:has(>small,.v2-actions)) .v2-tools{right:-82px}
+  }
+  html.ux-ready #view .ds-layout .tc-shell[data-kind=dm] #tc-log{padding:15px 0 0 var(--inset)}
+  html.ux-ready #view .ds-layout .tc-shell[data-kind=dm] #tc-log>:is(article.tc-msg,.tc-day){
+    box-sizing:border-box;width:var(--column);max-width:none;margin-inline:0
+  }
+  html.ux-ready #view .ds-layout .tc-shell[data-kind=dm] #tc-form{width:var(--column);margin-inline:auto}
+  .ds-layout .tc-shell[data-kind=dm] #tc-log>.link{margin:0;padding:5px 0;min-height:30px;font-size:13px;font-weight:500;color:var(--muted);text-decoration:underline;text-underline-offset:3px}
+  .ds-layout .tc-shell[data-kind=dm] #tc-log>.link:hover{color:var(--ink)}
+  .ds-layout .tc-shell[data-kind=dm] #tc-log .tc-day{padding:12px 0 15px;font-size:11px;font-weight:450;color:var(--muted)}
+  .ds-layout .tc-shell[data-kind=dm] :is(#tc-log,#tc-branch-log) article.tc-msg .message-bubble{font-size:15px;font-weight:400}
+  html .ds-layout .tc-shell[data-kind=dm] :is(#tc-log,#tc-branch-log) article.tc-msg .message-bubble :is(p,.v2-text){font-size:15px;font-weight:400}
+  html .ds-layout .tc-shell[data-kind=dm] :is(#tc-log,#tc-branch-log) article.tc-msg .tc-author b{color:var(--ink);font-weight:680;font-size:14px}
+  html .ds-layout .tc-shell[data-kind=dm] :is(#tc-log,#tc-branch-log) article.tc-msg .tc-author .avatar{
+    display:inline-flex;align-items:center;justify-content:center;margin:0;flex:none;
+    width:34px;height:34px;font-size:13px;line-height:1;font-weight:650
+  }
+  .ds-layout .tc-shell[data-kind=dm] .chat-model small,
+  .ds-layout .tc-shell[data-kind=dm] #tc-thread .v2-tools summary{font-size:12px;font-weight:400;color:var(--muted)}
+  .ds-layout .tc-shell[data-kind=dm] #tc-thread .v2-tools summary{display:flex;align-items:center;line-height:16px;gap:5px}
+  .ds-layout .tc-shell[data-kind=dm] #tc-thread .v2-tools summary::after{content:none}
+  .ds-layout .tc-shell[data-kind=dm]{--chat-mine:var(--mc-panel)}
+  .ds-layout:not(:has(.ds-pins)) .tc-shell[data-kind=dm] #tc-log article.tc-msg .tc-author .avatar{width:26px;height:26px;font-size:11px}
+}
+.tc-shell[data-kind=dm] :is(#tc-form,#branch-form) button[type=submit]:disabled{opacity:.38;cursor:default}

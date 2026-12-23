@@ -438,11 +438,25 @@ window.maestroNetwork = (() => {
   }
   function account() {
     $(".owner div").innerHTML = esc(state.owner) + "<small>Captain</small>";
-    if (!$("#logout"))
-      $("header").insertAdjacentHTML(
-        "beforeend",
-        '<div id="logout">' + btn("signOut", "Sign out", "", "link") + "</div>",
-      );
+    if($("#logout"))return;
+    const owner=$(".owner"),initial=owner.querySelector(".avatar");
+    const trigger=document.createElement("button");
+    trigger.type="button";
+    trigger.id="account-menu";
+    trigger.title="Account options";
+    trigger.setAttribute("aria-label","Account options");
+    trigger.setAttribute("popovertarget","logout");
+    initial.replaceWith(trigger);
+    trigger.append(initial);
+    owner.insertAdjacentHTML("afterend",'<div id="logout" popover="auto">'+btn("signOut","Sign out","","link")+"</div>");
+    const menu=$("#logout");
+    menu.addEventListener("beforetoggle",e=>{
+      if(e.newState==="open"){
+        const bounds=trigger.getBoundingClientRect();
+        menu.style.left=(bounds.right+8)+"px";
+        menu.style.bottom=Math.max(12,innerHeight-bounds.bottom)+"px";
+      }
+    });
   }
   const codexCLI="Codex CLI",claudeCLI="Claude Code CLI",qwenCLI="Qwen CLI";
   const cliNames={[codexCLI]:"Codex",[claudeCLI]:"Claude Code",[qwenCLI]:"Qwen Code"};

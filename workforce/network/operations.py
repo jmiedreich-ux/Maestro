@@ -6,7 +6,7 @@ from pathlib import Path
 from model import check, uid, approved_catalog
 from . import specialists as sp, agent_files, settings_files, leader_preferences, writing_context
 
-VERSION = "2.18.0"
+VERSION = "2.18.1"
 DEFAULTS = dict(
     minutes=0,
     projects=2,

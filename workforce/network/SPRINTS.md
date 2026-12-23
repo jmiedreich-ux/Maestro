@@ -24,6 +24,12 @@ The Captain sets the default in More → Primary Leader when multiple Leaders ar
 
 Tap the conversation title on mobile to switch conversations or go to Work, Issues, Files or More. Tap a message to act on it. The bottom More menu includes Library, Home, theme and sign out. The Approvals count includes proposed milestones.
 
+## Workforce Server 2.18.1
+
+Private project chat uses one column for the header, history, messages and composer. Agent replies show the sender’s avatar, render lists and signal pending work. Project navigation clarifies the scope of each action. The account menu contains Sign out. The Windows package is unchanged.
+
+Browser checks covered the Arthur conversation at 1900 and 1280 pixels, including recorded messages, both list types, working and idle states, sidebar controls and keyboard access to the account menu.
+
 ## Workforce Server 2.18.0
 
 Open conversation shows the agent name above the reply and keeps the owner's message on the right. Replies to earlier messages carry a short link. Choose **Start thread** to follow up alongside the chat on desktop or in a dedicated view on a phone. Main and thread drafts are independent.

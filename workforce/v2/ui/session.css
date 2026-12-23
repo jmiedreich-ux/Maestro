@@ -9,7 +9,7 @@
 .v2-status button,.v2-tools summary {font-size:13px;min-height:32px;padding:6px 10px;cursor:pointer;color:var(--ink)}
 .v2-tools {position:relative}
 .v2-tools summary {display:flex;align-items:center;gap:6px}
-.v2-tools summary::after {content:"⌄"}
+.v2-tools summary svg {display:block;flex:none;align-self:center}
 .v2-tools>div {position:absolute;z-index:12;right:0;top:100%;display:grid;background:var(--light,Canvas);box-shadow:0 8px 22px #0003;padding:6px;border:1px solid var(--border);border-radius:12px;width:max-content}
 .v2-tools button {justify-content:flex-start;border:0;background:transparent}
 .v2-tools button:hover {color:var(--purple)}

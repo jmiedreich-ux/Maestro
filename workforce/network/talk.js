@@ -439,7 +439,7 @@ window.talk = (() => {
     const option=(id,label,yes)=>'<button type="button" data-desk="'+id+'" aria-pressed="'+!!yes+'">'+
       label+'<span aria-hidden="true">'+(yes?"✓":"")+'</span></button>';
     const select=p.status!=="archived"&&vals(data().topics||{}).some(x=>x.project===p.id&&x.state!=="Completed");
-    return '<details class="ds-picker"><summary aria-label="Sidebar options" title="Sidebar options">'+glyph("more")+
+    return '<details class="ds-picker"><summary aria-label="Project sidebar options" title="Project sidebar options">'+glyph("more")+
       '</summary><div><strong>Sidebar view</strong>'+option("quiet","Quiet list",!d.inbox)+option("inbox","Pinned inbox",d.inbox)+
       '<strong>Display</strong>'+option("roles","Show agent roles",d.roles!==false)+
       (d.inbox?option("previews","Show message previews",d.previews!==false):"")+
@@ -455,6 +455,7 @@ window.talk = (() => {
     const recent=(a,b)=>(info(b.r).last||0)-(info(a.r).last||0);
     const active=x=>Object.hasOwn(P,route)&&!["conversation","channels",undefined].includes(parts()[1])?false:room===x.r;
     const target=x=>"#"+esc(x.r.startsWith("channel.")?chatPath(x.r):x.href);
+    const fullTitle=x=>x.title.endsWith("…")&&x.sub?.replace(/\s+/g," ").startsWith(x.title.slice(0,-1))?x.sub:x.title;
     const face=x=>x.a?avatar(x.a):glyph(x.icon||"message-square");
     const dot=x=>info(x.r).unread?'<span class="ds-dot" role="img" aria-label="'+Number(info(x.r).unread)+' unread"></span>':"";
     const pins=items.filter(isPinned).sort((a,b)=>pinOrder(a)-pinOrder(b));
@@ -466,7 +467,7 @@ window.talk = (() => {
         x.a&&d.roles!==false&&!preview?({dee:"Engineering",librarian:"Knowledge",reviewer:"Code & fidelity"}[x.a.id]||x.sub):"";
       return '<div class="ds-entry'+(selected?" chosen":"")+(m.unread?" has-new":"")+'" data-stable="'+esc(x.r)+'">'+
         '<a href="'+target(x)+'" '+(selected?'aria-current="page"':'')+'>'+face(x)+
-        '<span><b title="'+esc(x.title)+'">'+esc(x.title)+'</b>'+(text?'<small>'+text+'</small>':"")+'</span>'+
+        '<span><b title="'+esc(fullTitle(x))+'">'+esc(x.title)+'</b>'+(text?'<small>'+text+'</small>':"")+'</span>'+
         '<span class="ds-meta"><span title="'+esc(x.a?.role||meta||"")+'">'+esc(meta||"")+'</span>'+dot(x)+'</span></a>'+
         (x.r===main||x.status==="Completed"?"":dbtn("pin",(pinned?"Unpin ":"Pin ")+x.title,"pin",x.r,'aria-pressed="'+pinned+'"'))+'</div>';
     }
@@ -492,8 +493,9 @@ window.talk = (() => {
       if(onlyUnread)return '<button class="link ds-clear" data-desk="unread">Unread only · Show all</button>'+unreadRows();
       return section("Conversations",[...pins,...other.filter(x=>!x.a)])+agents()+history;
     }
-    const shortcuts='<div class="ds-pins">'+pins.map(x=>'<div><a href="'+target(x)+'" title="'+esc(x.title)+'" '+
+    const shortcuts='<div class="ds-pins">'+pins.map(x=>'<div><a href="'+target(x)+'" aria-label="'+esc(fullTitle(x))+'" '+
       (active(x)?'aria-current="page"':'')+'><span>'+face(x)+dot(x)+'</span><b>'+esc(x.title)+'</b></a>'+
+      (x.title.length>10?'<span class="pin-title" aria-hidden="true">'+esc(fullTitle(x))+'</span>':"")+
       (x.r===main?"":dbtn("pin","Unpin "+x.title,"pin",x.r))+'</div>').join("")+'</div>';
     const tabs='<div class="ds-filters" role="group" aria-label="Show conversations">'+["Recent","Unread","Agents"].map(name=>
       '<button type="button" data-desk="filter" data-ref="'+name+'" aria-pressed="'+(inboxTab===name)+'">'+name+
@@ -634,7 +636,7 @@ window.talk = (() => {
       people.map(a=>'<a href="#team/'+esc(a.id)+'/overview">'+avatar(a)+esc(agentName(a.id))+'</a>').join("")+
       '<h3>Project</h3>'+more+'<div class="ds-manage">'+head+'</div></div>';
     const tools=window.workDesk.navigation(p,tabs,tab,tab!=="conversation"?'<span class="grow"></span>':'<span class="grow"></span>'+
-      dbtn("find","Search loaded messages","search")+dbtn("info","Conversation details","info","","aria-controls=ds-info"));
+      dbtn("find","Search messages in this conversation","search")+dbtn("info","Conversation details","info","","aria-controls=ds-info"));
     return '<div class="ds-layout" data-project="'+esc(p.id)+'" data-closed="'+pref.closed+'">'+
       '<div id="ds-side"><div class="ds-project"><label>'+ico("layers")+'<strong>'+esc(p.name)+'</strong>'+glyph("down")+'<select aria-label="Switch project" id="ds-project">'+vals(P).filter(v=>v.status!=="archived"||v.id===p.id).map(v=>'<option value="'+esc(v.id)+'" '+(v===p?"selected":"")+'>'+esc(projectLabel(v))+'</option>').join("")+'</select></label>'+
       sideMenu(p)+(p.status==="archived"?"":dbtn("compose","New conversation","write",p.id))+'</div><div class="ds-search">'+glyph("search")+'<input id="ds-query" type="search" placeholder="Find a conversation" aria-label="Find a conversation or agent" value="'+esc(sideSearch)+'">'+sideFilter()+'</div>'+
@@ -647,7 +649,7 @@ window.talk = (() => {
     const who=room.split(".")[2],dmRoom=room.startsWith("dm.");
     const ids=dmRoom?[who]:topicAt(room)?.members||data().groups?.[who]?.members||p.team;
     return '<div class="ds-faces">'+ids.map(person).filter(Boolean).slice(0,4).map(avatar).join("")+'</div>'+
-      '<details id="ds-options"><summary aria-label="Conversation options">'+glyph("more")+'</summary><div>'+
+      '<details id="ds-options"><summary aria-label="Conversation options" title="Conversation options">'+glyph("more")+'</summary><div>'+
       reading.controls(room)+'<details class="read-nested"><summary>Conversation settings</summary>'+(dmRoom?link("team/"+who+"/overview","Agent profile"):"")+toolbar+
       (room===channel(p,"general")&&p.status!=="archived"?action("group","New private group"):"")+
       '</details><details class="read-nested"><summary>'+(room.startsWith("channel.")?"Project actions":"Private chats")+'</summary>'+
@@ -1279,7 +1281,7 @@ window.talk = (() => {
     menu.onpointerdown=e=>e.preventDefault();
     menu.onclick=e=>pick(Number(e.target.dataset.index));
     area.onblur=close;area.onclick=match;
-    area.oninput=()=>{match();snapshot();};
+    area.oninput=()=>{sendState(area.form);match();snapshot();};
     if(!menu.hidden)match();
     return area._choose=e=>{
       if(menu.hidden||e.isComposing)return false;
@@ -1340,12 +1342,58 @@ window.talk = (() => {
   function feedbackNote(f){
     return (f?.dismissed?"<small>No action needed</small>":"")+(f?.note?'<p><b>Captain correction</b><br>'+esc(f.note)+'</p>':"");
   }
+  const privateProjectChat=()=>room.startsWith("dm.")&&room.split(".")[1]!=="all";
+  // Streamed and saved replies share a small, escaped subset of Markdown.
+  function agentText(text,live=false){
+    const inline=line=>(live?esc(line):mark(line)).replace(/\*\*([^*\n]+)\*\*/g,"<strong>$1</strong>");
+    const paragraph=body=>'<p'+(live?' class="v2-text"':'')+'>'+inline(body)+'</p>';
+    if(!privateProjectChat())return paragraph(text);
+    const blocks=[];
+    let prose=[],list="",fence="";
+    function flush(){
+      if(list){blocks.push("</"+list+">");list="";}
+      const body=prose.join("\n").replace(/^\n+|\n+$/g,"");
+      if(body)blocks.push(paragraph(body));
+      prose=[];
+    }
+    for(const line of String(text).split(/\r?\n/)){
+      const marker=line.match(/^\s*(`{3,}|~{3,})/);
+      if(marker){
+        if(!fence)fence=marker[1];
+        else if(marker[1].startsWith(fence))fence="";
+      }
+      const match=!marker&&!fence&&line.match(/^ {0,3}(?:[-+*•]|(\d{1,9})[.)])\s+(.+)$/);
+      if(!match){
+        if(list&&!line.trim())continue;
+        if(list)flush();
+        prose.push(line);
+        continue;
+      }
+      const type=match[1]?"ol":"ul";
+      if(type!==list){
+        flush();list=type;
+        blocks.push("<"+type+' class="chat-list"'+(match[1]&&Number(match[1])!==1?' start="'+Number(match[1])+'"':"")+">");
+      }
+      blocks.push("<li>"+inline(match[2])+"</li>");
+    }
+    flush();
+    return blocks.join("");
+  }
+  function working(m,last){
+    if(!privateProjectChat()||m!==last||m.author!=="captain"||m.error||
+      !(m.local||["waiting","delivering","answering"].includes(m.status)))return "";
+    return '<div class="tc-working" role="status"><span aria-hidden="true"></span>'+
+      esc(agentName(room.split(".")[2]))+' is working…</div>';
+  }
+  function sendState(form){
+    const submit=form?.querySelector('[type="submit"]');
+    if(submit)submit.disabled=privateProjectChat()&&!form.querySelector("textarea").value.trim();
+  }
   function messageBody(m){
     if(m.oversight&&m.text.length>3000){
       return '<details data-stable="oversight-'+esc(m.id)+'"><summary>Read full note to the Leader</summary><p>'+mark(m.text)+'</p></details>';
     }
-    const body=mark(m.text);
-    return reportCard(m)||"<p>"+(m.author==="captain"?body:body.replace(/\*\*([^*\n]+)\*\*/g,"<strong>$1</strong>"))+"</p>";
+    return reportCard(m)||(m.author==="captain"?"<p>"+mark(m.text)+"</p>":agentText(m.text));
   }
   function reportCard(m){
     if(!m.system)return "";
@@ -1548,7 +1596,8 @@ window.talk = (() => {
     return 1+Math.max(0,roster.indexOf(a))%4;
   }
   function agentByline(id,at,actions=""){
-    return '<div class="tc-author"><b>'+esc(agentName(id))+'</b>'+actions+'</div>';
+    const face=privateProjectChat()&&person(id)?avatar(person(id)):"";
+    return '<div class="tc-author">'+face+'<b>'+esc(agentName(id))+'</b>'+actions+'</div>';
   }
   function completionCard(m){
     const v=m.completion,close=topicAt(room)?"Close conversation":"Acknowledge";
@@ -1597,7 +1646,9 @@ window.talk = (() => {
       if(editable){
         const form=panel.querySelector("form"),area=form.querySelector("textarea"),k=branchKey(id);
         area.value=drafts.get(k)?.text||"";
+        sendState(form);
         area.oninput=()=>{
+          sendState(form);
           drafts.set(k,{...drafts.get(k),text:area.value});
           area.style.height="auto";area.style.height=Math.min(145,area.scrollHeight)+"px";persist();
         };
@@ -1621,7 +1672,7 @@ window.talk = (() => {
         m.status==="failed"&&!m.usage_failure?esc(m.failure||"No reply received")+action("retry","Retry",m.id):"";
       return '<article class="tc-msg '+(mine?"from-owner":"from-agent")+'" data-msg="'+esc(m.id)+'" data-color="'+speakerColor(m.author)+'" '+
         (m.turn_id?'data-stable="turn-'+esc(m.session_id+":"+m.turn_id)+'"':"")+'><div class="grow"><div class="message-bubble">'+
-        (mine?actions:agentByline(m.author,m.at,actions))+quoted+stream+messageBody(m)+requestActions(m)+pending+'</div></div></article>';
+        (mine?actions:agentByline(m.author,m.at,actions))+quoted+stream+messageBody(m)+requestActions(m)+pending+'</div>'+working(m,rows.at(-1))+'</div></article>';
     }).join("");
     window.livePatch(log,html+(window.maestroSession?.preserve(log,room,"",rows)||""));
     const target=jump?.room===room&&jump.child&&log.querySelector('[data-msg="'+CSS.escape(jump.child)+'"]');
@@ -1731,7 +1782,7 @@ window.talk = (() => {
             '</b><time>'+stamp(m.at)+'</time>'+actions+'</div>';
           return (
             head +
-            `<article class="tc-msg ${m.system?"tc-update":""} ${captain ? "from-owner" : "from-agent"} ${grouped ? "grouped" : ""}" ${m.turn_id?'data-stable="turn-'+esc(m.session_id+":"+m.turn_id)+'"':""} data-msg="${m.id}" data-color="${speakerColor(m.author)}"><div class="grow"><div class="message-bubble">${byline}${quote}${m.decision?pill("Decision","good"):""}${m.request?.state==="open"?pill("Needs you","warn"):""}${m.linked_job?pill("Assigned","good"):""}${m.turn_id?'<div class="v2-items" data-v2-key="'+esc(m.session_id+":"+m.turn_id)+'"></div>':""}${messageBody(m)}${requestActions(m)}${m.following?reading.cmd("unfollow","Unfollow discussion",m.discussion_id,"link"):""}${window.leaderDesk?.inline(m.review) || ""}${status ? '<div class="tc-status">' + esc(status) + (m.status === "failed" ? action("retry", "Retry", m.id) + action("cancel", "Dismiss", m.id) : turn || m.status === "cancelled" ? "" : action("cancel", "Cancel reply", m.id)) + "</div>" : ""}${failed}</div>${controls}</div></article>`+close
+            `<article class="tc-msg ${m.system?"tc-update":""} ${captain ? "from-owner" : "from-agent"} ${grouped ? "grouped" : ""}" ${m.turn_id?'data-stable="turn-'+esc(m.session_id+":"+m.turn_id)+'"':""} data-msg="${m.id}" data-color="${speakerColor(m.author)}"><div class="grow"><div class="message-bubble">${byline}${quote}${m.decision?pill("Decision","good"):""}${m.request?.state==="open"?pill("Needs you","warn"):""}${m.linked_job?pill("Assigned","good"):""}${m.turn_id?'<div class="v2-items" data-v2-key="'+esc(m.session_id+":"+m.turn_id)+'"></div>':""}${messageBody(m)}${requestActions(m)}${m.following?reading.cmd("unfollow","Unfollow discussion",m.discussion_id,"link"):""}${window.leaderDesk?.inline(m.review) || ""}${status ? '<div class="tc-status">' + esc(status) + (m.status === "failed" ? action("retry", "Retry", m.id) + action("cancel", "Dismiss", m.id) : turn || m.status === "cancelled" ? "" : action("cancel", "Cancel reply", m.id)) + "</div>" : ""}${failed}</div>${working(m,inside.at(-1))}${controls}</div></article>`+close
           );
         })
         .join("") || (loaded && !selected.length && !thread && room.startsWith("channel.") && room.endsWith(".general") && Object.values(state.operations?.plans||{}).some(x=>x.project===projectId&&x.state==="Attention")
@@ -1819,7 +1870,7 @@ window.talk = (() => {
         area.setSelectionRange(...focus);
       }
       form.onsubmit = send;
-      form.querySelector("button[type=submit]").disabled = false;
+      sendState(form);
       area.onkeydown = (e) => {
         if(choosing(e))return;
         if (!window.chatView.isChat() && e.key === "Enter" && !e.shiftKey && !e.isComposing) {
@@ -2386,9 +2437,9 @@ window.talk = (() => {
       else toast(err.message);
     });
   });
-  return { agentByline,speakerColor,reading, updates,projectCue,statusBadge,chatPath,workLabel,currentRoom:()=>room,mobilePicker,mobileLinks,mobilePin,formatted,canChat, openReport, boot, restore, alerts, snapshot,clear(){window.maestroSession?.clear();lastAlert=undefined;reading.clear();outgoing.clear();try{sessionStorage.removeItem(cache+".outgoing");localStorage.removeItem(cache)}catch{}cache=null;},
+  return { agentByline,agentText,speakerColor,reading, updates,projectCue,statusBadge,chatPath,workLabel,currentRoom:()=>room,mobilePicker,mobileLinks,mobilePin,formatted,canChat, openReport, boot, restore, alerts, snapshot,clear(){window.maestroSession?.clear();lastAlert=undefined;reading.clear();outgoing.clear();try{sessionStorage.removeItem(cache+".outgoing");localStorage.removeItem(cache)}catch{}cache=null;},
     savedFilter:()=>shelf.pages[location.hash]?.filter||"all",
-    projectPage, mount, sidebarToggle:()=>dbtn("list","Toggle conversation list","list","","aria-controls=ds-side aria-expanded="+!deskPrefs().closed),
+    projectPage, mount, sidebarToggle:()=>dbtn("list","Toggle project conversation list","list","","aria-controls=ds-side aria-expanded="+!deskPrefs().closed),
     refreshList(){if(sidebarProject())window.livePatch($("#ds-list"),deskList(sidebarProject()));},
     activity, messages, feed, inbox, remember, after, refreshFocused, sprintNotice, deferredPage,dueCount };
 })();

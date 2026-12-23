@@ -252,7 +252,7 @@ window.maestroSession = (() => {
   function row(v, turn, it) {
     const data = it.data, obj = data.item || {};
     const kind = data.kind;
-    if (kind === "text") return '<p class="v2-text">'+escape(obj.text ?? data.text).replace(/\*\*([^*\n]+)\*\*/g,"<strong>$1</strong>")+'</p>';
+    if (kind === "text") return window.talk.agentText(obj.text ?? data.text ?? "",true);
     if (kind === "compacted") return '<small class="v2-mark">Context compacted</small>';
     if (kind === "notice") return '<p class="v2-notice">'+escape(data.text)+'</p>';
     if (obj.type === "userMessage" || obj.type === "contextCompaction") return "";
@@ -414,7 +414,7 @@ window.maestroSession = (() => {
     }
     const broken=v.state==="Broken";
     const canCompact=!qwen&&/context/i.test(v.reason||"");
-    const menu=v.session?'<details data-stable="v2-tools" class="v2-tools"><summary>Session</summary><div><small>'+escape(line.join(" · "))+'</small>'+
+    const menu=v.session?'<details data-stable="v2-tools" class="v2-tools"><summary>Session<svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></summary><div><small>'+escape(line.join(" · "))+'</small>'+
       (qwen?"":control(v,"compact","Compact now",busy))+control(v,"new","New session",busy)+
       control(v,"terminal","Open in terminal",busy)+'</div></details>':"";
     const progress = v.view.disconnected ? "Reconnecting…" : busy && v.started ? v.state+" "+seconds(Date.now()-v.started) : !v.view.shared&&["Idle","Asleep"].includes(v.state)?"":v.state;
@@ -483,6 +483,12 @@ window.maestroSession = (() => {
           if(output) output.scrollTop=v.expanded.get(fold.dataset.stable);
         }
       }
+    }
+    // A started turn can spend time using tools before any reply is visible.
+    for(const label of document.querySelectorAll(".tc-shell .tc-working")){
+      const id=label.closest("[data-msg]").dataset.msg;
+      label.hidden=Array.from(v.turns.values()).some(turn=>turn.messages?.includes(id)&&
+        (turn.done||Array.from(turn.items.values()).some(item=>item.data.kind==="text"&&(item.data.text||item.data.item?.text))));
     }
     v.expanded=null;
     v.dirty.clear();

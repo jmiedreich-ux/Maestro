@@ -258,7 +258,7 @@ window.workspaceUX = (() => {
     if(!doc.classList.contains("ux-ready")){
       doc.classList.add("ux-ready");
       const header=$("main > header");
-      header.insertAdjacentHTML("afterbegin",`<button id="ux-expand" aria-label="Toggle navigation" aria-controls="nav" type="button" title="Toggle navigation">${ico("panels-top-left")}</button>`);
+      header.insertAdjacentHTML("afterbegin",`<button id="ux-expand" aria-label="Toggle workspace navigation rail" aria-controls="nav" type="button" title="Toggle workspace navigation rail">${ico("panels-top-left")}</button>`);
       $("#crumb").insertAdjacentHTML("afterend",`<button id="ux-open" type="button" aria-haspopup="dialog">Jump to… <kbd>Ctrl K</kbd></button>`);
       $("#ux-open").onclick=openJump;
       const expand=wide=>{
@@ -272,7 +272,12 @@ window.workspaceUX = (() => {
         try{localStorage.setItem("maestro.nav",doc.classList.contains("ux-wide")?"wide":"compact");}catch{}
       };
       $("#nav").setAttribute("aria-label","Workspace");
-      $(".brand").setAttribute("aria-label","Maestro home");
+      const brand=$(".brand");
+      brand.setAttribute("aria-label","Maestro home");
+      brand.title="Maestro home";
+      const label=document.createElement("span");
+      label.textContent=brand.textContent.trim();
+      brand.replaceChildren(brand.querySelector("svg"),label);
       $("#connection").setAttribute("role","status");
       $("#view").setAttribute("tabindex","-1");
       document.body.insertAdjacentHTML("afterbegin",'<a href="#view" class="ux-skip">Skip to content</a>');

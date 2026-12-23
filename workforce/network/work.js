@@ -73,7 +73,7 @@ window.workDesk=(()=>{
     const main=compact?["conversation","assignments","issues"]:["conversation","assignments","issues","files","settings"];
     const url=k=>k==="conversation"?workspaceUX.conversation(p):"#"+p.id+"/"+k;
     const links=main.filter(id=>tabs.some(([key])=>key===id)).map(id=>{
-      const name=({conversation:"Conversations",assignments:"Work",issues:"Issues",files:"Files",settings:"Settings"})[id];
+      const name=({conversation:"Conversations",assignments:"Work",issues:"Issues",files:"Files",settings:"Project settings"})[id];
       return '<a href="'+esc(url(id))+'" '+(id===active?'aria-current="page" class="selected"':'')+'>'+name+'</a>';
     });
     const secondary=tabs.filter(([id])=>!main.includes(id));
@@ -84,7 +84,7 @@ window.workDesk=(()=>{
     const heading='<div class="wk-title"><h1>'+esc(p.name)+'</h1>'+(p.status!=="active"?small(p.status):"")+
       link("#messages/"+p.lead+"/"+p.id,"Message "+leader(p))+'</div>';
     const menu='<button type="button" data-work="more" data-project="'+esc(p.id)+'" aria-haspopup="dialog" class="link ux-project-more"'+
-      (selected?' aria-current="page"':'')+'>'+(selected?selected[1]:'More')+ico("chevron-right")+'</button>';
+      (selected?' aria-current="page"':'')+'>'+(selected?selected[1]:compact?'More':'More project tools')+ico("chevron-right")+'</button>';
     return (tools?"":heading)+'<div class="wk-project'+(tools?' ds-tabs':'')+'" role="navigation" aria-label="Project">'+(tools?window.talk.sidebarToggle():"")+links.join("")+
       menu+'<template id="wk-more">'+more+change+'</template>'+tools+'</div>';
   }
