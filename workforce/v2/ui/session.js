@@ -11,6 +11,14 @@ window.maestroSession = (() => {
   const encode = encodeURIComponent;
   const api = (view, path) => window.maestroNetwork.request("GET", "rooms/" + encode(view.room) + "/" + path);
   const end = new Set(["turn.completed", "turn.stopped", "turn.failed"]);
+  // A provider can repeat one warning as a notice, a failed turn and a session reason.
+  // Keep it in one agent status, separate from the saved message and work history.
+  function usageWarning(error) {
+    const text=String(error?.message??error??"");
+    if(error?.codexErrorInfo!=="usageLimitExceeded"&&!/usageLimitExceeded|\busage limit\b/i.test(text))return "";
+    const reset=text.match(/(?:try again|resets?) (?:at|on) ([^'"\n}]{1,80}?)(?:\.(?:['"\s]|$)|$)/i);
+    return "Usage limit reached."+(reset?" Try again at "+reset[1]+".":"");
+  }
   const close = () => {
     const v = current;
     current = null;
@@ -298,7 +306,7 @@ window.maestroSession = (() => {
     if(!target||view!==current)return;
     const live=[],idle=[];
     for(const session of view.sessions.values()){
-      const active=!view.shared||!["Asleep","Idle"].includes(session.state);
+      const active=!!session.limit||!view.shared||!["Asleep","Idle"].includes(session.state);
       (active?live:idle).push(statusRow(session));
     }
     const more=idle.length?'<details data-stable="other-sessions"><summary>'+(live.length?"Other sessions":"Agent sessions")+' · '+idle.length+'</summary>'+idle.join("")+'</details>':"";
@@ -335,7 +343,8 @@ window.maestroSession = (() => {
       (busy&&claude&&area?control(v,"interrupt","Send now",!v.activeTurn):"")+
       (busy?control(v,"stop","Stop",!v.activeTurn):"")+menu+
       (broken?'<div class="v2-actions">'+(canCompact?control(v,"compact","Compact now"):control(v,"retry","Reconnect"))+control(v,"new","New session")+'</div>':"")+
-      (v.reason?'<small>'+escape(v.reason)+'</small>':"")+'</div>';
+      (v.limit?'<small role="status" class="v2-limit">'+escape(v.limit)+'</small>':"")+
+      (v.reason&&!usageWarning(v.reason)?'<small>'+escape(v.reason)+'</small>':"")+'</div>';
   }
 
   function render(v) {
@@ -348,6 +357,12 @@ window.maestroSession = (() => {
       const turn = v.turns.get(key);
       if (!turn) continue;
       let node = v.nodes.get(key);
+      if(turn.limited&&turn.done&&!markup(v,turn,false)){
+        turn.live=false;
+        node?.closest("article.v2-running")?.remove();
+        v.nodes.delete(key);
+        continue;
+      }
       const visible = (!v.filter.length||v.filter.includes(turn.agent))&&(!v.thread||turn.messages?.some(id =>
         id===v.thread || log.querySelector('[data-msg="'+CSS.escape(id)+'"]')));
       if (!node && (!turn.done || turn.live) && visible) {
@@ -390,15 +405,23 @@ window.maestroSession = (() => {
       if (!earlier && seq<=high && !d.replace) continue;
       v.after.set(s,Math.max(high,seq));
       const agent=e.agent||d.agent||v.agent?.id;
+      const warning=type==="turn.failed"?usageWarning(d.error):
+        type==="notice"?usageWarning(d.text):type==="session.state"?usageWarning(d.reason):"";
       if (!earlier&&agent) {
         let session=v.sessions.get(agent);
         if(!session||session.session!==s&&e.at>=session.at){
-          session={session:s,room:v.room,view:v,agent:participant(agent),state:"",at:e.at};
+          session={session:s,room:v.room,view:v,agent:participant(agent),state:"",at:e.at,
+            limit:session?.limit,limitId:session?.limitId};
           v.sessions.set(agent,session);
         }
         if(type==="request.opened"||type==="request.closed")refresh();
         if(session.session===s){
           session.at=Math.max(session.at,e.at);
+          if(warning&&seq>(session.recovered||0)&&(!d.replace||seq>=high))session.limit=warning;
+          if(type==="turn.completed"){
+            session.limit="";
+            session.recovered=seq;
+          }
           if(type==="session.state")Object.assign(session,{state:d.state,reason:d.reason});
           if(type==="usage.updated")session.usage=d;
           if(type==="turn.started"){
@@ -432,11 +455,12 @@ window.maestroSession = (() => {
         const kind=type.split(".")[0];
         if (!items.has(kind)||items.get(kind).seq<seq) items.set(kind,{id:kind,seq,data:{...d,kind},done:true});
       } else if (type==="notice" && d.text) {
-        items.set("note-"+seq,{id:"note-"+seq,seq,data:{kind:"notice",text:d.text},done:true});
+        if(!warning)items.set("note-"+seq,{id:"note-"+seq,seq,data:{kind:"notice",text:d.text},done:true});
       } else if (end.has(type)) {
         turn.done=true;
+        turn.limited=!!warning;
         if (!earlier && type!=="turn.completed") turn.live=true;
-        if (type!=="turn.completed") {
+        if (type!=="turn.completed"&&!warning) {
           const reason=type==="turn.stopped"?"Stopped":d.error?.message||d.error||"Turn failed";
           items.set("end",{id:"end",seq,data:{kind:"notice",text:reason},done:true});
         }
@@ -506,7 +530,7 @@ window.maestroSession = (() => {
         filter.includes(current.turns.get(article.dataset.stable.slice(5))?.agent))).map(article=>article.outerHTML).join("");
   }
 
-  function attach(log,room,agent,thread,filter=[]) {
+  function attach(log,room,agent,thread,filter=[],limits={}) {
     const shared=/^(group|channel)\./.test(room);
     if (!shared&&!agent?.session_available) {
       document.querySelectorAll("#tc-thread .v2-sessions,#tc-thread .v2-pending").forEach(n=>n.remove());
@@ -523,6 +547,14 @@ window.maestroSession = (() => {
     }
     const v=current;
     v.log=log;
+    for(const [id,alert] of Object.entries(limits)){
+      if(!v.sessions.has(id))v.sessions.set(id,{agent:participant(id),view:v,room,state:"",at:0});
+      const session=v.sessions.get(id);
+      if(session.limitId!==alert.id)Object.assign(session,{limitId:alert.id,limit:usageWarning(alert.reason)});
+    }
+    for(const session of v.sessions.values()){
+      if(session.limitId&&!limits[session.agent.id])Object.assign(session,{limitId:null,limit:""});
+    }
     for(const session of v.sessions.values())session.agent=participant(session.agent.id);
     v.thread=thread;
     v.filter=filter;

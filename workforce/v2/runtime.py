@@ -102,9 +102,15 @@ def transition(s, op, d):
         return
     if op == "v2_status":
         for msg in rows:
+            if d["status"]=="answered" and c.usage_failure(msg) and d.get("agent") and (
+                    msg.get("limit_agent") or msg.get("target"))==d["agent"]:
+                msg["limit_cleared"]=True
             if msg["id"] in d["ids"] and msg.get("status") in ("waiting", "answering", "delivering"):
                 recipient=d.get("agent") or msg.get("target")
                 routing.progress(msg,recipient,d["status"],d.get("failure",""))
+                if d["status"]=="failed" and c.usage_failure(msg):
+                    msg.update(limit_agent=recipient,limit_at=time.time())
+                    msg.pop("limit_cleared",None)
                 if d["status"] in ("failed","cancelled") and msg.get("job"):
                     from .assignments import fail_delivery
                     fail_delivery(s,room,msg,recipient,d.get("failure") or "Turn stopped.")

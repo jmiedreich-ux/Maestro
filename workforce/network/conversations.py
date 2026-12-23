@@ -159,12 +159,37 @@ def report_feedback(s, d):
     return visible(msg)
 
 
+def usage_failure(m):
+    return m.get("status")=="failed" and m.get("v2_delivery") and bool(re.search(
+        r"usageLimitExceeded|\busage limit\b", str(m.get("failure","")), re.I))
+
+
+def usage_alerts(rows):
+    """Only the newest outstanding limit per recipient. Old failures remain retryable."""
+    recovered={}
+    alerts={}
+    for m in rows:
+        if m.get("turn_id") and m.get("session_id"):
+            recovered[m["author"]]=m["at"]
+        if not usage_failure(m) or m.get("limit_cleared") or m.get("resolved"):
+            continue
+        aid=m.get("limit_agent") or m.get("target")
+        at=m.get("limit_at",m["at"])
+        if aid and (aid not in alerts or alerts[aid]["at"]<=at):
+            alerts[aid]=dict(id=m["id"],at=at,reason=m["failure"])
+    return {aid:v for aid,v in alerts.items() if recovered.get(aid,0)<=v["at"]}
+
+
 def visible(m):
-    return {
+    result = {
         k: v
         for k, v in m.items()
         if k not in ("lease", "deadline", "revision", "route", "leader_offer", "work_offer", "work_receipts", "v2_delivery")
     }
+    if usage_failure(m):
+        result["usage_failure"]=True
+        result.pop("failure",None)
+    return result
 
 
 def routine_ids(rows):
@@ -181,6 +206,7 @@ def summary(s):
         if not rows:
             continue
         raw = rows
+        limits = usage_alerts(raw)
         rows = inbox.project(s, room, raw)
         counts = discussions.counts(rows) if discussions.general(room) else {}
         rows = discussions.current(rows)
@@ -205,8 +231,9 @@ def summary(s):
             unread=len(unseen),
             mentions=sum(m["mention"] for m in unseen),
             pending=sum(m.get("status") in ("waiting", "answering") for m in rows),
-            failed=sum(
-                m.get("status") == "failed" and not m.get("resolved") for m in rows
+            limits=limits,
+            failed=len(limits)+sum(
+                m.get("status") == "failed" and not m.get("resolved") and not usage_failure(m) for m in rows
             ),
         )
     return dict(

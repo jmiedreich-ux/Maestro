@@ -1,6 +1,8 @@
 # Workforce Server operations
 
-## Workforce Server 2.17.0
+## Workforce Server 2.17.1
+
+A usage limit appears once in the agent’s chat status. The reset time comes from the provider. A successful turn by the same agent in that conversation clears it. The original message remains unanswered unless retried. Choose **Message actions → Retry unanswered message** to send it again. Earlier failures remain in the session records.
 
 ### Following a project
 

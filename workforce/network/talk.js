@@ -1377,6 +1377,7 @@ window.talk = (() => {
       (canWork?choice("convert","Assignment")+choice("createIssue","GitHub issue"):"")+
       (canWork?choice("splitTopic","Conversation"):"")+
       choice(m.decision?"read-unrecord":"read-record",m.decision?"Remove decision marker":"Decision record"):
+      (m.usage_failure&&m.status==="failed"?choice("retry","Retry unanswered message")+choice("cancel","Dismiss failed request"):"")+
       ($("#tc-form")?choice("reply","Reply"):"")+reading.discussionActions(m)+choice("defer","Remind me")+choice("copyMessage","Copy text")+choice("other","Create…");
     window.chatView.sheet(create?"Create from message":"Message actions",menu,"sheet",anchor);
   }
@@ -1616,7 +1617,7 @@ window.talk = (() => {
             while(same(m,inside[i+n]))n++;
             const items=inside.slice(i,i+n),last=items.at(-1);
             const names=[...new Set(items.map(v=>agentName(v.author)))].join(", ");
-            const issue=items.some(v=>v.status==="failed")?'<b class="fold-failed">Delivery failed</b>':"";
+            const issue=items.some(v=>v.status==="failed"&&!v.usage_failure)?'<b class="fold-failed">Delivery failed</b>':"";
             const label=isGeneral()?"Resolved":m.request?"Earlier question":"Team discussion";
             const countLabel=n+(n===1?" message":" messages");
             head+='<details class="team-fold" data-stable="team-'+esc(m.id)+'"><summary>'+
@@ -1637,7 +1638,7 @@ window.talk = (() => {
           const turn=info(room).leader_turns?.[m.id];
           const status = turn?(turn==="running"?agentName(m.target)+" is working on this":""):{
             answering: person(m.target)?.session_available ? "" : agentName(m.target) + " is responding",
-            failed: m.failure || "No reply received",
+            failed: m.usage_failure?"":m.failure || "No reply received",
             cancelled: "Reply cancelled",
           }[m.status];
           const who = !captain ? "" : grouped ? "<time>"+stamp(m.at)+"</time>" :
@@ -1681,7 +1682,7 @@ window.talk = (() => {
         "<small>Load earlier messages to see the original post.</small>",
       );
     window.chatView.decorate(loaded);
-    window.maestroSession?.attach(log,room,person(room.split(".")[2]),thread,selected);
+    window.maestroSession?.attach(log,room,person(room.split(".")[2]),thread,selected,info(room).limits);
     log.removeAttribute("aria-busy");replyBar();position(log);
     watch?.disconnect();
     const unread = inside.filter((x) => !x.seen);
@@ -2409,7 +2410,7 @@ window.chatView = (() => {
       const rect=anchor.getBoundingClientRect();
       panel.className="quick-menu";
       panel.innerHTML='<h2 id="mc-panel-title">'+esc(title)+'</h2>'+html;
-      const glyphs={"read-follow":"message-square","read-unfollow":"message-square","read-resolve":"list-checks","read-resume":"rotate-ccw","read-record":"list-checks","read-unrecord":"list-checks",splitTopic:"message-square",cancel:"x",other:"chevron-right",handled:"list-checks",flag:"circle-alert",resolve:"list-checks",decision:"list-checks",reply:"message-square",discuss:"message-square",thread:"layers",convert:"list-checks",draft:"folder-plus",createIssue:"circle-alert",defer:"timer",dismiss:"list-checks",restore:"rotate-ccw",correct:"pencil",copyMessage:"copy"};
+      const glyphs={"read-follow":"message-square","read-unfollow":"message-square","read-resolve":"list-checks","read-resume":"rotate-ccw","read-record":"list-checks","read-unrecord":"list-checks",splitTopic:"message-square",retry:"rotate-ccw",cancel:"x",other:"chevron-right",handled:"list-checks",flag:"circle-alert",resolve:"list-checks",decision:"list-checks",reply:"message-square",discuss:"message-square",thread:"layers",convert:"list-checks",draft:"folder-plus",createIssue:"circle-alert",defer:"timer",dismiss:"list-checks",restore:"rotate-ccw",correct:"pencil",copyMessage:"copy"};
       for(const el of panel.querySelectorAll("button[data-talk]")){
         const op=el.dataset.talk;
         if(op==="other")el.insertAdjacentHTML("beforebegin","<hr>");

@@ -24,6 +24,10 @@ The Captain sets the default in More → Primary Leader when multiple Leaders ar
 
 Tap the conversation title on mobile to switch conversations or go to Work, Issues, Files or More. Tap a message to act on it. The bottom More menu includes Library, Home, theme and sign out. The Approvals count includes proposed milestones.
 
+## Workforce Server 2.17.1
+
+Show one usage warning per affected agent in a conversation. Clear it and the related failure count after recovery. Keep previous requests and session evidence intact. Replaying earlier events must leave a recovered conversation clear. Windows packages are unchanged.
+
 ## Workforce Server 2.17.0
 
 Chat opens conversations outside projects. Private project messages, groups, shared conversations and their unread counts stay with their projects. Updating the same Leader question counts it once. More contains Approvals and System Health on desktop and phone.
