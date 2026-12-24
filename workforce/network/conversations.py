@@ -706,7 +706,7 @@ class Workspace(model.Store):
                 from v2.routing import tool
                 return tool(s, getattr(self,"library",None), d)
             from v2.runtime import transition
-            return transition(s, op, d)
+            return transition(s, op, d, getattr(self,"library",None))
         s.setdefault("_specialists", {})
         data = book(s)
         if not data.get("legacy_replies_retired"):

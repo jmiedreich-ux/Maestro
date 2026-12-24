@@ -112,6 +112,9 @@ def tool(s, library, d):
         check(len(matches)==1,"Choose one teammate in this conversation.")
         msg=dispatch(s,room,aid,matches[0],args["text"],note=not args.get("expect_reply",True),return_reply=True)
         return dict(message=msg["id"])
+    if op in ("architecture_lookup","component_owner","propose_design"):
+        from network import architecture
+        return architecture.tool(library,s,p,aid,op,args)
     if op in ("library_search","library_read"):
         check(library is not None,"No library access for this account.")
         if aid in specialists.ROLES:

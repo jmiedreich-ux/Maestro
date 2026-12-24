@@ -313,7 +313,7 @@ window.experience=(()=>{
       '<h3>What could be affected?</h3>'+body(c.affected.length?"Check changes here against "+c.affected.map(partLabel).join(", ")+". These parts reference this area.":"No callers verified. Check dynamic and external consumers separately.")+
       (c.files.length?fold("Source evidence · "+c.files.length,c.files.map(f=>fileLink(m,f)).join("")):"")+
       c.collection.map(r=>link("library/"+r.id,r.name+" v"+r.version)).join("")+
-      (c.familiarity.length?fold("Familiarity",c.familiarity.map(r=>row(agent(r.agent)+" · "+r.currency,metrics(r))).join("")):"")+
+      (c.familiarity.length?fold("Familiarity",c.familiarity.map(r=>row(agent(r.agent)+" · "+r.currency,metrics(r))).join("")):body("Familiarity unknown · No verified work recorded for this part."))+
       '<div class="ar-tools">'+partActions(c)+'</div>';
     return workspaceUX.split(list,details,selected);
   }

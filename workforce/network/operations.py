@@ -6,7 +6,7 @@ from pathlib import Path
 from model import check, uid, approved_catalog
 from . import specialists as sp, agent_files, settings_files, leader_preferences, writing_context
 
-VERSION = "2.22.0"
+VERSION = "2.23.0"
 DEFAULTS = dict(
     minutes=0,
     projects=2,
@@ -355,7 +355,7 @@ def transition(s, lib, op, d):
         if d.get("view") == "session":
             from v2.base import settings_preview
 
-            return settings_preview(s, d.get("agent"), d.get("project", ""), d.get("preferences"))
+            return settings_preview(s, d.get("agent"), d.get("project", ""), d.get("preferences"), lib)
         if d.get("view") == "role":
             from model import ROLES
 

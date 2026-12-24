@@ -536,6 +536,7 @@ window.settingsDesk=(()=>{
         row("Leader rules",r.rules||"No additional rules for this Leader on this project.",link(pURL(p,"leader"),"Leader rules")):"")+
       row("Role and memory","These come from "+a.name+"’s profile and follow the agent across projects.",link(aURL(a,"profile",p),"Role & memory"))+
       detail("Role instructions",r.role)+detail("Memory",r.memory||"No additional memory.")+
+      (r.architecture?detail("Project architecture · source evidence",r.architecture):"")+
       (hasChat?'<details class="ms-detail"><summary>Exact introduction for a new conversation</summary><pre>'+esc(r.instructions)+'</pre></details>':"")+
       row("Saved model",[r.runtime,workspaceUX.model(r.model)||"No explicit model",r.effort&&r.effort+" effort"].filter(Boolean).join(" · "),link(aURL(a,"model",p),"Model & tools"))+
       (r.repo?row("Assigned delivery paths",r.delivery_paths?.length?r.delivery_paths.join("\n")+"\nThese paths apply only to the assigned work.":

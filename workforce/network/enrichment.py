@@ -581,7 +581,8 @@ def report(lib, s, op, d):
             return profiles(db, s)
         if op == "map":
             p = require_entry(s["projects"], d["project"])
-            return familiarity(db, p, structure(db, p, d.get("origin", "")))
+            m = familiarity(db, p, structure(db, p, d.get("origin", "")))
+            return dict(m, design=architecture.intended(db, p, m))
         if op == "assess":
             return assess(db, s, d)
         j = require_entry(s["jobs"], d["job"])

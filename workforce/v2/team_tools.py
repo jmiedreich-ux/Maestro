@@ -48,6 +48,9 @@ TOOLS = [
     _tool("deliver", "Deliver the selected assignments to the specified target.",
           ("assignments", "target"), assignments=STRINGS, target=TEXT),
     _tool("read_room", "Read earlier messages in this conversation.", before=TEXT, count={"type": "integer"}),
+    _tool("architecture_lookup", "Read this project's components, evidence, decisions and changes. Search by path, part or agent. Set working for your own checkout.",query=TEXT,offset={"type":"integer"},working={"type":"boolean"}),
+    _tool("propose_design", "Leader only. Propose intended design once. Each part is title|observed component path|purpose. Each edge is source title|target title|relationship.", ("parts",),parts=STRINGS,edges=STRINGS),
+    _tool("component_owner", "Leader only. Maintain component ownership, preserving explicit overrides.", ("component","primary"),component=TEXT,primary=TEXT,backup=TEXT),
     _tool("library_search", "Find relevant entries in the Library.", ("query",), query=TEXT),
     _tool("library_read", "Read one accessible Library entry.", ("id",), id=TEXT),
     _tool("team_status", "List teammates, their IDs, roles and availability."),
@@ -212,7 +215,7 @@ def _claude_call_id(name, args):
     native = getattr(request, "request_id", None)
     if type(native) in (str, int) and str(native):
         return "claude-rpc:" + hashlib.sha256(_json(native).encode()).hexdigest()
-    if name in ("read_room", "team_status", "list_work", "library_search", "library_read"):
+    if name in ("read_room", "team_status", "list_work", "architecture_lookup", "library_search", "library_read"):
         return None  # Repeated reads can observe changes during a turn.
     canonical = json.dumps([name, args], sort_keys=True, separators=(",", ":"), allow_nan=False)
     return "claude-action:" + hashlib.sha256(canonical.encode()).hexdigest()

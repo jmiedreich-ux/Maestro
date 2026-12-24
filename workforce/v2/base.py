@@ -63,7 +63,7 @@ def instructions(name, role, project, goal, team, role_md, project_rules, memory
         role_md, leader_rules, project_rules, memory)))
 
 
-def session_material(s, a, p, route, docs, *, preview=False):
+def session_material(s, a, p, route, docs, *, preview=False, library=None):
     """Resolve the same introduction and tool restrictions for delivery and inspection."""
     from network import governance, machines
 
@@ -107,16 +107,20 @@ def session_material(s, a, p, route, docs, *, preview=False):
     delivery_paths = grants if repo and not readonly else []
     if repo:
         intro += "\nApproved delivery paths: " + (", ".join(delivery_paths) or "none")
+    from network import architecture
+    evidence = architecture.context(library,s,p,aid)
+    if evidence:
+        intro += "\n\n" + evidence
     result = dict(agent=aid, name=a["name"], repo=repo, readonly=readonly, provider=provider,
                   model=route["model"], effort=route["level"], instructions=intro,
                   options=options, project=(p or {}).get("id", ""))
     if preview:
-        result.update(delivery_paths=delivery_paths, mission=mission.load(), standards=standards.preview(s,pid,aid),
+        result.update(architecture=evidence, delivery_paths=delivery_paths, mission=mission.load(), standards=standards.preview(s,pid,aid),
                       guidance=approved, guidance_issues=issues)
     return result
 
 
-def settings_preview(s, aid, pid, drafts=None):
+def settings_preview(s, aid, pid, drafts=None, library=None):
     """Owner-only inspection. Never start a model, create a job or refresh an agent file."""
     import model
     from network import agent_files, leader_preferences, specialists
@@ -140,7 +144,7 @@ def settings_preview(s, aid, pid, drafts=None):
         docs["Leadership preferences (generated).md"] = leader_preferences.guidance(s, pid)
         docs["Leader Rules.md"] = agent_files.peek(aid, "projects", pid, name="Leader Rules")
     route = model.engine(a)
-    result = session_material(s, a, p, route, docs, preview=True)
+    result = session_material(s, a, p, route, docs, preview=True, library=library)
     result.update(runtime=route["runtime"], role=docs["Role.md"], memory=docs["Memory.md"],
                   leadership=docs.get("Leadership preferences (generated).md", ""),
                   rules=docs.get("Leader Rules.md", ""))

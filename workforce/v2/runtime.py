@@ -30,7 +30,7 @@ def available(a):
                 and a.get("control", {}).get("mode") == "running")
 
 
-def transition(s, op, d):
+def transition(s, op, d, library=None):
     from network import conversations as c, machines, agent_files, topics, machine_update
     import model
     from . import routing
@@ -181,7 +181,7 @@ def transition(s, op, d):
             return {"discover": route["runtime"]}
         model.validate_host(dict(a["control"], seen=time.time(), **d.get("capabilities", {})), route)
     docs = agent_files.context(s, aid, p["id"] if p else "")
-    info = dict(session_material(s, a, p, route, docs), host_id=host_id)
+    info = dict(session_material(s, a, p, route, docs, library=library), host_id=host_id)
     if restoring:
         return info
     routing.progress(msg,aid,"delivering")

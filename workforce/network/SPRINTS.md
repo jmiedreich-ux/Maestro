@@ -1,5 +1,9 @@
 # Maestro V2 sprint delivery
 
+## Workforce Server 2.23.0
+
+Project context is shared by session introductions, resumed turns and What the agent gets. The Leader can propose an intended design once and set component owners and backups. Existing assignments and explicit overrides remain in place. Read-only lookups use the active conversation's project. Team links to component ownership.
+
 ## Workforce Server 2.22.0
 
 Architecture now starts scans on its own. The map distinguishes committed code, agent observations and intended design. Source evidence includes directional references and scan coverage. Missing evidence in earlier manifests cannot establish deletion. Choose the tracked branch under Scan details. The scanner uses approved GitHub access and never runs project code.
