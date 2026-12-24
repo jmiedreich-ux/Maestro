@@ -198,7 +198,7 @@ window.workspaceUX = (() => {
         row("#library","book-open","Library","Files, skills and components"))}</div></div>`;
   }
 
-  const sections = {conversation:"Chat",assignments:"Work",issues:"Issues",files:"Files",overview:"Overview",
+  const sections = {conversation:"Chat",assignments:"Work",issues:"Work",files:"Files",overview:"Overview",
     roadmap:"Roadmap",team:"Team",decisions:"Decisions",deferred:"Deferred",architecture:"Architecture",settings:"Settings"};
   const areas = {home:"Home",messages:"Chat",projects:"Projects",team:"Workforce",approvals:"Approvals",
     machines:"Machines",library:"Library",memory:"Handbook",activity:"Activity",health:"System Health",settings:"Settings"};
@@ -207,7 +207,7 @@ window.workspaceUX = (() => {
     access:"Source access",leader:"Leader rules",brief:"Brief & team",instructions:"Team instructions",
     receives:"What this agent gets",exceptions:"Work preferences",profile:"Role & memory",model:"Model & tools",
     machine:"Machine settings",usage:"Cloud usage",machines:"Machines & tools",report:"Settings report",lessons:"Guidance",
-    goal:"Objective",notes:"Project notes",role:"Role",memory:"Memory",common:"Common standards",next:"Next sprint",now:"Current",history:"History",backlog:"Backlog","leader-rules":"Leader rules"};
+    goal:"Objective",notes:"Project notes",role:"Role",memory:"Memory",common:"Common standards",next:"Next sprint",now:"Current",history:"Done",backlog:"Backlog","leader-rules":"Leader rules"};
   const agency=()=>[...vals(A),...(state.specialists||[])];
   const friendly=k=>caption[k]||k?.[0]?.toUpperCase()+k?.slice(1).replaceAll("-"," ");
   const activeProject=()=>{
@@ -224,7 +224,7 @@ window.workspaceUX = (() => {
     return r && t && !state.talk.trash?.[r] && t.state!=="Completed" ? "#"+routeFor(r) : "#"+p.id;
   }
   const navTo=(p,k)=>k==="conversation"?conversation(p):"#"+p.id+"/"+k;
-  const branch=(p,k)=>k!=="issues"||githubDesk.repoOf(p);
+  const branch=(p,k)=>k!=="issues";
   function trail(current) {
     const [k,sub,tab,section]=path();
     const p=activeProject(),agent=agency().find(a=>a.id===(k==="team"?sub:k));
@@ -235,7 +235,7 @@ window.workspaceUX = (() => {
       add(p.name,"#"+p.id+"/overview");
       if(k==="messages") add("Chat");
       else if(sub&&sub!=="conversation") {
-        add(sections[sub]||"Chat",navTo(p,sub));
+        add(sections[sub]||"Chat",navTo(p,sub==="issues"?"assignments":sub));
         if((sub==="settings"||sub==="assignments")&&caption[tab])add(caption[tab]);
       }
     } else if(agent) {

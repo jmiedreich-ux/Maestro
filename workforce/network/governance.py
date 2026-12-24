@@ -290,7 +290,7 @@ def plan_version(s, pid):
     ss = book(s)["sprints"].get(pid, {})
     scope = [s["projects"][pid]["lead"], ss.get("current"), ss.get("number")]
     for stage in ("Next sprint", "Backlog"):
-        scope.append([[x.get(k) for k in ("id", "task", "paths", "route", "room", "origin_room")]
+        scope.append([[x.get(k) for k in ("id", "task", "paths", "route", "room", "origin_room", "work_owner")]
                       for x in planned(s, pid, stage)])
     return hashlib.sha256(json.dumps(scope, sort_keys=True).encode()).hexdigest()
 
@@ -323,6 +323,8 @@ def organize(s, p, d):
             check(offset >= 0, "The destination changed. Refresh the plan.")
         ordered[offset:offset] = [x for x in rows if x["id"] in selected]
         for n, x in enumerate(ordered):
+            if x["id"] in selected:
+                x["work_updated"] = time.time()
             x.update(state=target, queue_rank=n)
     log(s, "Plan updated", str(len(ids)) + " · " + target, p["id"])
     return {}
@@ -616,7 +618,8 @@ def finish(s, cohort, message):
                 id=ss["current"],
                 number=ss["number"],
                 at=time.time(),
-                count=len(cohort),
+                count=len(cohort) + sum(v.get("completed_sprint") == ss["current"]
+                                        for v in book(s)["plans"].values()),
                 message=message,
                 disposition=disposition,
                 limitations=notes,
@@ -670,6 +673,13 @@ def action(s, lib, d):
     return result
 
 
+def set_work_owner(s, p, x, owner):
+    check(isinstance(owner, str) and (not owner or
+          (owner in p["team"] and s["agents"].get(owner, {}).get("enabled"))),
+          "Choose an enabled project member.")
+    x["work_owner"] = owner
+
+
 def _owner_action(s, lib, d):
     b = book(s)
     act = d["action"]
@@ -679,6 +689,38 @@ def _owner_action(s, lib, d):
     if act in ("organize", "revise") or "plan_version" in d:
         check(d.get("plan_version") == plan_version(s, pid),
               "The plan changed. Close and reopen it to review the latest work.")
+    if act in ("work_owner", "work_complete", "work_defer"):
+        x = b["plans"].get(d.get("id"))
+        check(p["status"] == "active" and x and x["project"] == pid
+              and d.get("plan_version") == plan_version(s, pid)
+              and x["state"] == d.get("expected") and x["sprint"] == d.get("expected_sprint")
+              and x["state"] in ("Next sprint", "Backlog", "Attention", "Active", "Reviewing"),
+              "Work changed. Reopen the item.")
+        if act == "work_owner":
+            set_work_owner(s, p, x, d["owner"])
+        else:
+            from . import authority
+            previous = x["sprint"]
+            if x["state"] not in ("Next sprint", "Backlog"):
+                check(not previous or (previous == sprint(s, pid)["current"]
+                      and sprint(s, pid)["state"] == "Active"), "This sprint is finishing.")
+            if act == "work_defer":
+                check(x["state"] not in ("Next sprint", "Backlog"), "Choose current work.")
+                authority.defer_work(s, p, x, d["when"], x.get("room") or x.get("origin_room", ""), "Work")
+            else:
+                # A manual completion is never verification or a request to close an issue.
+                check(not x.get("report_pending") and not any(
+                    s["jobs"][key]["state"] in ("running", "queued") for key in x["jobs"]
+                ), "Work is still running. Its history has been preserved.")
+                x.update(state="Completed", disposition="Manual", completed_sprint=previous, sprint="",
+                         receipt="Marked complete by the Captain.", ended=time.time(), reason="")
+                x.pop("needs_decision", None)
+                if previous:
+                    authority.settle_sprint(s, p, x, previous)
+        x["work_updated"] = time.time()
+        log(s, {"work_owner":"Work owner changed", "work_defer":"Work deferred",
+                "work_complete":"Work marked complete"}[act], x["display_title"] if x.get("display_title") else x["task"][:160], pid)
+        return dict(id=x["id"])
     if act == "organize":
         return organize(s, p, d)
     if act == "revise":
@@ -689,6 +731,7 @@ def _owner_action(s, lib, d):
         x["task"] = (issue_objective(task, x["source_repo"], x["source_issue"])
                      if x.get("source_issue") else task)
         x["display_title"] = topics.conversation_title(x["task"], work=True)
+        x["work_updated"] = time.time()
         log(s, "Objective updated", x["task"][:180], pid)
         return {}
     if act == "evaluation":
@@ -739,6 +782,8 @@ def _owner_action(s, lib, d):
             d.get("agent", ""),
             d.get("route", {}),
         )
+        if d.get("work_source") == "form":
+            x["work_source"] = "form"
         if issue is not None:
             x.update(source_issue=issue, source_repo=project_repo(p))
         if single:
@@ -821,6 +866,7 @@ def _owner_action(s, lib, d):
                     launch(s, x)
             else:
                 x["state"] = d["when"]
+                x["work_updated"] = time.time()
                 x.pop("queue_rank", None)
         elif act == "delegate":
             j = s["jobs"].get(d["job"])

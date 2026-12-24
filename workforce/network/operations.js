@@ -108,9 +108,9 @@ window.workforceOps=(()=>{
       note(name(p.lead)+" leads the work and replies in this project conversation.");
     const custom='<div id="op-routes"></div>'+note("A temporary model applies only to this task. Cloud use may be billed.");
     const extras=job?custom:summary("Files and temporary model",(p.repo?field("paths","Files or folders the team can edit, one per line",existing?.paths?.join("\n")||"",true,true)+note("Leave empty for read-only work."):"")+custom);
-    show(job?"Task settings":issue?"Customize issue #"+issue.number:"Add work",'<div class="wk-form">'+setup+extras+'</div>',job?"Apply":"Save",async d=>{
+    show(job?"Task settings":issue?"Customize issue #"+issue.number:"Add work item",'<div class="wk-form">'+setup+extras+'</div>',job?"Apply":"Save",async d=>{
         const data={action:job?"delegate":"plan",id:job?.assignment,job:job?.id,project:p.id,agent:d.agent||p.lead,task:d.task,paths:(d.paths||"").split("\n").map(x=>x.trim()).filter(Boolean),when:d.when};
-        if(!job)Object.assign(data,{room:d.room,plan_version:version});
+        if(!job)Object.assign(data,{room:d.room,plan_version:version,work_source:"form"});
         if(d.choice&&d.choice!=="default"){
           const [runtime,model]=JSON.parse(d.choice);data.route={runtime,model,level:d.level==="default"?"":d.level||""};
         }else if(job?.temporary?.model)data.route={};

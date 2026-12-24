@@ -40,6 +40,7 @@ class Schedule(Request):
     issues: list[Selection] = Field(min_length=1, max_length=50)
     when: Literal["Backlog", "Next sprint", "Current sprint", "Start now"]
     custom: Customize | None = None
+    work_owner: str | None = Field(default=None, max_length=100)
 
 
 class Undo(Request):
@@ -63,6 +64,9 @@ def validate(s, d):
     pid, repo = p["id"], work.project_repo(p)
     check(repo == gh.repository(d["repository"]).casefold(), "The project repository changed. Refresh Issues.")
     check(d["plan_version"] == work.plan_version(s, pid), "Work changed. Refresh and choose the issues again.")
+    if "expected_leader" in d:
+        check(p["lead"] == d["expected_leader"] and (d["when"] in QUEUES or
+              work.sprint(s, pid)["current"] == d["expected_sprint"]), "The sprint or Leader changed.")
     items, dest = d["issues"], d["when"]
     check(len({x["number"] for x in items}) == len(items), "Choose each issue once.")
     check(len(items) == 1 or (d["page"] and not d["custom"]), "Select issues on the same page.")
@@ -162,6 +166,9 @@ def schedule(s, d, issues):
             x.update(room=room, paths=paths, route=custom["route"],
                      task=work.issue_objective(field(custom, "task", 5000), repo, n))
         x.update(source_repo=repo, source_issue=n, issue_reference=src)
+        if d.get("work_owner") is not None:
+            work.set_work_owner(s, p, x, d["work_owner"])
+        x["work_updated"] = time.time()
         if dest in QUEUES:
             if x["id"] not in ranks:
                 order.append(x["id"])
@@ -188,7 +195,7 @@ def schedule(s, d, issues):
     return dict(ids=list(before), token=token, version=work.plan_version(s, pid))
 
 
-EDITABLE = ("state", "queue_rank", "source_repo", "source_issue", "issue_reference",
+EDITABLE = ("work_updated", "work_owner", "state", "queue_rank", "source_repo", "source_issue", "issue_reference",
             "room", "paths", "task", "route")
 
 
@@ -221,6 +228,21 @@ def undo(s, d):
     del b["issue_undo"][pid]
     work.log(s, "Issue scheduling undone", str(len(change["before"])) + " restored", pid)
     return {}
+
+
+def place_created(store, actor, change, receipt):
+    """Re-read and validate the newly created issue through the same scheduling path."""
+    pid = change["work_project"]
+    start = change["work_stage"] == "Current" and not change["work_sprint"]
+    dest = ("Start now" if start else CURRENT) if change["work_stage"] == "Current" else "Next sprint"
+    d = dict(project=pid, repository=change["repository"], page=0, when=dest,
+             plan_version=store.run("ops_snapshot", {})["plan_versions"][pid],
+             issues=[dict(number=receipt["number"], updated=receipt["updated"], assignment="")],
+             expected_leader=actor, expected_sprint=change["work_sprint"],
+             custom=dict(task=change["title"], room="channel."+pid+".general", paths=[], route={}) if start else None)
+    repo = store.run("ops_issue_check", d)
+    items = read_issues(repo, d)
+    return store.run("ops_issue_move", dict(request=d, issues=items))
 
 
 def mount(api, hub):

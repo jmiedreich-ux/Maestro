@@ -549,7 +549,7 @@ window.talk = (() => {
   function mobileLinks(){
     const p=P[projectId];
     if(!p)return "";
-    const tabs=[["assignments","Work"],...(window.githubDesk.repoOf(p)?[["issues","Issues"]]:[]),["files","Files"]];
+    const tabs=[["assignments","Work"],["files","Files"]];
     return '<div class="mc-links ph-links">'+tabs.map(([id,name])=>link(p.id+"/"+id,name)).join("")+
       (route===projectId?'<button data-mc="sections">More</button>':link(p.id,"General"))+'</div>';
   }
@@ -775,7 +775,7 @@ window.talk = (() => {
       ["overview","Overview"],
       ["roadmap", "Roadmap" + count(plansPending(p).length)],
       ["assignments","Work"],
-      ...(issueRepo?[["issues","Issues"]]:[]),
+
       ["decisions", "Decisions"],
       ["team", "Team"],
       ["deferred","Deferred"+count(later().filter(x=>x.project===p.id&&x.attention).length)],
@@ -784,7 +784,7 @@ window.talk = (() => {
       ...(window.maestroSettings.desktop()?[["settings","Settings"]]:[]),
     ];
     const section=tabs.find(([key])=>key===tab)||tabs[0];
-    const nav = tab!=="conversation"?window.workDesk.navigation(p,tabs,tab):
+    const nav = tab!=="conversation"?window.workDesk.navigation(p,tabs,tab==="issues"?"assignments":tab):
       '<div class="mc-sections"><button data-mc="sections" type="button">'+section[1]+'<span aria-hidden="true">⌄</span></button>'+
       link("messages/"+p.lead+"/"+p.id,ico("message-square")+" "+esc(A[p.lead].name))+"</div>"+
       '<div class="tc-tabs mc-project-tabs">' +

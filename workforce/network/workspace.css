@@ -745,3 +745,68 @@ html.ux-ready #view .tc-head .chat-work .dot{background:currentColor}
  html.ux-ready #view .tc-shell .tc-head{min-height:0}
  html.ux-ready #view .tc-shell #tc-log .tc-author b{color:var(--ink)}
 }
+
+/* Project Work. Only the table scrolls horizontally on narrow displays. */
+.work-unified{width:100%;max-width:1320px;margin:0 auto 32px;container-type:inline-size}
+.work-head,.work-controls,.work-stages,.work-controls>div,.work-alert{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+.work-head>div:first-child{margin-right:auto}
+.work-head h2{margin:0 0 3px;font-size:23px;letter-spacing:-.5px}
+.work-head .wk-search{max-width:295px;flex:1 1 200px}
+.work-head .wk-search input[type=search]{border-color:var(--border);background:var(--mc-card)}
+.ux-ready #view .work-head .work-menu>summary{background:var(--ux-accent);padding:10px 16px;color:white;border-radius:9px;font-size:14px}
+.work-stages{margin:19px 0 0;border-bottom:1px solid var(--border);gap:6px}
+.work-stages a{display:flex;align-items:center;gap:8px;padding:10px 13px 13px;text-decoration:none;font-weight:550;color:var(--muted);border-bottom:2px solid transparent}
+.work-stages a span{background:var(--mc-panel);padding:1px 7px;border-radius:7px;font-size:12px;font-variant-numeric:tabular-nums}
+.work-stages a[aria-current]{color:var(--ink);border-color:var(--purple);font-weight:650}
+.work-stages a[aria-current] span{background:var(--ux-soft);color:var(--purple)}
+.work-stages a:hover{color:var(--ink)}
+.work-controls{margin:17px 0}
+.work-controls small{margin-left:auto;font-variant-numeric:tabular-nums}
+.work-controls>div{background:var(--mc-panel);border-radius:9px;padding:3px;gap:2px}
+.ux-ready .work-unified button:not(.primary){color:var(--muted);font-size:13px;background:transparent;border:0;min-height:32px;padding:6px 11px;box-shadow:none;border-radius:7px}
+.ux-ready .work-unified button[aria-pressed=true]:not(.primary){background:var(--mc-card);color:var(--ink);box-shadow:0 1px 3px #0001;font-weight:600}
+.ux-ready .work-unified button:not(.primary):hover{color:var(--ink);background:var(--ux-hover)}
+.work-table{background:var(--mc-card);border-radius:12px;border:1px solid var(--border);overflow-x:auto;scrollbar-width:thin}
+.work-table table{width:100%;border-collapse:collapse;text-align:left;min-width:720px}
+.work-table :is(td,th){padding:13px 14px;vertical-align:middle;border:0;border-bottom:1px solid var(--border);white-space:nowrap;font-size:13px}
+.work-table th{background:var(--ux-hover);color:var(--muted);font-size:12px;font-weight:600}
+.work-table td:first-child{white-space:normal;min-width:230px;width:56%;font-size:14px}
+.work-table td:first-child>div{display:flex;align-items:center;gap:9px}
+.work-table td:first-child a{color:var(--ink);text-decoration:none;font-weight:550;line-height:1.45}
+.work-table td:first-child a:hover{text-decoration:underline}
+.work-table td:last-child{padding:6px 9px}
+.work-table td:nth-child(5),.work-table .dim{color:var(--muted)}
+.work-table tr:last-child td{border-bottom:0}
+.work-table .ux-warning{margin-top:5px}
+.work-source,.work-status{display:inline-flex;align-items:center;color:var(--muted);font-size:12px;font-weight:500;line-height:1.5}
+.work-source{padding:2px 7px;border:1px solid var(--border);border-radius:6px}
+.work-status{border-radius:20px;padding:3px 10px;background:color-mix(in srgb,currentColor 10%,transparent);gap:6px}
+.work-status:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.work-status.blue{color:#225a9c}.work-status.green{color:#15674b}.work-status.amber{color:#914800}
+[data-theme=dark] .work-status.blue{color:#9ecaff}
+[data-theme=dark] .work-status.green{color:#7cdbb4}
+[data-theme=dark] .work-status.amber{color:#ffcb91}
+.ux-ready #view .work-item .work-menu>summary{padding:8px 9px;justify-content:center;letter-spacing:2px;border-radius:7px;color:var(--muted)}
+.work-menu>summary:hover,.work-menu[open]>summary{background:var(--ux-hover)}
+.ux-ready .work-unified .work-menu button:not(.primary){color:var(--ink);min-height:38px;text-align:left;font-size:14px}
+.ux-ready .work-unified .work-table button.work-more{border-top:1px solid var(--border);width:100%;border-radius:0;text-align:left;padding:13px 14px}
+.work-alert,.work-none,.work-older{margin:12px 0;padding:13px 16px;border-radius:10px;background:var(--mc-card);border:1px solid var(--border);color:var(--muted)}
+.work-older summary{font-size:14px;cursor:pointer;font-weight:550;color:var(--ink)}
+.work-older .work-table{margin-top:12px}
+.work-detail>.wk-link{display:inline-flex;margin:0 0 12px}
+@container(max-width:630px){
+ .work-head .wk-search{order:3;flex-basis:100%;max-width:none}
+ .work-stages{gap:2px}
+ .work-stages a{padding:10px 6px;gap:4px;font-size:13px}
+ .work-controls{gap:6px}
+ .work-controls small{margin:0 0 0 auto}
+ .work-table :is(td,th){padding-inline:10px}
+}
+@media(pointer:coarse){
+ .ux-ready #view .work-menu summary,.ux-ready #view .work-unified button:not(.primary){min-height:44px}
+}
+.ux-ready #view .work-stages a{border-radius:0;margin-bottom:-1px}
+.work-item{cursor:pointer}
+.work-item:hover{background:var(--ux-hover)}
+.work-table .work-menu .ux-fly{white-space:normal}
+.work-table .work-menu>summary{min-width:42px}

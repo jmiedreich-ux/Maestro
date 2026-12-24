@@ -12,7 +12,7 @@ Finish each development sprint by pushing the reviewed source to GitHub and upda
 
 The private hub can publish selected application source to the same V2 branch. Its bare Git cache is at `~/.local/share/maestro-network-live/network-sprints.git`. The hub checks the current GitHub branch against the cache and compares only the paths listed in `sprints.py`. If a release was pushed from another checkout, fetch the remote branch and verify ancestry before advancing the cache.
 
-Open the Maestro project → Work → History → Source releases. Inspect the changed files and submit a review. The Captain can inspect each patch and approve one commit. Refresh after an external branch change and reconcile independently before continuing. A failed or interrupted delivery requires checking GitHub before retrying. Compare the remote head, parent and tree before repairing the cache.
+Open the Maestro project → Work → Done → Review records → Source releases. Inspect the changed files and submit a review. The Captain can inspect each patch and approve one commit. Refresh after an external branch change and reconcile independently before continuing. A failed or interrupted delivery requires checking GitHub before retrying. Compare the remote head, parent and tree before repairing the cache.
 
 Restore proposes a new commit of a previous Network tree. It preserves history and changes GitHub source only. It never installs that version, replaces live files or changes the workspace database. The next sprint always reflects the deployed source. Manual issue changes have their own review. Linked assignments use [Leader sign-off](OPERATIONS.md#github-updates-from-the-leader).
 
@@ -122,3 +122,9 @@ Home brings work interruptions, failed replies, agent warnings, approvals and pe
 Settings open on Standards and use visible section lists across workspace, project and profile. Inherited Leadership choices show the effective value. The workspace Chat section controls tool visibility. Machines consolidates host diagnostics. Library groups same-subject files by audience and collection and supports batch review. Activity filters time and type independently.
 
 Fidelity checks used isolated browser sessions with a workspace snapshot, recorded agent events and read-only GitHub issue listings. The Windows Runtime Client and companion remain on 0.9.0.
+
+## Workforce Server 2.20.0
+
+Work combines assignments, chat follow-ups and issues in four stages. Open issues without a current assignment appear in Backlog. The Done count uses active sprint membership. Older work, closed issues and work without a recorded sprint remain separate. Owner changes keep the project Leader in charge of coordination.
+
+Browser review covered every stage in dark and light modes, the Issues filter, narrow layouts, row actions, search and history. Checks used an isolated copy of real workspace data and read-only issue records. No public issue was created or closed during verification. Runtime Client and companion versions are unchanged.

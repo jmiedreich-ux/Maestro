@@ -41,7 +41,10 @@ def send(s, x, event):
 
 def start(s, x):
     x.update(leader_session=True, started=time.time())
-    return send(s, x, x["task"])
+    owner = x.get("work_owner")
+    p = s["projects"][x["project"]]
+    label = s["agents"][owner]["name"] if owner in p["team"] and s["agents"][owner]["enabled"] else ""
+    return send(s, x, ("Work owner: " + label + "\n" if label else "") + x["task"])
 
 
 def dispatch(s, job, *, automatic=False):

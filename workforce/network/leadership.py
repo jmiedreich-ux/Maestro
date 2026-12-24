@@ -390,12 +390,28 @@ def execute(s, actor, scope, actions):
                     == d["repository"].lower(),
                     "Use the repository linked to this project.",
                 )
+            placement = {}
+            if d.get("work_project"):
+                from . import governance
+                target_project = P.get(d["work_project"])
+                check(target_project and target_project["status"] == "active"
+                      and (not scope or scope == target_project["id"])
+                      and target_project["lead"] == actor
+                      and governance.project_repo(target_project) == d["repository"].casefold(),
+                      "Check the selected project and its Leader.")
+                if d["work_stage"] == "Current":
+                    ss = governance.sprint(s, target_project["id"])
+                    check(ss["current"] == d["work_sprint"] and ss["state"] in ("Idle", "Active")
+                          and not governance.book(s)["paused"], "Check the current sprint before starting.")
+                placement = dict(stage=d["work_stage"], project=target_project["name"])
+                if d["work_stage"] == "Current":
+                    placement["starts"] = "Add to this sprint now" if ss["current"] else "Start a sprint now"
             target = d["repository"] + (" #" + d["number"] if d["number"] else "")
             record(
                 op,
                 target,
                 dict(updated=d["updated"]) if d["updated"] else {},
-                dict(action=d["action"], **gh.payload(d)),
+                dict(action=d["action"], **gh.payload(d), **placement),
                 "This will be sent to GitHub under your connected account. Public repositories are visible to everyone.",
                 target,
             )
@@ -624,6 +640,7 @@ def preview(s, actor, scope, proposal):
         if d.get("project")
         and d["project"].casefold() in (p["name"].casefold(), p["id"])
     }
+    project_ids.update(d["work_project"] for d in actions if d.get("work_project"))
     if scope:
         project_ids.add(scope)
     project_state = [
@@ -887,9 +904,17 @@ def mount(api, store, auth):
             )
         except (ValueError, KeyError, TypeError):
             receipt = None
-        return store.run(
+        result = store.run(
             "leader_delivery", dict(id=rid, version=saved["version"], receipt=receipt)
         )
+        if receipt and change.get("work_stage") in ("Current", "Next sprint"):
+            # The external write is final. A scheduling failure must never retry creation.
+            from . import issue_work
+            try:
+                issue_work.place_created(store, saved["leader"], change, receipt)
+            except (ValueError, KeyError, TypeError, OSError, TimeoutError):
+                result["placement_error"] = "Issue created. Check Work before moving it. Do not create it again."
+        return result
 
     @api.get("/leader/lessons/{lid}")
     def lesson(lid: str):

@@ -167,6 +167,7 @@ window.leaderDesk = (() => {
     editing.summary=modal.querySelector('[name="summary"]').value;
     editing.actions=Array.from(modal.querySelectorAll(".lp-editor"),(section,i)=>{
       const old=editing.actions[i], d={op:old.op};
+      if(old.work_project)Object.assign(d,{work_project:old.work_project,work_stage:old.work_stage,work_sprint:old.work_sprint});
       for(const el of section.querySelectorAll('[name]')){
         const k=el.name;
         if(el.disabled||k==="replaceTeam"||k==="team")continue;
@@ -224,6 +225,8 @@ window.leaderDesk = (() => {
     }
     if(op==="reject"||op==="approve"){
       const r=await request("PUT","leader/reviews/"+current.id,{action:op,version:current.version});
+      if(r.actions?.[0]?.op==="github_issue")window.workDesk?.invalidate();
+      if(r.placement_error)toast(r.placement_error);
       await refresh(true);
       if(n===nonce)details(r);
     }

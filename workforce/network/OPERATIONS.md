@@ -1,6 +1,6 @@
 # Workforce Server operations
 
-## Workforce Server 2.19.0
+## Workforce Server 2.20.0
 
 Use **Approvals** for agent requests, proposals and milestones. In **Library → Pending**, use Select pending to include every pending file matching the filters. Review selected opens a read-only preview until you check files and choose Publish checked files. Only one version of a file can be published per batch. If a file has changed, review it individually. A failed batch stops at the first error and reports how many files were published.
 
@@ -54,7 +54,7 @@ Requests run outside the workspace database. Closing writing help discards the p
 
 ### Schedule GitHub issues
 
-Open a project’s **Issues** on a phone or desktop. Choose **Schedule** on the list or issue page. Select the existing destination to move planned work. Use **Select** to choose several open issues. **Select all** covers schedulable rows on the filtered page. Filtering removes hidden selections. Each issue has one assignment. Moving a planned issue preserves its objective, conversation, scope and model.
+Open **Work → Backlog → Issues** to see unscheduled issues. Use a row menu to move work. Use **Select** to move several issues from the same source page. A linked assignment keeps its original objective, conversation, scope and model when moved between planned stages.
 
 **Backlog** saves for later. **Next sprint** waits for the Captain to start the sprint. **Undo** in the confirmation restores the last planning change, including queue order, while the plan is unchanged. **Current sprint** is available during an active sprint and sends only the selected items to its Leader immediately. A dispatched assignment cannot be recalled with Undo. Started issues link to their work. To adjust an individual issue before dispatch, choose **Customize assignment**.
 
@@ -68,15 +68,15 @@ Choose **Schedule** on an issue to link it to an assignment. The project Leader 
 - To close the issue, the Leader accepts the result and records what was checked and what passed. The assignment must finish. For signed source changes, publication must succeed and GitHub must confirm the commit. The Leader can provide a full commit SHA for a direct delivery. The issue gets a resolution and a link to the verified revision when one applies.
 - A limited result, deferred work, outstanding verification or local-only code stays open. A teammate’s report alone cannot close an issue. An issue already closed on GitHub is left alone.
 
-**Work** shows the current GitHub state and any pending update. **Issues** refreshes while open. If someone changes the title or description during work, the Leader’s original decision cannot close that changed request. Revisit the new scope in Issues. A manual close or reopen on GitHub never changes the assignment history.
+Work refreshes issues while open. An issue changed during work requires a new scope check. Closing an issue does not retroactively verify an assignment. Find closed issues under **Done**.
 
 Only the Leader’s separate public note, a short status, a published commit when applicable and an opaque retry marker go into the GitHub comment. Keep private evidence and internal details in the summary and verification fields. If the public note is absent or looks sensitive, the server uses the status alone. The server saves pending updates with the assignment, checks the linked repository and issue again, and retries interrupted updates without repeating an acknowledged comment. No older assignments are replayed.
 
 ### Plan a sprint
 
-**Work** opens the visual queue. Select a column heading to work with the whole list. **Backlog** and **Next sprint** accept drag and drop and have buttons for moving work. **Current** and **Done** reflect assignment status. A GitHub issue can stay open throughout these stages. A stopped attempt appears separately from the assignment's review status.
+Work opens on Current. Use Add for a work item or issue. The row menu changes stage or owner. A stopped attempt appears separately from the assignment’s status. Running tasks must finish before deferral or manual completion.
 
-Search applies to the current project’s queue and stage lists. When filtering hides planned items, the review button states the full count. A sprint always starts with the whole reviewed plan. On narrow screens, Add work follows the selected Backlog or Next sprint stage. The form never defaults to starting work immediately.
+Search by title, owner or issue number. The sprint review includes the whole plan. The Done count covers this sprint only. Older work and closed issues remain searchable. Both creation forms default to Backlog.
 
 In the project, open **Work → Next sprint**. Add an objective or select items in **Backlog** and move them to the next sprint. Use the position controls to order work. **Review & start** shows the queue and asks whether to continue after this sprint. The default is to stop and report. An open sprint stays separate while you plan the next one. **Start now** sends only the selected assignment to the Leader.
 

@@ -63,6 +63,74 @@ def offer(s, p, r, m, actor, ctx):
     ctx["project_work"] = record
 
 
+def defer_work(trial, p, x, when, r, source):
+    from . import leader_session as session
+
+    check(when in ("Next sprint", "Backlog"), "Choose a planned stage.")
+    check(
+        x["state"] in ("Active", "Reviewing", "Attention", "Next sprint", "Backlog")
+        and not x.get("report_pending")
+        and not any(
+            j["state"] in ("running", "queued") for j in session.jobs(trial, x)
+        ),
+        "Work is still running. Its history has been preserved.",
+    )
+    previous = x["sprint"]
+    x.setdefault("deferrals", []).append(
+        dict(
+            at=time.time(),
+            state=x["state"],
+            reason=x["reason"],
+            sprint=previous,
+            room=r,
+            source=source,
+            jobs=list(x["jobs"]),
+        )
+    )
+    x.update(
+        state=when,
+        sprint="",
+        reason="",
+        origin_room=r,
+        room="",
+        progress=time.time(),
+    )
+    for key_to_clear in (
+        "leader_signoff",
+        "merge",
+        "publication",
+        "needs_decision",
+    ):
+        x.pop(key_to_clear, None)
+    if previous:
+        settle_sprint(trial, p, x, previous)
+
+
+def settle_sprint(trial, p, x, previous):
+    from . import governance as g
+    work = ops.book(trial)
+    ss = g.sprint(trial, p["id"])
+    remaining = [w for w in work["plans"].values() if w["sprint"] == previous]
+    manual = [w for w in work["plans"].values() if w.get("completed_sprint") == previous]
+    if ss["current"] == previous and not remaining:
+        ss["history"].append(
+            dict(
+                id=previous,
+                number=ss["number"],
+                state="Completed" if manual else "Deferred",
+                count=len(manual) or 1,
+                disposition="Manual" if manual else "Deferred",
+                limitations=[],
+                at=time.time(),
+                message="Marked complete by the Captain." if manual else "Work deferred",
+                assignments=[v["id"] for v in manual] or [x["id"]],
+            )
+        )
+        ss.update(current="", state="Idle", continuation=0, publish=False)
+    elif remaining and all(w["state"] == "Reviewed" for w in remaining):
+        g.complete(trial, remaining[0])
+
+
 def apply(s, p, r, m, actor, request):
     """Validate capability, sender, scope and revision before committing any side effect."""
     from . import governance as g, leader_session as session, settings_files as settings
@@ -138,61 +206,7 @@ def apply(s, p, r, m, actor, request):
     when = request.get("when", "Next sprint")
     check(when in ("Next sprint", "Backlog"), "Unknown work queue.")
     if op == "defer":
-        check(
-            x["state"] in ("Active", "Reviewing", "Attention", "Next sprint", "Backlog")
-            and not x.get("report_pending")
-            and not any(
-                j["state"] in ("running", "queued") for j in session.jobs(trial, x)
-            ),
-            "Work is still running. Its history has been preserved.",
-        )
-        previous = x["sprint"]
-        x.setdefault("deferrals", []).append(
-            dict(
-                at=time.time(),
-                state=x["state"],
-                reason=x["reason"],
-                sprint=previous,
-                room=r,
-                source=m["id"],
-                jobs=list(x["jobs"]),
-            )
-        )
-        x.update(
-            state=when,
-            sprint="",
-            reason="",
-            origin_room=r,
-            room="",
-            progress=time.time(),
-        )
-        for key_to_clear in (
-            "leader_signoff",
-            "merge",
-            "publication",
-            "needs_decision",
-        ):
-            x.pop(key_to_clear, None)
-        if previous:
-            ss = g.sprint(trial, p["id"])
-            remaining = [w for w in work["plans"].values() if w["sprint"] == previous]
-            if ss["current"] == previous and not remaining:
-                ss["history"].append(
-                    dict(
-                        id=previous,
-                        number=ss["number"],
-                        state="Deferred",
-                        count=1,
-                        disposition="Deferred",
-                        limitations=[],
-                        at=time.time(),
-                        message="Work deferred",
-                        assignments=[key],
-                    )
-                )
-                ss.update(current="", state="Idle", continuation=0, publish=False)
-            elif remaining and all(w["state"] == "Reviewed" for w in remaining):
-                g.complete(trial, remaining[0])
+        defer_work(trial, p, x, when, r, m["id"])
         result = "Moved to " + when + "."
     elif op in ("schedule", "begin"):
         task = field(request, "objective", 6000)

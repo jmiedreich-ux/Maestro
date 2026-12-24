@@ -1,4 +1,4 @@
-# Maestro Workforce Server 2.19.0
+# Maestro Workforce Server 2.20.0
 
 ## Pick up work
 
@@ -62,13 +62,13 @@ Writing help is available for editable Markdown, project instructions and notes,
 
 ## Project work
 
-Open **Work** for a visual queue. Choose **Add work** to save an idea in **Backlog**. Move it to **Next sprint** to put it in the plan. **Current** shows work that has started, including work outside the sprint. **Done** opens the history of completed assignments, sprints and reviews. Open a card for its objective, conversation and execution history.
+Open **Work** for Current, Next sprint, Backlog and Done. Use **Add** to create a work item or issue. Both default to Backlog. Use **Issues** or **From chat** to narrow any stage. Search by task, owner or issue number. On a narrow screen, scroll the list horizontally to see the remaining columns.
 
-On desktop, drag cards to reorder them or move them between Backlog and Next sprint. On a phone, swipe between columns or tap a stage at the top. Each planned card also has a move button. Starting work takes a separate action.
+Open a title for details or use its row menu to change responsibility or move work. The Leader continues to coordinate the team. Select several planned items to move them together. Current starts work immediately after confirmation. **Next sprint → Review & start** reviews the entire plan, even if a filter is active.
 
-In **Issues**, choose **Schedule** beside an open issue, or use **Select** to schedule several together. Pick **Backlog** to save work for later or **Next sprint** to plan it. **Current sprint** sends the work immediately to the project Leader when a sprint is active. Scheduling leaves the GitHub issues open. Once the Leader verifies the outcome, Maestro posts a resolution and closes each completed issue. Partial or blocked work stays open. [Follow an issue through completion](network/OPERATIONS.md#github-updates-from-the-leader).
+An open issue starts in Backlog and keeps its number when scheduled. The issue page links to the source and lets you customize the assignment. The Leader can [close verified issues](network/OPERATIONS.md#github-updates-from-the-leader). A manual completion records the Captain’s decision without claiming verification. An open issue still needing work remains in Backlog.
 
-Select a planned issue’s destination to move it again. **Customize assignment** lets you change the objective, conversation, editable files and temporary model. Open **Work** to see the linked issue and the description and comments captured when scheduled.
+Done counts only completed assignments in the active sprint. Expand earlier sprints, work completed outside a sprint, closed issues or review records to see history. Searching Done opens the matching groups.
 
 ## Workspace settings and health
 

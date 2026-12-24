@@ -4,21 +4,6 @@ window.workDesk=(()=>{
   const pending={next:"Next sprint",backlog:"Backlog"};
   const prefs=new Map(),searches=new Map();
   const query=p=>searches.get(p.id)||"";
-  function search(p,value){
-    searches.set(p.id,value);
-    for(const tab of ["queue",...Object.keys(scopes)]){
-      const v=view(p,tab);
-      v.offset=0;
-      if(tab==="queue")v.tops={};
-    }
-  }
-  function matches(p,list){
-    const q=query(p).trim().toLowerCase();
-    return q?list.filter(x=>describe(x).includes(q)):list;
-  }
-  function startLabel(p,list){
-    return matches(p,list).length<list.length?"Review all "+list.length:"Review & start";
-  }
   const ops=()=>state.operations;
   const plans=p=>Object.values(ops().plans).filter(x=>x.project===p.id);
   const sprint=p=>ops().sprints[p.id]||{number:0,history:[]};
@@ -70,7 +55,7 @@ window.workDesk=(()=>{
   }
   function navigation(p,tabs,active,tools=""){
     const compact=matchMedia("(max-width:800px)").matches;
-    const main=compact?["overview","conversation","assignments"]:["overview","conversation","assignments","issues","files","settings"];
+    const main=compact?["overview","conversation","assignments"]:["overview","conversation","assignments","files","settings"];
     const url=k=>k==="conversation"?workspaceUX.conversation(p):"#"+p.id+"/"+k;
     const links=main.filter(id=>tabs.some(([key])=>key===id)).map(id=>{
       const name=({overview:"Overview",conversation:"Chat",assignments:"Work",issues:"Issues",files:"Files",settings:"Project settings"})[id];
@@ -93,172 +78,6 @@ window.workDesk=(()=>{
     const active=x?group(x):"";
     return '<div class="wk-life"><b>'+(x?"In Work":"Not yet in Work")+'</b><div>'+
       steps.map(([key,label])=>'<span '+(active===key?'aria-current="step"':'')+'>'+label+'</span>').join("")+'</div></div>';
-  }
-  function queueCard(p,x,tab,n){
-    const movable=p.status==="active"&&!!pending[tab];
-    const next=tab==="next",tag=x.source_issue?"GitHub #"+x.source_issue:roomOf(x)?"From chat":"Assignment";
-    const first=jobs(x).at(-1);
-    const extra=tab==="now"&&workspaceUX.attempt(x)==="Stopped"?"Last attempt stopped":"";
-    const label=extra||status(x);
-    return '<article class="wk-card" data-card="'+esc(x.id)+'" data-stable="card-'+esc(x.id)+'"'+
-      (movable?' draggable="true"':'')+'><a draggable="false" href="'+url(x)+'">'+
-      (extra||label==="Blocked"?workspaceUX.warning(label):pill(label))+'<b title="'+esc(workspaceUX.clean(x.task))+'">'+esc(titleOf(x))+'</b>'+small(tag+" · "+(A[first?.agent]?.name||leader(p)))+'</a>'+
-      (movable?button("shift",next?"← Backlog":"Next sprint →",x.id,"link"):"")+'</article>';
-  }
-  function initialLane(p) {
-    return rows(p,"now").length?"now":rows(p,"next").length?"next":"backlog";
-  }
-  function queue(p){
-    const v=view(p,"queue"),ss=sprint(p),q=query(p).trim(),can=p.status==="active";
-    const labels={backlog:"Saved for later",next:"Plan sprint "+((ss.number||0)+1),
-      now:ss.current?"Sprint "+ss.number:"No active sprint",history:"History & reviews"};
-    const empty={backlog:"Save an idea here.",next:"Move work here to plan your sprint.",now:"No current work.",history:"Completed work appears here."};
-    const lists=steps.map(([key])=>rows(p,key));
-    const filtered=lists.map(list=>matches(p,list));
-    const nav=steps.map(([key,label],i)=>'<button data-work="lane" data-key="'+key+'" type="button" aria-pressed="'+((v.lane||initialLane(p))===key)+'">'+
-      label+'<span>'+filtered[i].length+'</span></button>').join("");
-    const columns=steps.map(([key,label],i)=>{
-      const list=lists[i],shown=filtered[i];
-      const cards=shown.map(x=>queueCard(p,x,key,list.indexOf(x))).join("");
-      const start=key==="next"&&list.length&&can&&!ss.current?button("start",startLabel(p,list),"","link"):"";
-      return '<section class="wk-lane" data-lane="'+key+'" aria-label="'+label+'"><a class="wk-lane-head" title="Open '+label+' work" href="'+path(p.id,key)+'">'+
-        '<span>'+label+'<b>'+(q?shown.length+" of "+list.length:list.length)+'</b>'+ico("chevron-right")+'</span>'+small(labels[key])+'</a>'+start+
-        '<div class="wk-cards" data-stable="lane-'+key+'">'+(cards||'<div class="wk-blank">'+(q?"No matches":empty[key])+'</div>')+'</div></section>';
-    });
-    return '<section class="wk-board wk-visual"><div class="wk-queue-head"><h2>Work</h2>'+
-      searchBox(query(p),"Find work, agent or issue #")+(can?button("add","Add work","","primary"):"")+'</div>'+
-      '<div class="wk-jump" role="group" aria-label="Show a stage">'+nav+'</div>'+
-      '<div class="wk-lanes" data-stable="queue-'+esc(p.id)+'">'+columns.join("")+'</div></section>';
-  }
-  function showLane(key){
-    const row=$(".wk-lanes"),lane=row?.querySelector('[data-lane="'+key+'"]');
-    if(!lane)return;
-    row.scrollLeft=lane.offsetLeft;
-    selectLane(row);
-  }
-  function selectLane(row){
-    if(!P[route]||row.scrollWidth<=row.clientWidth)return;
-    const lane=[...row.children].reduce((a,b)=>Math.abs(b.offsetLeft-row.scrollLeft)<Math.abs(a.offsetLeft-row.scrollLeft)?b:a);
-    const key=lane.dataset.lane;
-    view(P[route],"queue").lane=key;
-    for(const b of document.querySelectorAll(".wk-jump button"))b.setAttribute("aria-pressed",String(b.dataset.key===key));
-  }
-  async function shift(p,x,to,version,before){
-    const from=group(x);
-    if(!pending[from]||!pending[to]||before===x.id)return;
-    let ids=[x.id];
-    if(from===to){
-      ids=rows(p,from).map(row=>row.id).filter(id=>id!==x.id);
-      ids.splice(before?ids.indexOf(before):ids.length,0,x.id);
-    }
-    await mutate(p,{action:"organize",stage:pending[from],target:pending[to],ids,before},version);
-    toast(from===to?"Order saved.":"Moved to "+pending[to].toLowerCase()+".");
-  }
-  let drag;
-  document.addEventListener("dragstart",e=>{
-    const card=e.target.closest('.wk-card[draggable="true"]');
-    if(!card||!P[route])return;
-    drag={project:route,item:ops().plans[card.dataset.card],version:ops().plan_versions[route]};
-    e.dataTransfer.effectAllowed="move";
-    e.dataTransfer.setData("text/plain",card.dataset.card);
-  });
-  function clearDrop(){
-    document.querySelectorAll(".wk-drop").forEach(el=>el.classList.remove("wk-drop"));
-  }
-  function dropTarget(e){
-    const lane=e.target.closest(".wk-lane");
-    if(!drag||route!==drag.project||!pending[lane?.dataset.lane])return;
-    const cards=lane.querySelector(".wk-cards");
-    const before=[...cards.querySelectorAll(".wk-card")].find(c=>{
-      const rect=c.getBoundingClientRect();
-      return c.dataset.card!==drag.item.id&&e.clientY<rect.top+rect.height/2;
-    });
-    return {cards,before,to:lane.dataset.lane};
-  }
-  document.addEventListener("dragover",e=>{
-    if(!drag)return;
-    clearDrop();
-    const d=dropTarget(e);
-    if(d){
-      e.preventDefault();
-      (d.before||d.cards).classList.add("wk-drop");
-    }
-  });
-  document.addEventListener("dragend",()=>{drag=null;clearDrop();});
-  document.addEventListener("drop",e=>{
-    if(!drag)return;
-    const d=dropTarget(e),source=drag;
-    drag=null;clearDrop();
-    if(!d)return;
-    e.preventDefault();
-    shift(P[route],source.item,d.to,source.version,d.before?.dataset.card).catch(err=>toast(err.message));
-  });
-  function tabs(p,tab){
-    return '<div class="wk-tabs" role="navigation" aria-label="Work">'+link(path(p.id,"queue"),"Queue","wk-home")+Object.entries(scopes).map(([id,label])=>{
-      const n=matches(p,rows(p,id)).length;
-      return '<a href="'+path(p.id,id)+'" '+(id===tab?'aria-current="page"':'')+'>'+label+
-        (query(p).trim()||n&&id!=="history"?'<span>'+n+'</span>':"")+'</a>';
-    }).join("")+'</div>';
-  }
-  function header(p,tab,list){
-    const ss=sprint(p),active=!!ss.current,can=p.status==="active",planned=rows(p,"next");
-    const current=list.filter(x=>active&&x.sprint===ss.current);
-    let title=scopes[tab],info="",tools="",secondary="";
-    if(tab==="now"){
-      title=active?"Sprint "+ss.number:list.length?"Current work":"No active sprint";
-      const counts=new Map();
-      for(const item of current)counts.set(status(item),(counts.get(status(item))||0)+1);
-      const summary=[...counts].map(([k,n])=>n+" "+k.toLowerCase()).join(" · ");
-      info=active?[summary||ss.display||ss.state,ss.started?"Started "+stamp(ss.started):""].filter(Boolean).join(" · "):
-        list.length?"These assignments are running outside a sprint.":planned.length?planned.length+" planned for the next sprint. Review the list before starting.":"Plan the next sprint or save an idea for later.";
-      if(active){
-        tools+=op("sprintHistory","Sprint details",ss.current);
-        secondary=ss.continuation?'<div class="wk-notice">'+esc(ss.continuation<0?"Continues while planned work remains.":"Additional sprints approved · "+ss.continuation)+
-          op("stopAfter","Stop after this sprint",p.id)+'</div>':"";
-      }else tools+=link(path(p.id,"next"),"Review plan");
-    }else if(tab==="next"){
-      title="Plan sprint "+((ss.number||0)+1);
-      info=active?"Sprint "+ss.number+" is still open. Arrange the next sprint here.":leader(p)+" receives the work in this queue when you start the sprint.";
-      if(active)tools+=link(path(p.id,"now"),"View sprint "+ss.number);
-      else if(can&&list.length)tools+=button("start",startLabel(p,list),"","primary");
-      const reminders=window.talk.sprintNotice(p.id);
-      if(reminders)secondary='<div class="wk-notice">'+link("#"+p.id+"/deferred","Review saved reminders")+" · These are separate from the queue.</div>";
-    }else if(tab==="backlog"){
-      info="Saved for later. Move an item to Next sprint when you want to include it.";
-      tools+=link(path(p.id,"next"),"View plan");
-    }else{
-      info="Past sprints, completed assignments and review records.";
-      if(window.githubDesk.repoOf(p)?.toLowerCase()==="maestro")tools+=link("#"+p.id+"/issues/sprint","Source releases");
-    }
-    if(can&&tab!=="history")tools+=button("add","Add work","",tools.includes('class="primary"')?"":"primary");
-    return '<div class="wk-heading"><div><h2>'+esc(title)+'</h2>'+small(info)+'</div><div class="wk-actions">'+tools+'</div></div>'+secondary;
-  }
-  function record(p,x,i,chosen,v,tab){
-    const team=[...new Set(jobs(x).map(j=>A[j.agent]?.name).filter(Boolean))];
-    const meta=[x.source_issue?"#"+x.source_issue:"",tab==="now"?status(x):"",...(team.length?team:[leader(p)])].filter(Boolean);
-    const content=(pending[tab]?'<span class="wk-pos">'+(i+1)+'</span>':"")+
-      '<span class="wk-subject"><b title="'+esc(workspaceUX.clean(x.task))+'">'+esc(titleOf(x))+'</b>'+'<small>'+esc(meta.join(" · "))+" · "+workspaceUX.when(x.ended||x.created)+'</small></span>';
-    if(v.selecting)return '<label class="wk-record"><input type="checkbox" data-pick="'+esc(x.id)+'" '+(v.picks.has(x.id)?"checked":"")+'>'+content+'</label>';
-    return '<a class="wk-record" data-stable="'+esc(x.id)+'" href="'+url(x)+'" '+(chosen===x?'aria-current="true"':'')+'>'+content+ico("chevron-right")+'</a>';
-  }
-  function listPane(p,tab,list,shown,chosen,v){
-    const plan=!!pending[tab]&&p.status==="active";
-    const tools='<div class="wk-controls">'+searchBox(query(p),"Find work, agent or issue #")+
-      (plan?button("multi",v.selecting?"Cancel":"Select","","link"):"")+'</div>';
-    const allShown=shown.length&&shown.every(x=>v.picks.has(x.id));
-    const multiple=v.selecting?'<div class="wk-bulk">'+button("all",allShown?"Clear visible":"Select visible","","link")+small(v.picks.size+" selected")+
-      (v.picks.size?button("transfer",tab==="next"?"To backlog":"To next sprint","","primary"):"")+'</div>':"";
-    let previous="";
-    const ss=sprint(p);
-    const body=shown.map(x=>{
-      const section=tab==="now"&&ss.current&&x.sprint!==ss.current?"Outside this sprint":"";
-      const divider=section&&section!==previous?'<h4>'+section+'</h4>':"";
-      previous=section;
-      return divider+record(p,x,list.indexOf(x),chosen,v,tab);
-    }).join("");
-    const summary=query(p).trim()?'<small class="wk-matches" role="status">'+shown.length+' of '+list.length+' matching</small>':"";
-    return '<section class="wk-list">'+tools+summary+multiple+'<div class="wk-scroll">'+
-      (body||'<p class="wk-empty">No matches. Try another title, issue number or agent.</p>')+'</div></section>';
   }
   function references(p,x){
     const room=roomOf(x),links=[];
@@ -298,7 +117,7 @@ window.workDesk=(()=>{
       small([workspaceUX.model(j.engine?.model),j.engine?.level].filter(Boolean).join(" · "))+(j.artifact?.commit?'<details><summary>Revision</summary>'+esc(j.artifact.commit)+'</details>':"")+
       (active&&tab==="now"&&!j.planning&&["queued","attention"].includes(j.state)?op("delegate","Task settings",j.id):"")+'</div>').join("");
     return '<article class="wk-detail" data-stable="'+esc(x.id)+'"><div class="wk-detail-top">'+
-      (tab==="now"&&list.length===1&&!query(p).trim()?"":link(path(p.id,tab),"‹ Back to list","wk-back"))+(planning?small("Position "+(index+1)+" of "+list.length):badge(x))+small("Leader · "+leader(p))+'</div>'+toolbar+
+      ("")+(planning?small("Position "+(index+1)+" of "+list.length):badge(x))+small("Leader · "+leader(p))+'</div>'+toolbar+
       references(p,x)+(tab==="now"?context:"")+'<h4>Objective</h4>'+window.maestroSettings.prose(objective(x))+order+
       (x.route?.model?small("Temporary model · "+workspaceUX.model(x.route.model)):"")+(tab==="history"?context:"")+activity+
       '<div class="wk-actions">'+(stopped?"":historyLink)+
@@ -317,25 +136,263 @@ window.workDesk=(()=>{
         reviews.map(v=>op("reviewHistory",v.kind+" · "+stamp(v.at)+" · "+v.status,v.id)).join("")+'</details>':"")+
       (older.length?'<details class="wk-extra" data-stable="older"><summary>Earlier tasks · '+older.length+'</summary>'+jobRows(older)+'</details>':"");
   }
-  function board(p){
-    const id=location.hash.split("/")[3],selected=plans(p).find(x=>x.id===id);
-    const tab=scope();
-    if(tab==="queue")return queue(p);
-    const list=rows(p,tab),v=view(p,tab);
-    for(const key of v.picks)if(!list.some(x=>x.id===key))v.picks.delete(key);
-    if(selected&&!matches(p,[selected]).length)search(p,"");
-    const shown=matches(p,list);
-    const chosen=selected&&shown.includes(selected)?selected:shown[0];
-    const single=tab==="now"&&list.length===1&&!query(p).trim();
-    const mobile=!!selected&&!v.selecting&&!single;
-    const none={now:"No assignments in progress.",next:"The queue is empty. Add work here or choose items from the backlog.",
-      backlog:"No unscheduled work. Save an idea here when you want to revisit it.",history:"No completed assignments yet."};
-    const prompt=tab==="next"?link(path(p.id,"backlog"),"Browse backlog"):tab==="now"?link("#"+p.id,"Open conversation"):"";
-    const panel=single?'<div class="wk-single">'+detail(p,list[0],tab,list)+'</div>':list.length||query(p).trim()?'<div class="wk-split'+(!chosen||v.selecting?" wk-only":"")+'">'+listPane(p,tab,list,shown,chosen,v)+
-      (!v.selecting?detail(p,chosen,tab,list):"")+'</div>':'<div class="wk-empty">'+esc(none[tab])+prompt+'</div>';
-    return '<section class="wk-board'+(mobile?" wk-focus":"")+'">'+tabs(p,tab)+header(p,tab,list)+
-      (tab==="history"?archive(p):"")+panel+'</section>';
+  // Merge assignments with issue records at read time. A repository lookup never creates work.
+  const stages={now:"Current",next:"Next sprint",backlog:"Backlog",history:"Done"};
+  const caches=new Map();
+  const stage=()=>scope()==="queue"?"now":scope();
+  const filters=p=>view(p,"unified");
+  const feedKey=p=>p.id+"|"+p.repo;
+  function feed(p,force=false){
+    const key=feedKey(p),repo=githubDesk.repoOf(p);
+    if(!repo)return {items:[],status:"none"};
+    if(!caches.has(key))caches.set(key,{items:[],status:"loading",closed:[],closedStatus:"idle"});
+    const f=caches.get(key);
+    async function read(stateName){
+      const open=stateName==="open",statusKey=open?"status":"closedStatus",at=open?"at":"closedAt";
+      if(f[at]&&!force&&Date.now()-f[at]<60000||f[statusKey]==="busy")return;
+      f[statusKey]="busy";
+      try{
+        const items=new Map(),base="github/repos/"+encodeURIComponent(repo)+"/issues/"+stateName+"/";
+        for(let i=1;i<=10000;i++){
+          const data=await window.maestroNetwork.request("GET",base+i);
+          for(const row of data.items)items.set(row.number,{...row,page:i});
+          if(!data.more)break;
+          if(i===10000)throw Error("Incomplete issue list");
+        }
+        f[open?"items":"closed"]=[...items.values()];
+        f[statusKey]="ready";
+      }catch{f[statusKey]="failed";}
+      f[at]=Date.now();
+      if(route===p.id&&document.querySelector(".work-unified"))paint();
+    }
+    read("open");
+    if(stage()==="history"||query(p).trim())read("closed");
+    return f;
   }
+  setInterval(()=>{
+    if(!document.hidden&&document.querySelector(".work-unified")&&P[route]&&!modal.open)feed(P[route]);
+  },15000);
+  const ownerOf=x=>x?.work_owner??x?.agent;
+  function makeRows(p,f){
+    const ss=sprint(p),repo=githubDesk.repoOf(p)?.toLowerCase(),out=[],linked=new Set();
+    const issues=new Map((f.closed||[]).concat(f.items).map(i=>[i.number,i]));
+    const history=new Map((ss.history||[]).map(v=>[v.id,v]));
+    function append(x,i,tab,n){
+      const owner=A[ownerOf(x)]?.name||"Unassigned";
+      const title=x?objective(x):i.title,tag=n?"#"+n:x?.work_source==="form"?"Assignment":roomOf(x)?"From chat":"Assignment";
+      const at=Math.max(Date.parse(i?.updated)||0,1000*Math.max(x?.ended||0,x?.work_updated||0,x?.progress||0,x?.created||0,...(x?jobs(x).map(j=>j.ended||j.started||j.created||0):[])));
+      const sid=x?.completed_sprint||x?.sprint;
+      const earlier=tab!=="history"?"":!x?"Closed issues":sid&&sid===ss.current?"":history.has(sid)?"Sprint "+history.get(sid).number:sid?"Earlier sprints":"Completed outside a sprint";
+      out.push({x,i,n,owner,tag,at,tab,title,earlier,key:x?x.id:"issue-"+n,
+        source:n?"issue":tag==="Assignment"?"assignment":"chat",
+        href:x?url(x):"#"+p.id+"/issues/issue/"+n});
+    }
+    for(const tab of Object.keys(stages)){
+      for(const x of rows(p,tab)){
+        const legacy=!x.source_issue&&x.task.match(/github\.com\/jmiedreich-ux\/([^/\s]+)\/issues\/(\d+)\b/i);
+        const n=x.source_issue||Number(legacy?.[2])||0;
+        const same=n&&(x.source_repo||"jmiedreich-ux/"+legacy?.[1]).toLowerCase()==="jmiedreich-ux/"+repo;
+        const i=same?issues.get(n):null;
+        // Reopened issues return to Backlog. Previous attempts remain in history.
+        const reopened=i?.state==="open"&&tab==="history"&&!x.issue_sync?.pending;
+        if(same&&!reopened)linked.add(n);
+        append(x,reopened?null:i,tab,n);
+      }
+    }
+    for(const i of issues.values())if(!linked.has(i.number))append(null,i,i.state==="open"?"backlog":"history",i.number);
+    return out;
+  }
+  const ctl=(act,label,key="",cls="")=>'<button type="button" class="'+cls+'" data-list-action="'+act+'" data-key="'+esc(key)+'">'+esc(label)+'</button>';
+  const pop=(name,face,html,id)=>'<details class="ux-tools work-menu" data-stable="menu-'+esc(id)+'"><summary aria-label="'+esc(name)+'" title="'+esc(name)+'">'+face+'</summary><div class="ux-fly">'+html+'</div></details>';
+  function rowMenu(p,r){
+    const {x,i,key,tab}=r;
+    let html=link(r.href,"Open","");
+    if(p.status==="active"){
+      if(tab!=="history"&&(!x||pending[tab]||["Active","Reviewing","Attention"].includes(x.state))){
+        for(const dest of ["now","next","backlog"])if(dest!==tab)html+=ctl("move-"+dest,"Move to "+stages[dest],key);
+        html+=ctl("owner","Assign owner",key);
+        html+=x?ctl("complete","Mark complete",key):ctl("close","Close issue",key);
+      }else if(!x&&i)html+=ctl("reopen","Reopen issue",key);
+    }
+    return pop("Actions for "+r.title,"•••",html,key);
+  }
+  function item(p,r,v){
+    const {x,n,tag,tab,title,owner,at,key}=r;
+    const label=tab==="backlog"?"Not scheduled":tab==="next"?"Planned":tab==="history"?(x?"Complete":"Closed"):status(x);
+    const warn=tab==="now"&&(workspaceUX.attempt(x)==="Stopped"?"Last attempt stopped":label==="Blocked"?"Blocked":"");
+    const tone=warn&&label==="Blocked"?"amber":tab==="now"?"blue":tab==="history"&&x?"green":"grey";
+    const full=title.replace(/github/ig,"repository");
+    const subject=(x?.display_title||workspaceUX.subject(full)).replace(/github/ig,"repository");
+    const words=subject.replace(/…$|\.{3}$/,"").trim().split(/\s+/);
+    if(words.length<3)words.push(...(words.length===1?["work","item"]:["update"]));
+    const short=words.slice(0,7).join(" ")+(words.length>7||/…$|\.{3}$/.test(subject)?"…":"");
+    const time=at?new Date(at).toLocaleDateString(undefined,{month:"short",day:"numeric"}):"—";
+    const pick=v.selecting&&bulkEligible(r)?'<input type="checkbox" data-work-pick="'+esc(key)+'" aria-label="Select '+esc(short)+'" '+(v.picks.has(key)?"checked":"")+'>':"";
+    return '<tr class="work-item" data-stable="item-'+esc(key)+'"><td><div>'+pick+'<a title="'+esc(full)+'" href="'+esc(r.href)+'">'+esc(short)+'</a></div>'+
+      (warn?workspaceUX.warning(warn):"")+'</td><td><span class="work-source">'+esc(tag)+'</span></td>'+
+      '<td><span class="work-status '+tone+'">'+esc(label)+'</span></td><td class="'+(owner==="Unassigned"?"dim":"")+'">'+esc(owner)+'</td><td>'+esc(time)+'</td><td>'+rowMenu(p,r)+'</td></tr>';
+  }
+  function table(p,items,v,key){
+    if(!items.length)return "";
+    const limit=v.limits[key]||10;
+    const body=items.slice(0,limit).map(r=>item(p,r,v)).join("");
+    return '<div class="work-table" data-stable="table-'+esc(key)+'"><table><thead><tr><th>Item</th><th>Source</th><th>Status</th><th>Owner</th><th>Updated</th><th aria-label="Actions"></th></tr></thead><tbody>'+body+'</tbody></table>'+
+      (items.length>limit?ctl("more","Show "+Math.min(items.length-limit,10)+" more",key,"work-more"):"")+'</div>';
+  }
+  const bulkEligible=r=>!!pending[r.tab]&&(r.i?.state==="open"||!!r.x);
+  function listData(p){
+    const v=filters(p),tab=stage(),f=feed(p),q=query(p).toLowerCase().trim();
+    v.source??="all";v.limits??={};
+    const all=makeRows(p,f),matches=all.filter(r=>(v.source==="all"||v.source===r.source)&&
+      (!q||[r.title,r.i?.title,r.tag,r.owner,r.x&&describe(r.x),...(r.i?.labels||[])].join(" ").toLowerCase().includes(q)));
+    const list=matches.filter(r=>r.tab===tab);
+    if(tab==="history")list.sort((a,b)=>b.at-a.at);
+    return {v,tab,f,q,all,matches,list};
+  }
+  function board(p){
+    const selected=plans(p).find(x=>x.id===location.hash.split("/")[3]);
+    if(selected){
+      const tab=group(selected);
+      return '<section class="wk-board work-detail"><a class="wk-link" href="'+path(p.id,tab)+'">‹ '+stages[tab]+'</a>'+detail(p,selected,tab,rows(p,tab))+'</section>';
+    }
+    const {v,tab,f,q,all,matches,list}=listData(p),ss=sprint(p),can=p.status==="active";
+    if(v.undo&&v.undoVersion!==ops().plan_versions[p.id])v.undo=null;
+    if(v.last!==tab){v.picks.clear();v.selecting=false;v.last=tab;v.limits={};}
+    const shown=list.filter(r=>!r.earlier),groups=new Map();
+    for(const r of list)if(r.earlier){
+      if(!groups.has(r.earlier))groups.set(r.earlier,[]);
+      groups.get(r.earlier).push(r);
+    }
+    const count=k=>all.filter(r=>r.tab===k&&!r.earlier).length;
+    const tabs=Object.entries(stages).map(([k,name])=>'<a href="'+path(p.id,k)+'" '+(k===tab?'aria-current="page"':'')+'>'+name+'<span>'+count(k)+'</span></a>').join("");
+    const sources=[["all","All sources"],["issue","Issues"],["chat","From chat"]].map(([s,name])=>'<button type="button" data-source="'+s+'" aria-pressed="'+(v.source===s)+'">'+name+'</button>').join("");
+    const add=can?pop("Add","Add "+ico("chevron-right"),ctl("create","Work item")+(githubDesk.repoOf(p)?ctl("issue","Issue"):""),"add"):"";
+    const busy=[f.status,(tab==="history"||q)&&f.closedStatus].includes("busy");
+    const failed=[f.status,(tab==="history"||q)&&f.closedStatus].includes("failed");
+    const notice=failed?'<div class="work-alert">'+workspaceUX.warning("Issue list unavailable or out of date.")+ctl("retry","Retry")+'</div>':busy?'<small role="status">Updating issues…</small>':"";
+    const head='<div class="work-head"><div><h2>Work</h2>'+small(p.name+" · "+(ss.current?"Sprint "+ss.number+" in progress":"No sprint in progress"))+'</div>'+searchBox(query(p),"Find work, agent or #")+add+'</div>';
+    const tools=tab==="next"&&!ss.current&&can&&count("next")?button("start","Review & start","","link"):tab==="now"&&ss.current?op("sprintHistory","Sprint details",ss.current)+(ss.continuation?op("stopAfter","Stop after sprint",p.id):""):"";
+    const older=Array.from(groups,([name,items])=>'<details class="work-older" data-stable="older-'+esc(name+q)+'" '+(q?"open":"")+'><summary>'+esc(name)+' · '+items.length+(name.startsWith("Sprint ")||name==="Earlier sprints"?" completed":"")+'</summary>'+table(p,items,v,name)+'</details>').join("");
+    const none=q?"No matching work in "+stages[tab]+".":v.source!=="all"&&!list.length?"Nothing from this source in "+stages[tab]+". Try All sources.":tab==="history"?"Nothing completed this sprint.":"Nothing in "+stages[tab]+" yet.";
+    const elsewhere=q?Object.entries(stages).filter(([k])=>k!==tab&&matches.some(r=>r.tab===k)).map(([k,name])=>link(path(p.id,k),name+" ("+matches.filter(r=>r.tab===k).length+")")).join(" "):"";
+    const summary=tab==="history"?(q?list.length+" matches":shown.length+" completed this sprint"):"Showing "+Math.min(v.limits.main||10,shown.length)+" of "+shown.length;
+    const pickable=list.filter(bulkEligible);
+    for(const id of v.picks)if(!pickable.some(r=>r.key===id))v.picks.delete(id);
+    const batch=can&&pickable.length?(v.selecting?ctl("cancel","Cancel")+(v.picks.size?ctl("batch","Move selected ("+v.picks.size+")"):""):ctl("select","Select")):"";
+    return '<section class="wk-board work-unified" data-feed="'+(busy?"loading":failed?"failed":"ready")+'">'+head+
+      '<nav class="work-stages" aria-label="Work stages">'+tabs+'</nav><div class="work-controls"><div role="group" aria-label="Source">'+sources+'</div>'+tools+batch+'<small role="status">'+summary+'</small></div>'+
+      notice+(v.undo?'<div class="work-alert">Issues moved '+ctl("undo","Undo")+ctl("dismiss","Dismiss")+'</div>':"")+
+      (elsewhere?'<div class="work-alert">Also in '+elsewhere+'</div>':"")+
+      (table(p,shown,v,"main")||(!q||!older?'<p class="work-none">'+esc(none)+'</p>':""))+older+
+      (tab==="history"?'<details class="work-older"><summary>Review records</summary>'+archive(p)+(githubDesk.repoOf(p)?.toLowerCase()==="maestro"?link("#"+p.id+"/issues/sprint","Source releases"):"")+'</details>':"")+'</section>';
+  }
+  function newIssue(p){
+    const ss=sprint(p),repo=githubDesk.repoOf(p);
+    const choices=["Backlog","Next sprint",{id:"Current",name:ss.current?"Current":"Current (start sprint)"}];
+    show("Add issue",field("title","Title","")+field("body","Description","",true,true)+select("when","Stage",choices,"Backlog")+
+      small("Only the title and description will be published. Review them before sending."),"Review",async d=>{
+        const change={op:"github_issue",action:"create",repository:repo,title:d.title.trim(),body:d.body,
+          work_project:p.id,work_stage:d.when,work_sprint:ss.current||""};
+        await leaderDesk.draft(p.lead,"Add issue · "+p.name+" · "+d.when,change);
+      });
+  }
+  function confirmAction(title,text,submit,fn){
+    show(title,'<div class="wk-confirm"><p>'+esc(text)+'</p></div>',submit,fn);
+  }
+  async function scheduleIssues(p,chosen,dest,v,version,owner){
+    const ss=sprint(p),start=dest==="now"&&!ss.current;
+    if(chosen.length>50)throw Error("Select up to 50 issues at once.");
+    if(new Set(chosen.map(r=>r.i.page)).size!==1)throw Error("Select issues from a single group of 50.");
+    const data={project:p.id,repository:p.repo,plan_version:version,page:chosen.length>1?chosen[0].i.page:0,
+      when:dest==="now"?(start?"Start now":"Current sprint"):pending[dest],
+      issues:chosen.map(r=>({number:r.n,updated:r.i.updated,assignment:r.x?.id||""}))};
+    if(start){
+      if(chosen.length>1)throw Error("Start the sprint with one issue, then add the others.");
+      data.custom={task:chosen[0].title,room:"channel."+p.id+".general",paths:[],route:{}};
+    }
+    if(owner!==undefined)data.work_owner=owner;
+    const saved=await window.maestroNetwork.request("POST","operations/issues",data);
+    v.undo=saved.token;v.undoVersion=saved.version;
+    v.picks.clear();v.selecting=false;
+    if(modal.open&&modal.querySelector(".wk-confirm"))modal.close();
+    await refresh(true);
+    toast(owner!==undefined?"Owner updated.":"Moved to "+stages[dest]+".");
+  }
+  async function listAction(act,key,p){
+    const {v,tab,list}=listData(p),version=ops().plan_versions[p.id];
+    if(act==="retry"){feed(p,true);return paint();}
+    if(act==="create")return workforceOps.planForm(p,null,"Backlog");
+    if(act==="issue")return newIssue(p);
+    if(act==="more"){v.limits[key]=(v.limits[key]||10)+10;return paint();}
+    if(act==="select"||act==="cancel"){v.selecting=act==="select";v.picks.clear();return paint();}
+    if(act==="undo"||act==="dismiss"){
+      if(act==="undo")await window.maestroNetwork.request("POST","operations/issues/undo",{project:p.id,token:v.undo});
+      v.undo=null;await refresh(true);return paint();
+    }
+    const chosen=list.filter(r=>key?r.key===key:v.picks.has(r.key));
+    if(!chosen.length)throw Error("Select work first.");
+    const r=chosen[0],x=r.x;
+    const save=data=>mutate(p,{...data,id:x.id,expected:x.state,expected_sprint:x.sprint},version);
+    if(act==="close"||act==="reopen"){
+      return leaderDesk.draft(p.lead,(act==="close"?"Close":"Reopen")+" issue #"+r.n,{op:"github_issue",action:act,number:String(r.n),updated:r.i.updated,repository:githubDesk.repoOf(p)});
+    }
+    if(act==="owner"){
+      const agents=p.team.map(k=>A[k]).filter(a=>a?.enabled);
+      return show("Assign owner",'<div class="wk-confirm">'+select("owner","Responsible agent",[{id:"none",name:"Unassigned"},...agents.map(({id,name})=>({id,name}))],ownerOf(x)||"none")+
+        small(leader(p)+" still coordinates the assignment. This won’t interrupt a running task.")+'</div>',"Save",d=>x?save({action:"work_owner",owner:d.owner==="none"?"":d.owner}):scheduleIssues(p,[r],"backlog",v,version,d.owner==="none"?"":d.owner));
+    }
+    if(act==="complete")return confirmAction("Mark complete?","Record completion in Maestro. This does not verify delivery or automatically close a linked issue.","Mark complete",()=>save({action:"work_complete"}));
+    const move=async dest=>{
+      if(chosen.every(row=>row.x&&pending[row.tab])&&pending[dest]){
+        await mutate(p,{action:"organize",stage:pending[tab],target:pending[dest],ids:chosen.map(row=>row.x.id)},version);
+        v.picks.clear();v.selecting=false;paint();return;
+      }
+      if(chosen.every(row=>row.i?.state==="open")&&(!x||chosen.length>1))return scheduleIssues(p,chosen,dest,v,version);
+      if(chosen.length>1)throw Error("Select issues or assignments separately for this move.");
+      return save({action:tab==="now"?"work_defer":"move",when:dest==="now"?"Now":pending[dest]});
+    };
+    if(act==="batch"){
+      const choices=Object.entries(stages).filter(([k])=>k!==tab&&k!=="history"&&(k!=="now"||chosen.every(row=>row.i?.state==="open")));
+      return show("Move "+chosen.length+" items",'<div class="wk-confirm">'+select("dest","Destination",choices.map(([id,name])=>({id,name})),choices.at(-1)[0])+small("Moving to Current starts work immediately.")+'</div>',"Move",d=>move(d.dest));
+    }
+    const dest=act.slice(5);
+    if(dest==="now")return confirmAction(sprint(p).current?"Add to Current?":"Start a sprint?",leader(p)+" will receive this item now. Other planned work stays in place.","Start now",()=>move(dest));
+    if(tab==="now")return confirmAction("Move to "+stages[dest]+"?","Keep the work history and remove this item from the current sprint. If it is the last item, the sprint ends.","Move",()=>move(dest));
+    return move(dest);
+  }
+  document.addEventListener("click",async e=>{
+    const row=e.target.closest(".work-item");
+    if(row&&!e.target.closest("details,a,button,input,summary")&&!window.getSelection()?.toString()){
+      (row.querySelector("input")||row.querySelector("td a"))?.click();
+      return;
+    }
+    const b=e.target.closest(".work-unified [data-list-action],.work-unified [data-source]");
+    if(!b||!P[route])return;
+    const p=P[route],v=filters(p);
+    if(b.dataset.source){v.source=b.dataset.source;v.picks.clear();v.limits={};return paint();}
+    b.disabled=true;
+    try{await listAction(b.dataset.listAction,b.dataset.key,p);}
+    catch(error){toast(error.message);}
+    finally{b.disabled=false;}
+  });
+  document.addEventListener("change",e=>{
+    const key=e.target.dataset.workPick;
+    if(!key)return;
+    const v=filters(P[route]);
+    if(e.target.checked)v.picks.add(key);else v.picks.delete(key);
+    paint();
+  });
+  document.addEventListener("input",e=>{
+    if(!e.target.matches(".work-unified [data-work-filter]"))return;
+    const p=P[route],v=filters(p);
+    searches.set(p.id,e.target.value);v.limits={};v.picks.clear();
+    paint();
+  });
+  function invalidate(pid){
+    if(P[pid])caches.delete(feedKey(P[pid]));
+    else caches.clear();
+  }
+
   async function mutate(p,data,version){
     const form=modal.querySelector(".wk-confirm");
     const result=await window.maestroNetwork.request("POST","operations",{...data,project:p.id,plan_version:version});
@@ -359,22 +416,8 @@ window.workDesk=(()=>{
   async function command(cmd,id,p){
     const tab=scope(),v=view(p,tab),list=rows(p,tab);
     const version=ops().plan_versions[p.id],x=tab==="queue"?plans(p).find(row=>row.id===id):list.find(row=>row.id===id),ss=sprint(p);
-    if(cmd==="lane")return showLane(id);
-    if(cmd==="shift"&&x)return shift(p,x,group(x)==="backlog"?"next":"backlog",version);
-    if(cmd==="add"){
-      const compact=tab==="queue"&&document.querySelector(".wk-jump")?.getClientRects().length;
-      const stage=tab==="queue"?(compact?v.lane||initialLane(p):"backlog"):tab;
-      // Opening a form should never imply approval to start work immediately.
-      return window.workforceOps.planForm(p,null,stage==="next"||stage==="now"?"Next sprint":"Backlog");
-    }
+    if(cmd==="add")return workforceOps.planForm(p,null,"Backlog");
     if(cmd==="start")return reviewSprint(p,rows(p,"next"),version);
-    if(cmd==="multi"){v.selecting=!v.selecting;v.picks.clear();return paint();}
-    if(cmd==="all"){
-      const visible=matches(p,list);
-      const all=visible.every(x=>v.picks.has(x.id));
-      visible.forEach(x=>all?v.picks.delete(x.id):v.picks.add(x.id));
-      return paint();
-    }
     if(id&&!x)throw Error("This work moved. Reopen the list.");
     if(cmd==="resume"){
       return show("Resume assignment",'<div class="wk-confirm"><p>'+esc(titleOf(x))+'</p>'+small("Send the objective back to "+leader(p)+" in the project conversation.")+'</div>',"Resume",()=>mutate(p,{action:"extend",id},version));
@@ -394,7 +437,7 @@ window.workDesk=(()=>{
         });
     }
     if(cmd==="transfer"){
-      const ids=id?[id]:[...v.picks];
+      const ids=[id];
       const dest=tab==="next"?"backlog":"next";
       if(!ids.length)return;
       await mutate(p,{action:"organize",stage:pending[tab],target:pending[dest],ids},version);
@@ -410,49 +453,18 @@ window.workDesk=(()=>{
       if(route===p.id&&scope()===tab)location.hash=url(x);
     }
   }
-  document.addEventListener("input",e=>{
-    if(!e.target.matches(".wk-board [data-work-filter]"))return;
-    const p=P[route],tab=scope();
-    search(p,e.target.value);
-    if(location.hash.split("/")[3]){
-      const start=e.target.selectionStart;
-      history.replaceState(null,"",path(p.id,tab));
-      paint();
-      const input=$(".wk-list input[type=search]");
-      input?.focus({preventScroll:true});input?.setSelectionRange(start,start);
-    }else paint();
-  });
-  document.addEventListener("change",e=>{
-    if(!e.target.matches("[data-pick]"))return;
-    const v=view(P[route],scope()),key=e.target.dataset.pick;
-    if(e.target.checked)v.picks.add(key);else v.picks.delete(key);
-    paint();
-  });
   document.addEventListener("click",async e=>{
     const b=e.target.closest("[data-work]");
-    const project=b?.dataset.work==="more"?P[b.dataset.project]:P[route];
+    const project=P[route];
     if(!b||!project)return;
     b.disabled=true;
     try{await command(b.dataset.work,b.dataset.key,project);}
     catch(err){toast(err.message);}
     finally{b.disabled=false;}
   });
-  document.addEventListener("scroll",e=>{
-    if(e.target.matches?.(".wk-scroll")&&P[route])view(P[route],scope()).offset=e.target.scrollTop;
-    if(e.target.matches?.(".wk-lanes"))selectLane(e.target);
-    if(e.target.matches?.(".wk-cards")&&P[route]){
-      const q=view(P[route],"queue");
-      (q.tops??={})[e.target.parentNode.dataset.lane]=e.target.scrollTop;
-    }
-  },true);
   function restore(){
-    const el=$(".wk-scroll");
-    if(el&&P[route])el.scrollTop=view(P[route],scope()).offset;
-    if($(".wk-lanes")&&P[route]){
-      const q=view(P[route],"queue");
-      showLane(q.lane||initialLane(P[route]));
-      document.querySelectorAll(".wk-cards").forEach(c=>c.scrollTop=q.tops?.[c.parentNode.dataset.lane]||0);
-    }
+    const el=$(".work-unified [data-work-filter]");
+    if(el&&P[route]&&document.activeElement!==el)el.value=query(P[route]);
   }
-  return {board,lifecycle,navigation,url,linkedIssue,objective,searchBox,restore};
+  return {board,invalidate,filters,lifecycle,navigation,url,linkedIssue,objective,searchBox,restore};
 })();

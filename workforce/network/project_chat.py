@@ -103,7 +103,7 @@ def history(s, pid, kind, key):
         plans = [x for x in plans if x["id"] == key]
         check(plans, "Unknown assignment.")
     elif kind == "sprint":
-        plans = [x for x in plans if key and (x.get("sprint")==key or
+        plans = [x for x in plans if key and (x.get("sprint")==key or x.get("completed_sprint")==key or
                  any(d["sprint"]==key for d in x.get("deferrals",[])))]
         check(plans, "Unknown sprint.")
     else:
@@ -114,7 +114,7 @@ def history(s, pid, kind, key):
     ids = {x["id"] for x in plans}
     jobs = {i for x in plans for i in
         (next(d["jobs"] for d in x["deferrals"] if d["sprint"]==key)
-         if kind=="sprint" and x.get("sprint")!=key else x["jobs"])}
+         if kind=="sprint" and key not in (x.get("sprint"), x.get("completed_sprint")) else x["jobs"])}
     references = {
         m["report_id"]: dict(
             room=room, message=m["id"], version=m.get("feedback", {}).get("version", 0)
@@ -131,7 +131,7 @@ def history(s, pid, kind, key):
             rows.append(dict(at=saved["at"],label="Leader action",text=saved["result"]))
         for earlier in x.get("deferrals",[]):
             rows.append(dict(at=earlier["at"],label=earlier["state"],text=earlier["reason"]))
-        if kind=="sprint" and x.get("sprint")!=key:
+        if kind=="sprint" and key not in (x.get("sprint"), x.get("completed_sprint")):
             continue
         if x.get("reason"):
             rows.append(
