@@ -178,6 +178,34 @@
 .ux-ready .wk-card {box-shadow:none;border:1px solid var(--border);border-radius:10px}
 .ux-ready .wk-card:hover {border-color:color-mix(in srgb,var(--purple) 56%,var(--border))}
 
+.ux-over,.ux-needs a,.ux-scan summary{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.ux-over{margin:0 0 18px}
+.ux-over h2{margin:0;font-size:24px;letter-spacing:-.025em}
+.ux-needs{background:color-mix(in srgb,#d99027 9%,var(--mc-card));border-radius:13px;padding:14px 18px 6px;margin-bottom:18px}
+.ux-needs h3{margin:0 0 8px;font-size:15px}
+.ux-needs a{border-top:1px solid var(--border);padding:12px 0;color:var(--ink);text-decoration:none;font-size:14px}
+.ux-needs a span:nth-child(2){flex:1 1 180px}
+.ux-needs a b{font-size:13px;font-weight:600}
+.ux-needs a:hover b{text-decoration:underline}
+.ux-ready .wk-project>a[href$="/files"]{display:inline-flex}
+.ux-local{display:inline-flex;gap:2px;border-radius:10px;padding:3px;background:var(--mc-panel);max-width:100%;overflow-x:auto}
+.ux-local button{background:none;border:0;min-height:32px;padding:6px 12px;color:var(--muted);font-size:13px;white-space:nowrap}
+.ux-local button[aria-pressed=true]{background:var(--mc-card);color:var(--ink);box-shadow:0 1px 4px #0002}
+.ux-split{display:grid;grid-template-columns:minmax(200px,26%) minmax(0,1fr);background:var(--mc-card);border-radius:14px}
+.ux-split>aside{border-right:1px solid var(--border);padding:12px;max-height:60vh;overflow:auto}
+.ux-split>article{padding:24px;min-width:0}
+.ux-scan{background:var(--mc-card);padding:14px 16px;border-radius:12px;margin-top:12px;font-size:14px}
+.ux-scan summary{cursor:pointer}
+.ux-scan summary>span:last-child{margin-left:auto;font-weight:600}
+@media(max-width:800px){
+ .ux-split{display:block}
+ .ux-split[data-detail=true]>aside,.ux-split[data-detail=false]>article{display:none}
+ .ux-split>aside{border:0;max-height:none}
+ .ux-split>article{padding:15px}
+ .ux-needs a{gap:5px}
+ .ux-needs a .ux-warning{width:100%}
+ .ux-ready .wk-project a{flex:none}
+}
 .ux-ready #modal form[aria-busy=true] button[type=submit] {cursor:progress}
 .ux-ready #modal form[aria-busy=true] button[type=submit]::before {
   content:"";display:inline-block;width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;

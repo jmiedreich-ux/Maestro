@@ -587,7 +587,7 @@ window.talk = (() => {
     const pref=deskPrefs();
     if(sideProject!==p.id){sideProject=p.id;sideSearch="";sideOffset=0;onlyUnread=false;}
     const tabLink=(id,label)=>link(p.id+"/"+id,label);
-    const more=tabs.filter(([id])=>!["overview","conversation","assignments","issues","files","settings"].includes(id)).map(([id,label])=>tabLink(id,label)).join("");
+    const more=tabs.filter(([id])=>!["overview","conversation","assignments","issues","architecture","files","settings"].includes(id)).map(([id,label])=>tabLink(id,label)).join("");
     const people=room.startsWith("dm.")?[person(room.split(".")[2])].filter(Boolean):
       (topicAt(room)?.members||data().groups?.[room.split(".")[2]]?.members||p.team).map(person).filter(Boolean);
     const infoPanel='<div class="ds-info" id="ds-info" hidden><div class="row"><h2>Details</h2>'+dbtn("info","Close details","x")+'</div><h3>'+esc(p.name)+'</h3>'+
@@ -598,7 +598,7 @@ window.talk = (() => {
       dbtn("info","Conversation details","info","","aria-controls=ds-info"));
     return '<div class="ds-layout" data-compact-faces="'+!pref.inbox+'" data-project="'+esc(p.id)+'" data-closed="'+pref.closed+'">'+
       '<div id="ds-side"><div class="ds-project"><details class="ux-switch"><summary title="Switch project">'+ico("layers")+'<strong>'+esc(p.name)+'</strong>'+glyph("down")+'</summary><div class="ux-fly">'+vals(P).filter(v=>v.status!=="archived"||v.id===p.id).map(v=>'<a href="#'+esc(v.id)+'/overview" '+(v===p?'aria-current="page"':'')+'>'+esc(projectLabel(v))+'</a>').join("")+'</div></details>'+
-      sideMenu(p)+(p.status==="archived"?"":dbtn("compose","New conversation","write",p.id))+'</div><div class="ds-search">'+glyph("search")+'<input id="ds-query" type="search" placeholder="Find a chat" aria-label="Find a chat or agent" value="'+esc(sideSearch)+'"></div>'+sideFilter()+
+      sideMenu(p)+(p.status==="archived"?"":dbtn("compose","New conversation","write",p.id))+'</div><div class="ds-search">'+glyph("search")+'<input id="ds-query" type="search" placeholder="Find a conversation" aria-label="Find a conversation or agent" value="'+esc(sideSearch)+'"></div>'+sideFilter()+
       '<div id="ds-list">'+deskList(p)+'</div></div>'+
       '<div role="separator" aria-label="Conversation list width" aria-orientation="vertical" tabindex="0" id="ds-resize" aria-valuemin="240" aria-valuemax="520" aria-valuenow="'+Number(pref.width)+'"></div>'+
       '<div class="ds-center">'+tools+(tab==="conversation"?'<input id="ds-find" type="search" placeholder="Search loaded messages" aria-label="Search loaded messages" hidden>'+body:
@@ -770,7 +770,7 @@ window.talk = (() => {
     }
     const issueRepo=(p.repo||"").trim().replace(/\/$/,"").replace(/\.git$/i,"").match(/^(?:(?:https:\/\/github\.com\/)?jmiedreich-ux\/)?([a-z0-9_.-]+)$/i);
     const tabs = [
-      ["conversation","Chat"+count(updates(p.id))],
+      ["conversation","Conversations"+count(updates(p.id))],
 
       ["overview","Overview"],
       ["roadmap", "Roadmap" + count(plansPending(p).length)],
@@ -784,16 +784,7 @@ window.talk = (() => {
       ...(window.maestroSettings.desktop()?[["settings","Settings"]]:[]),
     ];
     const section=tabs.find(([key])=>key===tab)||tabs[0];
-    const nav = tab!=="conversation"?window.workDesk.navigation(p,tabs,tab==="issues"?"assignments":tab):
-      '<div class="mc-sections"><button data-mc="sections" type="button">'+section[1]+'<span aria-hidden="true">⌄</span></button>'+
-      link("messages/"+p.lead+"/"+p.id,ico("message-square")+" "+esc(A[p.lead].name))+"</div>"+
-      '<div class="tc-tabs mc-project-tabs">' +
-      tabs
-        .map(([id, name]) =>
-          link(p.id + (id === "conversation" ? "" : "/" + id), name, tab === id),
-        )
-        .join("") +
-      "</div>";
+    const nav = window.workDesk.navigation(p,tabs,tab==="issues"?"assignments":tab);
     const head = tab!=="conversation"?"":title(
       p.name,
       "Led by " + A[p.lead].name + " · " + p.status,
@@ -850,7 +841,7 @@ window.talk = (() => {
       default:
         body=overview();break;
     }
-    return wide()&&tab!=="conversation"?deskFrame(p,tabs,body,head,tab):head + nav + body;
+    return wide()&&tab!=="conversation"?deskFrame(p,tabs,body,head,tab):nav + body;
   }
   function personLink(id, pid = "all", selectedId = vals(A)[0]?.id) {
     const a = A[id];
@@ -908,10 +899,10 @@ window.talk = (() => {
       ...groupList().filter(g=>g.project==="all").map(g=>({r:"group.all."+g.id,href:"messages/group/"+g.id,title:g.name,icon:"users"}))]
       .filter(x=>!data().trash?.[x.r]).sort((x,y)=>last(y)-last(x));
     const side = wide()?'<div class="tc-side tc-outside"><div class="ux-side-head"><h2>Chat</h2>'+action("group","New group")+
-      '</div><input type="search" id="outside-search" aria-label="Find a chat" placeholder="Find a chat">'+
+      '</div><input type="search" id="outside-search" aria-label="Find a conversation" placeholder="Find a conversation">'+
       '<div id="ds-list">'+outside.map(x=>chatRow(x,x.r===(aid==="group"?"group.all."+pid:r))).join("")+'</div></div>':
       '<div class="tc-side tc-outside">'+action("group","New group")+
-      '<input type="search" id="outside-search" aria-label="Find a chat outside projects" placeholder="Find a chat">'+
+      '<input type="search" id="outside-search" aria-label="Find a conversation outside projects" placeholder="Find a conversation">'+
       groupLinks()+'<h3>Direct messages</h3>'+people.map(x=>personLink(x.id,"all",a.id)).join("")+'</div>';
     if(aid==="group"){
       const g=data().groups?.[pid];

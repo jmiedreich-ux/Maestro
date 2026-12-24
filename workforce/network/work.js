@@ -55,10 +55,10 @@ window.workDesk=(()=>{
   }
   function navigation(p,tabs,active,tools=""){
     const compact=matchMedia("(max-width:800px)").matches;
-    const main=compact?["overview","conversation","assignments"]:["overview","conversation","assignments","files","settings"];
+    const main=["overview","conversation","assignments","architecture","files","settings"];
     const url=k=>k==="conversation"?workspaceUX.conversation(p):"#"+p.id+"/"+k;
     const links=main.filter(id=>tabs.some(([key])=>key===id)).map(id=>{
-      const name=({overview:"Overview",conversation:"Chat",assignments:"Work",issues:"Issues",files:"Files",settings:"Project settings"})[id];
+      const name=({overview:"Overview",conversation:"Conversations",architecture:"Architecture",assignments:"Work",issues:"Issues",files:"Files",settings:"Project settings"})[id];
       return '<a href="'+esc(url(id))+'" '+(id===active?'aria-current="page" class="selected"':'')+'>'+name+'</a>';
     });
     const secondary=tabs.filter(([id])=>!main.includes(id));
@@ -228,9 +228,8 @@ window.workDesk=(()=>{
     const short=words.slice(0,7).join(" ")+(words.length>7||/…$|\.{3}$/.test(subject)?"…":"");
     const time=at?new Date(at).toLocaleDateString(undefined,{month:"short",day:"numeric"}):"—";
     const pick=v.selecting&&bulkEligible(r)?'<input type="checkbox" data-work-pick="'+esc(key)+'" aria-label="Select '+esc(short)+'" '+(v.picks.has(key)?"checked":"")+'>':"";
-    return '<tr class="work-item" data-stable="item-'+esc(key)+'"><td><div>'+pick+'<a title="'+esc(full)+'" href="'+esc(r.href)+'">'+esc(short)+'</a></div>'+
-      (warn?workspaceUX.warning(warn):"")+'</td><td><span class="work-source">'+esc(tag)+'</span></td>'+
-      '<td><span class="work-status '+tone+'">'+esc(label)+'</span></td><td class="'+(owner==="Unassigned"?"dim":"")+'">'+esc(owner)+'</td><td>'+esc(time)+'</td><td>'+rowMenu(p,r)+'</td></tr>';
+    return workspaceUX.listRow({key,title:'<div>'+pick+'<a title="'+esc(full)+'" href="'+esc(r.href)+'">'+esc(short)+'</a></div>'+(warn?workspaceUX.warning(warn):""),
+      source:tag,status:workspaceUX.statusPill(label,tone),owner,date:time,action:rowMenu(p,r)});
   }
   function table(p,items,v,key){
     if(!items.length)return "";
@@ -263,9 +262,9 @@ window.workDesk=(()=>{
       if(!groups.has(r.earlier))groups.set(r.earlier,[]);
       groups.get(r.earlier).push(r);
     }
-    const count=k=>all.filter(r=>r.tab===k&&!r.earlier).length;
+    const count=k=>githubDesk.repoOf(p)&&(f.status==="failed"||k==="history"&&f.closedStatus==="failed")?"?":all.filter(r=>r.tab===k&&!r.earlier).length;
     const tabs=Object.entries(stages).map(([k,name])=>'<a href="'+path(p.id,k)+'" '+(k===tab?'aria-current="page"':'')+'>'+name+'<span>'+count(k)+'</span></a>').join("");
-    const sources=[["all","All sources"],["issue","Issues"],["chat","From chat"]].map(([s,name])=>'<button type="button" data-source="'+s+'" aria-pressed="'+(v.source===s)+'">'+name+'</button>').join("");
+    const sources=workspaceUX.switcher("Source",[["all","All sources"],["issue","Issues"],["chat","From chat"]],v.source,"data-source");
     const add=can?pop("Add","Add "+ico("chevron-right"),ctl("create","Work item")+(githubDesk.repoOf(p)?ctl("issue","Issue"):""),"add"):"";
     const busy=[f.status,(tab==="history"||q)&&f.closedStatus].includes("busy");
     const failed=[f.status,(tab==="history"||q)&&f.closedStatus].includes("failed");
@@ -280,7 +279,7 @@ window.workDesk=(()=>{
     for(const id of v.picks)if(!pickable.some(r=>r.key===id))v.picks.delete(id);
     const batch=can&&pickable.length?(v.selecting?ctl("cancel","Cancel")+(v.picks.size?ctl("batch","Move selected ("+v.picks.size+")"):""):ctl("select","Select")):"";
     return '<section class="wk-board work-unified" data-feed="'+(busy?"loading":failed?"failed":"ready")+'">'+head+
-      '<nav class="work-stages" aria-label="Work stages">'+tabs+'</nav><div class="work-controls"><div role="group" aria-label="Source">'+sources+'</div>'+tools+batch+'<small role="status">'+summary+'</small></div>'+
+      '<nav class="work-stages" aria-label="Work stages">'+tabs+'</nav><div class="work-controls">'+sources+tools+batch+'<small role="status">'+summary+'</small></div>'+
       notice+(v.undo?'<div class="work-alert">Issues moved '+ctl("undo","Undo")+ctl("dismiss","Dismiss")+'</div>':"")+
       (elsewhere?'<div class="work-alert">Also in '+elsewhere+'</div>':"")+
       (table(p,shown,v,"main")||(!q||!older?'<p class="work-none">'+esc(none)+'</p>':""))+older+

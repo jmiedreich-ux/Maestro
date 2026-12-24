@@ -1,5 +1,9 @@
 # Workforce Server operations
 
+## Workforce Server 2.21.0
+
+Project pages share Overview, Conversations, Work, Architecture, Files and Project settings. Chat on the rail is for conversations outside projects. Home and Overview share action links and agent presence. Unknown scan differences are withheld pending verified coverage. Work retains its source filters and sprint history.
+
 ## Workforce Server 2.20.0
 
 Use **Approvals** for agent requests, proposals and milestones. In **Library → Pending**, use Select pending to include every pending file matching the filters. Review selected opens a read-only preview until you check files and choose Publish checked files. Only one version of a file can be published per batch. If a file has changed, review it individually. A failed batch stops at the first error and reports how many files were published.

@@ -273,18 +273,17 @@ window.experience=(()=>{
     const sources=m.sources.map(k=>({id:k,name:agent(k)+" · working"}));
     if(m.commit)sources.push({id:"github",name:"GitHub · "+m.branch});
     const sections=m.components.map(x=>{
-      const details=[["Depends on",x.depends],["Used by",x.affected],["Differences from GitHub",x.changes],["Source files",x.files]].map(([label,values])=>values.length?fold(label,body(values.join("\n"))):"").join("");
+      const details=[["Depends on",x.depends],["Used by",x.affected],["Source files",x.files]].map(([label,values])=>values.length?fold(label,body(values.join("\n"))):"").join("");
       const know=x.familiarity.map(r=>row(agent(r.agent)+" · "+r.currency,metrics(r))).join("");
-      return fold(x.name+" · "+x.count+(x.count===1?" file":" files")+(x.changed?" · "+x.changed+(x.changed===1?" difference":" differences"):""),row("Responsible",agent(x.owner),action("assign","Ownership",x.name))+action("notes","Component knowledge",x.name)+(x.secondary?body("Secondary · "+agent(x.secondary)):"")+(x.notes?body(x.notes):"")+x.collection.map(r=>link("library/"+r.id,r.name+" v"+r.version)).join("")+know+details);
+      return fold(x.name+" · "+x.count+(x.count===1?" file":" files"),row("Responsible",agent(x.owner),action("assign","Ownership",x.name))+action("notes","Component knowledge",x.name)+(x.secondary?body("Secondary · "+agent(x.secondary)):"")+(x.notes?body(x.notes):"")+x.collection.map(r=>link("library/"+r.id,r.name+" v"+r.version)).join("")+know+details);
     }).join("");
     return panel("Architecture",
       (sources.length?'<div class="pad">'+select("origin","View",sources,m.origin)+'<p>Last scan '+workspaceUX.when(m.at)+(m.partial?" · partial":"")+'</p>'+
-        '<div class="ux-notice">'+(m.partial?workspaceUX.warning("Incomplete scan"):"")+body((m.commit?"Compared with "+m.branch+". A difference means a file is missing, added or changed compared with GitHub.":"No GitHub baseline.")+
-        (m.partial?" Unscanned files can count as differences.":"")+(m.origin==="github"?" Dependencies require a working copy.":" Dynamic references may be missing."))+'</div>'+
+        '<div class="ux-notice">'+(m.partial?workspaceUX.warning("Incomplete scan"):"")+body((m.commit?"Committed branch · "+m.branch:"No GitHub baseline.")+
+        (m.origin==="github"?" Dependencies require a working copy.":" Dynamic references may be missing."))+'</div>'+
         (m.commit?fold("Scan details",body(m.commit)):"")+'</div>':"")+
       (sections||empty(project.repo?"Waiting for a supported checkout. You can also read the GitHub branch.":"Link a repository under Edit project to compare source revisions. You can assign components in the Library now."))+
-      '<div class="actions">'+link("library","Library")+(project.repo?action("baseline","Read GitHub branch"):"")+'</div>',action("reload","Refresh"))+
-      (m.history.length?fold("Recent changes",m.history.map(x=>row(fmt(x.at)+" · "+x.total+" paths",x.paths.join(", "))).join("")):"");
+      '<div class="actions">'+link("library","Library")+(project.repo?action("baseline","Read GitHub branch"):"")+'</div>',action("reload","Refresh"));
   }
   function history(data){
     const feedback=data.evidence.map((x,i)=>fold(x.skill+" · "+x.outcome,body([x.component,x.complexity,x.evidence,x.contribution].filter(Boolean).join("\n"))+action("edit","Edit",i)+action("withdraw","Remove",i))).join("");

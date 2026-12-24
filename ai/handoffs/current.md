@@ -1,6 +1,6 @@
 # Current Maestro development state
 
-Workforce Server 2.20.0 on `feature/maestro-workforce-v2` [combines issues and assignments in Work](../../workforce/network/SPRINTS.md#workforce-server-2200). Start with the [technical specification](https://claude.ai/artifact/4A5pdKnYR5d2V31rmSEcae#6e6a9a06-3442) and [Workforce instructions](../../workforce/README.md). At the end of every Maestro sprint, push the release to GitHub, update the live installations and verify the result. Follow the [sprint delivery steps](../../workforce/network/SPRINTS.md) without waiting for another request.
+Workforce Server 2.21.0 on `feature/maestro-workforce-v2` [unified project interface](../../workforce/network/SPRINTS.md#workforce-server-2210). Start with the [technical specification](https://claude.ai/artifact/4A5pdKnYR5d2V31rmSEcae#6e6a9a06-3442) and [Workforce instructions](../../workforce/README.md). At the end of every Maestro sprint, push the release to GitHub, update the live installations and verify the result. Follow the [sprint delivery steps](../../workforce/network/SPRINTS.md) without waiting for another request.
 
 The production service uses the original workspace and pairings. Keep the legacy server disabled and the temporary service stopped. Preserve the rollback backup. Use disposable copies for tests. The matching Windows Runtime and Desktop Companion release is 0.9.0.
 

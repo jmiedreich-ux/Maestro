@@ -1,5 +1,9 @@
 # Maestro V2 sprint delivery
 
+## Workforce Server 2.21.0
+
+Project pages share Overview, Conversations, Work, Architecture, Files and Project settings. Chat on the rail is for conversations outside projects. Home and Overview share action links and agent presence. Unknown scan differences are withheld pending verified coverage. Work retains its source filters and sprint history.
+
 Finish each development sprint by pushing the reviewed source to GitHub and updating the live installations in the same session. Use the [current handoff](../../ai/handoffs/current.md) for the release line. Do not wait for a separate request to publish or deploy a completed sprint.
 
 1. Check the actual GitHub branch and the installed source. Preserve unrelated changes. Bump each changed component’s version and run the checks that cover the affected behavior.

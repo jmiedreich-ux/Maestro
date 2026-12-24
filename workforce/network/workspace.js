@@ -48,9 +48,9 @@ window.workspaceUX = (() => {
     const bad=checks.filter(x=>!x).length;
     return bad?warning(bad+" to check"):checks.length?"All "+checks.length+" running":"Waiting for status";
   }
-  function attention(){
+  function attention(scope){
     const rows=[],add=(href,name,detail,count=1)=>rows.push({href,name,detail,count});
-    for(const p of vals(P).filter(p=>p.status==="active")){
+    for(const p of vals(P).filter(p=>p.status==="active"&&(!scope||scope.id===p.id))){
       for(const q of decision(p))add(decisionUrl(q),p.name,"Decision for "+lead(p));
       for(const x of summary(p).current){
         const stopped=attempt(x)==="Stopped";
@@ -58,9 +58,10 @@ window.workspaceUX = (() => {
       }
     }
     for(const [r,v] of Object.entries(state.talk.rooms)){
-      if(v.failed&&!state.talk.trash?.[r]&&(r.split(".")[1]==="all"||P[r.split(".")[1]]?.status==="active"))
+      if((!scope||scope.id===r.split(".")[1])&&v.failed&&!state.talk.trash?.[r]&&(r.split(".")[1]==="all"||P[r.split(".")[1]]?.status==="active"))
         add("#"+routeFor(r),[P[r.split(".")[1]]?.name,nameFor(r)].filter(Boolean).join(" · "),v.failed+" failed "+(v.failed===1?"reply":"replies"),v.failed);
     }
+    if(scope)return rows;
     for(const a of agency()){
       const info=maestroNetwork.summary(a);
       if(info.warning)add("#team/"+a.id+"/overview",a.name,info.activity);
@@ -77,8 +78,18 @@ window.workspaceUX = (() => {
     const badge=document.querySelector('#nav a[href="#home"] .ux-alert-count');
     if(badge){badge.hidden=!n;badge.textContent=String(n);badge.setAttribute("aria-label",n+" need you");}
     const list=document.querySelector("#ux-attention");
-    if(list)window.livePatch(list,rows.length?panel("Needs you",'<div class="ux-notices">'+rows.map(r=>'<a href="'+esc(r.href)+'"><b>'+esc(r.name)+'</b>'+warning(r.detail)+ico("chevron-right")+'</a>').join("")+'</div>'):"");
+    if(list)window.livePatch(list,notices(rows));
   }
+  function notices(rows){
+    return rows.length?'<section class="ux-needs"><h3>Needs you · '+rows.reduce((n,r)=>n+r.count,0)+'</h3>'+rows.map(r=>'<a href="'+esc(r.href)+'">'+warning(r.detail)+'<span>'+esc(r.name)+'</span><b>Open ›</b></a>').join("")+'</section>':"";
+  }
+  const statusPill=(label,tone="grey")=>'<span class="work-status '+tone+'">'+esc(label)+'</span>';
+  const switcher=(name,options,key,attribute)=>'<div class="ux-local" role="group" aria-label="'+esc(name)+'">'+options.map(([id,label])=>'<button type="button" '+attribute+'="'+esc(id)+'" aria-pressed="'+(key===id)+'">'+esc(label)+'</button>').join("")+'</div>';
+  function listRow({key,title,source,status,owner,date,action=""}){
+    return '<tr class="work-item" data-stable="item-'+esc(key)+'"><td>'+title+'</td><td><span class="work-source">'+esc(source)+'</span></td><td>'+status+'</td><td class="'+(owner==="Unassigned"?"dim":"")+'">'+esc(owner)+'</td><td>'+esc(date)+'</td><td>'+action+'</td></tr>';
+  }
+  const split=(list,detail,show)=>'<div class="ux-split" data-detail="'+!!show+'"><aside>'+list+'</aside><article>'+detail+'</article></div>';
+  const scanBar=(text,details)=>'<details class="ux-scan"><summary>'+text+'<span>Scan details</span></summary>'+details+'</details>';
   const lead = p => A[p.lead]?.name || "Leader";
   const routeFor = r => {
     const [kind,pid,k]=r.split(".");
@@ -160,13 +171,14 @@ window.workspaceUX = (() => {
     const edit=p.status==="archived"?"":btn("edit","Edit brief","pencil","link",p.id);
     const who=p.team.map(id=>A[id]).filter(Boolean);
     const controls=p.status==="active"?'<button type="button" data-work="add">'+ico("plus")+'Add work</button>':"";
-    return `<div class="ux-columns"><div>${projectWork(p)}
+    return `<header class="ux-over"><h2>${esc(p.name)}</h2>${pill(summary(p).status)}<small>${esc(lead(p))} leads</small></header>${notices(attention(p))}<div class="ux-columns"><div>${projectWork(p)}
       ${panel("Project brief",`<div class="pad">${text("Objective",p.goal,true)}
       ${text("Team instructions",p.rules)}${text("Project notes",p.notes)}
       <details class="ux-prose"><summary>Project details</summary><p>${esc(p.repo||"No repository linked")}</p>
       <small>Project ID · ${esc(p.id)} · ${esc(p.priority||"Normal")} priority</small></details>
       <div class="actions">${btn("message","Leave note","message-square","",p.id)}${controls}</div></div>`,edit)}</div>
       <div>${panel("Project team",roster(who),`<a class="link" href="#${p.id}/team">Open team</a>`)}
+      <div id="ux-architecture">${panel("Architecture",'<div class="pad">'+(p.repo?'Explore components and source evidence.':'No repository linked yet.')+'</div>','<a class="link" href="#'+p.id+'/architecture">Open map ›</a>')}</div>
       ${!maestroSettings.desktop()?(p.status!=="archived"?btn("archived","Archive project","archive","link",p.id):btn("active","Reopen project","play","",p.id)):""}</div></div>`;
   }
 
@@ -198,8 +210,8 @@ window.workspaceUX = (() => {
         row("#library","book-open","Library","Files, skills and components"))}</div></div>`;
   }
 
-  const sections = {conversation:"Chat",assignments:"Work",issues:"Work",files:"Files",overview:"Overview",
-    roadmap:"Roadmap",team:"Team",decisions:"Decisions",deferred:"Deferred",architecture:"Architecture",settings:"Settings"};
+  const sections = {conversation:"Conversations",assignments:"Work",issues:"Work",files:"Files",overview:"Overview",
+    roadmap:"Roadmap",team:"Team",decisions:"Decisions",deferred:"Deferred",architecture:"Architecture",settings:"Project settings"};
   const areas = {home:"Home",messages:"Chat",projects:"Projects",team:"Workforce",approvals:"Approvals",
     machines:"Machines",library:"Library",memory:"Handbook",activity:"Activity",health:"System Health",settings:"Settings"};
   const caption = {standards:"Standards",reviewmd:"Review guidance",leadership:"Leadership",work:"Work & reviews",
@@ -233,7 +245,7 @@ window.workspaceUX = (() => {
     if(p) {
       add("Projects","#projects");
       add(p.name,"#"+p.id+"/overview");
-      if(k==="messages") add("Chat");
+      if(k==="messages") add("Conversations");
       else if(sub&&sub!=="conversation") {
         add(sections[sub]||"Chat",navTo(p,sub==="issues"?"assignments":sub));
         if((sub==="settings"||sub==="assignments")&&caption[tab])add(caption[tab]);
@@ -464,5 +476,5 @@ window.workspaceUX = (() => {
     const open=$(".read-wide[open],#ds-options[open]");
     if(open){open.open=false;open.querySelector("summary").focus();}
   });
-  return {jobHeading,needsJob,emptyCard,attentionSummary,clean,subject,heading,model,warning,when,home,projectRow,overview,sync,conversation,dialog,summary,stage,attempt,decision,routeFor,openJump};
+  return {statusPill,switcher,listRow,split,scanBar,jobHeading,needsJob,emptyCard,attentionSummary,clean,subject,heading,model,warning,when,home,projectRow,overview,sync,conversation,dialog,summary,stage,attempt,decision,routeFor,openJump};
 })();
