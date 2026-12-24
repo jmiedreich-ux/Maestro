@@ -278,15 +278,15 @@ window.experience=(()=>{
   function coverage(m){
     const progress=m.scan?.state,err=progress==="Failed",busy=["Queued","Scanning"].includes(progress);
     const state=err?"Refresh failed. Check the branch and repository access.":busy?"Scan in progress":!m.at?"Waiting for the first scan":m.partial?"Partial scan · Unchecked paths are unknown":!m.coverage?.policy?"Limited coverage · Earlier scanner":"Source inventory verified";
-    const subtitle=(m.origin==="github"?m.branch:agent(m.origin)+" · working copy");
+    const subtitle=(["github","release"].includes(m.origin)?m.branch:agent(m.origin)+" · working copy");
     const summary=(err||m.partial||!m.coverage?.policy?workspaceUX.warning(state):'<b>'+esc(state)+'</b>')+
       (m.at?'<small>'+esc(subtitle)+' · '+workspaceUX.when(m.at)+'</small>':'');
-    const check=m.scan?.branch||m.branch;
+    const check=m.scan?.branch||m.tracked;
     const details=body("Source inventory covers eligible source files only. Generated, private and unsupported paths are excluded. Static references cannot prove runtime behavior.")+
       body(m.at?m.count+" recorded files · "+(m.coverage.parsed??"Unknown")+" parsed · "+(m.coverage.parser||"Earlier scanner")+
-        "\n"+(m.origin==="github"?"Commit "+m.commit:"Working revision and local edits unknown. Baseline "+(m.branch||"unavailable")):"No source snapshot available.")+
+        "\n"+(["github","release"].includes(m.origin)?"Commit "+m.commit:"Working revision and local edits unknown. Baseline "+(m.branch||"unavailable")):"No source snapshot available.")+
       Object.entries(m.coverage.skipped||{}).map(([key,n])=>body(key+" · "+(n??"unknown"))).join("")+
-      (m.scan.at?body("Last repository check · "+fmt(m.scan.at)+" · "+(check||"default branch")):"")+
+      (m.scan.at?body("Tracked repository check · "+fmt(m.scan.at)+" · "+(check||"default branch")):"")+
       (project.status==="active"?action("refresh-map","Refresh")+action("baseline","Choose branch"):"");
     return workspaceUX.scanBar(summary,details);
   }
@@ -299,8 +299,84 @@ window.experience=(()=>{
     };
     return '<div class="ar-edges">'+side(true)+side(false)+'</div>';
   }
-  const edgeAsk=e=>"";
-  const askButton=(label,scope)=>"";
+  let decisionState="All", period="latest",compare=[],filter="";
+  const pickParts=(m,selected)=>select("part-filter","Part",[{id:"*",name:"All parts"},...m.components.map(x=>({id:x.name,name:x.name}))],selected||"*");
+  const led=()=>agent(project.lead);
+  const askButton=(label,scope)=>project.status==="active"?action("ask","Ask "+led()+(label?" "+label:""),scope):"";
+  const edgeAsk=e=>askButton("about this connection",e.source+" → "+e.target+" · "+(e.path||e.label));
+  const partActions=c=>navArch("decisions","Decisions for this part",c.name)+navArch("changes","Changes to this part",c.name)+askButton("about this part",c.name);
+  const decisions=()=>state.talk.decisions[project.id]||[];
+  function choiceRows(m,part){
+    const controls='<div class="ar-tools">'+pickParts(m,part)+panelChoice("status",["All","Proposed","Accepted","Disputed","Superseded"].map(x=>[x,x]),decisionState)+action("record","Record decision")+'</div>';
+    const rows=decisions().slice().reverse().map(x=>{
+      const label=x.superseded?"Superseded":x.status||"Accepted";
+      if((decisionState!=="All"&&label!==decisionState)||(part&&x.component!==part))return "";
+      return workspaceUX.listRow({key:x.id,title:'<details><summary>'+workspaceUX.heading(x.text,"Project direction")+'</summary>'+body(x.text)+body(x.reason||"No reason recorded.")+
+        askButton("about this decision","Decision · "+x.text.slice(0,550))+'</details>',source:x.component||"Project",status:workspaceUX.statusPill(label,label==="Accepted"?"green":label==="Disputed"?"amber":"grey"),
+        owner:"Captain",date:new Date(x.at*1000).toLocaleDateString(),action:x.superseded||x.milestone?"":action("record","Replace",x.id)});
+    }).join("");
+    return controls+(rows?arTable(["Decision","Affects","Status","Made by","Date",""],rows):workspaceUX.emptyCard("No matching decisions","Record a choice or change the filters.",action("record","Record decision")));
+  }
+  const arTable=(names,rows)=>'<div class="work-table ar-table"><table><thead><tr>'+names.map(x=>'<th>'+x+'</th>').join("")+'</tr></thead><tbody>'+rows+'</tbody></table></div>';
+  function ranges(m,part){
+    const choices=[["latest","Since last verified"],["sprints","Last 3 sprints"],["pick","Pick revisions"],["working","Working copy"]];
+    let controls='<div class="ar-tools">'+panelChoice("period",choices,period)+pickParts(m,part)+'</div>';
+    const series=m.series||[];
+    if(period==="sprints")return controls+(m.sprint_ranges?.map(x=>'<h3>Sprint '+esc(String(x.number||""))+'</h3>'+difference(x.result,part)).join("")||workspaceUX.emptyCard("Sprint comparison unavailable","This project has no completed sprint with verified start and delivery revisions.",navArch("components","View components")));
+    if(period==="working")return controls+(["github","release"].includes(m.origin)?body(m.sources.length?"Choose an agent’s working copy under Source.":"No agent checkout has reported yet."):difference(m.comparison,part));
+    if(period==="pick"){
+      if(series.length<2)return controls+body("Two verified revisions of this branch are needed.");
+      const options=series.map((x,i)=>({id:x.sha,name:fmt(x.at)+" · "+(i===0?"Latest":"Revision "+(series.length-i))}));
+      controls+='<div class="ar-tools">'+select("before","From",options,compare[0]||series[1].sha)+select("after","To",options,compare[1]||series[0].sha)+action("compare","Compare")+'</div>';
+    }
+    return controls+difference(m.range,part);
+  }
+  function difference(d,part){
+    if(!d?.available)return workspaceUX.emptyCard("Comparison unavailable","Both revisions must be verified on this branch. Earlier totals without coverage are excluded.",navArch("scan","Scan details"));
+    const match=k=>!part||k===part||k.startsWith(part+"/");
+    const unknown=d.unknown.filter(match),confirmed=["added","changed","renamed","removed"].flatMap(k=>d[k].filter(path=>Array.isArray(path)?path.some(match):match(path)).map(path=>[k,Array.isArray(path)?path.join(" → "):path]));
+    const n=v=>!d.complete&&!v?"Unknown":v;
+    const cards=[["Confirmed changes",n(confirmed.length)],["Unverified paths",unknown.length||n(0)],["Confirmed removals",n(d.removed.filter(match).length)]];
+    const groups=new Map();
+    for(const path of unknown){
+      const area=path.includes("/")?path.slice(0,path.lastIndexOf("/")):"Root";
+      if(!groups.has(area))groups.set(area,[]);
+      groups.get(area).push(path);
+    }
+    const rows=[...confirmed,...Array.from(groups,([area,paths])=>["unknown",area,paths])].map(([kind,path,paths],i)=>workspaceUX.listRow({
+      key:String(i),title:paths?fold(path,body(paths.join("\n"))):esc(path),source:paths?paths.length+" paths":"Source",
+      status:workspaceUX.statusPill(kind[0].toUpperCase()+kind.slice(1),paths?"grey":"blue"),owner:paths?"Coverage or base differs":"Git evidence",date:"",action:askButton("",path)
+    })).join("");
+    return '<div class="ar-stats">'+cards.map(([name,value])=>'<div><b>'+value+'</b><small>'+name+'</small></div>').join("")+'</div>'+
+      (unknown.length?workspaceUX.warning("Unverified paths cannot establish a removal."):"")+
+      (d.base?fold("Revision evidence",body(d.base+" → "+d.head)+askButton("about these changes",d.base+" → "+d.head)):"")+
+      (d.new_edges?.length?fold("New source references",body(d.new_edges.map(x=>x.join(" → ")).join("\n"))):"")+
+      (d.lost_edges?.length?fold("References no longer observed",body(d.lost_edges.map(x=>x.join(" → ")).join("\n"))):"")+
+      (rows?arTable(["Area","Scope","Status","Reason","",""],rows):body("No confirmed changes in this scope."));
+  }
+  function question(scope){
+    const p=project,lead=p.lead,m=current;
+    const reference=[p.name,scope,["github","release"].includes(m.origin)?m.branch:agent(m.origin)+" · working copy",["github","release"].includes(m.origin)?m.commit:"",m.partial?"Partial scan":""].filter(Boolean).join(" · ");
+    const route="dm."+p.id+"."+lead;
+    const client_id=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
+    return show("Ask "+esc(led()),body("Private project conversation. Asking a question starts no work.")+
+      field("question","Question","",true)+field("reference","Attached evidence · edit or clear",reference,true,true),"Send question",async d=>{
+        if(P[p.id]?.lead!==lead)throw Error("The project Leader changed. Reopen this question.");
+        const text=d.question.trim()+(d.reference.trim()?"\n\nArchitecture evidence · "+d.reference.trim():"");
+        if(!d.question.trim())throw Error("Enter a question.");
+        await maestroNetwork.request("POST","conversations/"+route+"/messages",{text,client_id,informational:true});
+        modal.close();location.hash="messages/"+lead+"/"+p.id;
+      },{project:p.id,agent:lead});
+  }
+  function recordDecision(prior){
+    const p=project,x=decisions().find(y=>y.id===prior);
+    return show(prior?"Replace decision":"Record decision",field("text","Decision",x?.text||"",true)+
+      field("reason","Why", "",true,!prior)+select("component","Affects",[{id:"*",name:"Project"},...current.components.map(c=>({id:c.name,name:c.name}))],x?.component||filter||"*")+
+      (prior?"":select("status","Status",["Accepted","Proposed","Disputed"],"Accepted")),"Save decision",async d=>{
+        await maestroNetwork.request("POST","projects/"+p.id+"/decisions",{...d,prior,component:d.component==="*"?"":d.component});
+        modal.close();await refresh(true);load();
+      },{project:p.id});
+  }
   function parts(m,selected){
     const c=m.components.find(x=>x.name===selected)||m.components.find(x=>x.depends.length+x.affected.length)||m.components[0];
     if(!c)return workspaceUX.emptyCard("No components verified","Check the source and scan coverage.",action("reload","Check again"));
@@ -317,10 +393,9 @@ window.experience=(()=>{
       '<div class="ar-tools">'+partActions(c)+'</div>';
     return workspaceUX.split(list,details,selected);
   }
-  const partActions=c=>askButton("about this part",c.name);
   function fileLink(m,path){
     const repo=githubDesk.repoOf(project);
-    return m.origin==="github"&&repo?'<a class="ar-file" target="_blank" rel="noopener noreferrer" href="https://github.com/jmiedreich-ux/'+encodeURIComponent(repo)+'/blob/'+encodeURIComponent(m.commit)+'/'+path.split("/").map(encodeURIComponent).join("/")+'">'+esc(path)+'</a>':body(path);
+    return ["github","release"].includes(m.origin)&&repo?'<a class="ar-file" target="_blank" rel="noopener noreferrer" href="https://github.com/jmiedreich-ux/'+encodeURIComponent(repo)+'/blob/'+encodeURIComponent(m.commit)+'/'+path.split("/").map(encodeURIComponent).join("/")+'">'+esc(path)+'</a>':body(path);
   }
   function graph(m,intent){
     const all=intent?m.design?.parts||[]:m.components.filter(x=>x.count);
@@ -347,18 +422,28 @@ window.experience=(()=>{
   function architecture(m){
     const mobile=matchMedia("(max-width:800px)").matches;
     const [,,view=mobile?"components":"map",id=""]=location.hash.split("/");
-    const selected=decodeURIComponent(id);
+    let selected="";try{selected=decodeURIComponent(id);}catch{}
     const choices=mobile?[["components","Parts"]]:[["map","Map"],["components","Components"]];
-    const active=view==="intended"?"map":view;
+    choices.push(["decisions","Decisions"],["changes","Changes"]);
+    filter=selected;
+    const active=view==="intended"||view==="scan"?(mobile?"components":"map"):view;
     const top='<header class="ar-head"><div><h2>Architecture</h2><small>How '+esc(project.name)+' fits together</small></div>'+panelChoice("view",choices,active)+'</header>';
-    const sources=[...(m.commit?[{id:"github",name:"Committed · "+m.branch}]:[]),...m.sources.map(k=>({id:k,name:agent(k)+" · working copy"}))];
-    const pick='<div class="ar-tools">'+(active==="map"?panelChoice("view",[["intended","Intended"],["map","Observed"]],view):"")+
+    const sources=[...(m.release?[{id:"release",name:"Release · "+m.release}]:[]),...(m.tracked?[{id:"github",name:"Committed · "+m.tracked}]:[]),...m.sources.map(k=>({id:k,name:agent(k)+" · working copy"}))];
+    const pick='<div class="ar-tools">'+(active==="map"||active==="components"&&mobile?panelChoice("view",[["intended","Intended"],[mobile?"components":"map","Observed"]],view==="intended"?"intended":mobile?"components":"map"):"")+
       (sources.length?select("origin","Source",sources,m.origin):"")+askButton("","map")+'</div>';
-    const inner=active==="components"||mobile?parts(m,selected):graph(m,view==="intended");
+    if(active==="decisions")return '<section class="ar-page">'+top+choiceRows(m,selected)+'</section>';
+    if(active==="changes")return '<section class="ar-page">'+top+pick+ranges(m,selected)+coverage(m)+'</section>';
+    const inner=(active==="components"||mobile)&&view!=="intended"?parts(m,selected):graph(m,view==="intended");
     return '<section class="ar-page">'+top+(!project.repo?workspaceUX.emptyCard("No repository linked yet","Link this project’s repository to start its first scan.",btn("edit","Link repository","pencil","primary",project.id)):
       pick+(!m.at?workspaceUX.emptyCard(m.scan.state==="Failed"?"Scan unavailable":"Waiting for first scan","The map will appear here when the source is available.",action("reload","Check again")):inner)+coverage(m))+'</section>';
   }
   document.addEventListener("click",e=>{
+    const control=e.target.closest("[data-arch-period],[data-arch-status]");
+    if(control){
+      if(control.dataset.archStatus)decisionState=control.dataset.archStatus;
+      if(control.dataset.archPeriod){period=control.dataset.archPeriod;compare=[];}
+      load();return;
+    }
     const target=e.target.closest("[data-arch-view]");
     if(target)goArch(target.dataset.archView);
   });
@@ -383,8 +468,8 @@ window.experience=(()=>{
     try{
       let data,html;
       if(sub==="architecture"){
-        if(project!==P[head]&&project?.id!==head){origin="";filterPart="";zoom=1;owners=false;}
-        project=P[head];data=await api("map",{project:head,origin});
+        if(project!==P[head]&&project?.id!==head){origin="";filterPart="";zoom=1;owners=false;period="latest";compare=[];decisionState="All";}
+        project=P[head];data=await api("map",{project:head,origin,history:id==="changes",compare});
         if(n!==ticket)return;
         html=architecture(data);
         clearTimeout(timer);
@@ -412,21 +497,33 @@ window.experience=(()=>{
   }
   window.addEventListener("hashchange",()=>{if(routeKey!==location.hash){routeKey="";ticket++;}});
   document.addEventListener("change",e=>{
+    if(e.target.matches('#exp-view [name="part-filter"]'))return goArch(location.hash.split("/")[2],e.target.value==="*"?"":e.target.value);
     if(e.target.id==="exp-agent")location.hash="library/experience/"+e.target.value;
-    if(e.target.matches("#exp-view [name=origin]")){origin=e.target.value;load();}
+    if(e.target.matches("#exp-view [name=origin]")){
+      origin=e.target.value;compare=[];
+      period=["github","release"].includes(origin)?"latest":"working";
+      load();
+    }
   });
   document.addEventListener("click",async e=>{
     const b=e.target.closest("[data-exp]");if(!b)return;
     const op=b.dataset.exp,k=b.dataset.key,projectId=project?.id,ref=job&&{job:job.id,attempt:job.attempt};
     const save=async(op,d)=>{await api(op,d);modal.close();load();};
+    if(op==="ask")return question(k);
+    if(op==="record")return recordDecision(k);
+    if(op==="compare"){
+      compare=["before","after"].map(name=>document.querySelector('#exp-view [name="'+name+'"]').value);
+      if(compare[0]===compare[1])return toast("Choose two different revisions.");
+      return load();
+    }
     if(op==="reload")return load();
     if(["zoom-in","zoom-out","fit","owners"].includes(op)){
       if(op==="owners")owners=!owners;
       else zoom=op==="fit"?1:Math.max(.8,Math.min(2,zoom+(op==="zoom-in"?.2:-.2)));
       cache=architecture(current);window.livePatch(document.querySelector("#exp-view"),cache);return;
     }
-    if(op==="refresh-map"){await api("baseline",{project:projectId,branch:current.scan.branch||current.branch});load();return;}
-    if(op==="baseline")return show("GitHub baseline",field("branch","Branch · blank for repository default",current.branch,false,true)+body("Read committed paths and file identities from the linked repository."),"Scan",d=>save("baseline",{project:projectId,...d}));
+    if(op==="refresh-map"){await api("baseline",{project:projectId,branch:current.scan.branch||current.tracked});load();return;}
+    if(op==="baseline")return show("GitHub baseline",field("branch","Tracked branch · blank for repository default",current.tracked,false,true)+body("Read committed paths and file identities from the linked repository."),"Scan",d=>save("baseline",{project:projectId,...d}));
     if(op==="notes"){
       const c=current.components.find(x=>x.name===k);
       return show("Component knowledge",body(k)+field("notes","Purpose, interfaces and decisions",c.notes,true,true)+
@@ -467,7 +564,7 @@ window.experience=(()=>{
     const prior=overviewCache.get(p.id);
     if(!prior||Date.now()-prior.at>60000){
       overviewCache.set(p.id,{at:Date.now(),html:prior?.html});
-      api("map",{project:p.id,origin:"github"}).then(m=>{
+      api("map",{project:p.id}).then(m=>{
         const html=m.at?'<b>'+m.components.filter(c=>c.count).length+' parts</b><br>'+ (m.scan.state==="Failed"?workspaceUX.warning("Last update failed"):m.partial?workspaceUX.warning("Partial scan"):esc(m.branch))+" · "+workspaceUX.when(m.at):"First scan pending";
         overviewCache.set(p.id,{at:Date.now(),html});
         const target=document.querySelector("#ux-architecture .pad");

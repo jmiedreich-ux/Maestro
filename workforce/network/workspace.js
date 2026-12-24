@@ -211,7 +211,7 @@ window.workspaceUX = (() => {
   }
 
   const sections = {conversation:"Conversations",assignments:"Work",issues:"Work",files:"Files",overview:"Overview",
-    roadmap:"Roadmap",team:"Team",decisions:"Decisions",deferred:"Deferred",architecture:"Architecture",settings:"Project settings"};
+    roadmap:"Roadmap",team:"Team",deferred:"Deferred",architecture:"Architecture",settings:"Project settings"};
   const areas = {home:"Home",messages:"Chat",projects:"Projects",team:"Workforce",approvals:"Approvals",
     machines:"Machines",library:"Library",memory:"Handbook",activity:"Activity",health:"System Health",settings:"Settings"};
   const caption = {standards:"Standards",reviewmd:"Review guidance",leadership:"Leadership",work:"Work & reviews",

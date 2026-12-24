@@ -189,6 +189,8 @@ def transition(s, op, d, library=None):
                 x["at"], x["text"]) for x in rows[:rows.index(msg)] if not x.get("system")]
     trigger = msg.get("trigger","owner")
     text = msg["text"]
+    if msg.get("informational"):
+        text = ("Architecture question only. Inspect evidence and reply without changing files, scheduling, sending messages or taking action. Cite paths, revisions and uncertainty.\n"+text)
     if trigger != "owner":
         text = labelled("Maestro" if msg.get("system") else topics.label(s,msg["author"]),msg["at"],text)
     # Side threads share the room session. Carry the references even when

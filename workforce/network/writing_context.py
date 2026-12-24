@@ -35,7 +35,7 @@ def decisions(s, pid, lib):
     talk = s.get("_talk", {})
     records = []
     for row in talk.get("decisions", {}).get(pid, []):
-        if row.get("superseded") or row.get("milestone"):
+        if row.get("superseded") or row.get("milestone") or row.get("status","Accepted")!="Accepted":
             continue
         body = row["text"]
         if row.get("reason"):

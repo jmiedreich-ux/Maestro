@@ -756,6 +756,10 @@ window.talk = (() => {
   function projectPage(p, overview, direct=null,settingsMarkup="") {
     let [, tab = "conversation", topic] = parts();
     if(direct)tab="conversation";
+    if(tab==="decisions"){
+      tab="architecture";
+      window.history.replaceState(null,"","#"+p.id+"/architecture/decisions");
+    }
     if(tab==="channels")tab="conversation";
     if(["activity","sprint","queue","backlog","work","planning-work"].includes(tab)){
       const target=({queue:"queue",work:"queue",backlog:"backlog","planning-work":"next"})[tab]||"now";
@@ -776,7 +780,7 @@ window.talk = (() => {
       ["roadmap", "Roadmap" + count(plansPending(p).length)],
       ["assignments","Work"],
 
-      ["decisions", "Decisions"],
+
       ["team", "Team"],
       ["deferred","Deferred"+count(later().filter(x=>x.project===p.id&&x.attention).length)],
       ["architecture","Architecture"],
@@ -827,9 +831,6 @@ window.talk = (() => {
         body=panel("Leader",member(p.lead),'<div class="actions">'+link("team/"+p.lead+"/leader-rules/"+p.id,"Leader rules")+
           btn("edit","Edit team","pencil","link",p.id)+'</div>')+(others.length?panel("Project team",others.map(member).join("")):"")+window.workforceOps.team(p);
 
-        break;
-      case "decisions":
-        body = decisions(p);
         break;
       case "deferred":body=deferredPage(p.id);break;
       case "architecture":
@@ -936,31 +937,6 @@ window.talk = (() => {
         .join("") ||
         workspaceUX.emptyCard("No milestones yet","Propose a milestone here for the Captain to review and approve on this roadmap.",action("propose","Propose milestone","","primary")),
       currentPlan(p).length?action("propose","Propose milestone","","primary"):"",
-    );
-  }
-  function decisions(p) {
-    return panel(
-      "Decisions",
-      (data().decisions[p.id] || [])
-        .slice()
-        .reverse()
-        .map(
-          (x) =>
-            '<div class="tc-item ux-decision"><b>'+workspaceUX.heading(x.text,"Project direction update")+'</b><small>' +
-            workspaceUX.when(x.at) + " · Captain" + (x.kind&&x.kind!=="Decision"?" · "+esc(x.kind):"") +
-            (x.superseded ? " · Superseded" : "") +
-            "</small><p>" +
-            esc(x.text) +
-            "</p>" +
-            (x.reason ? "<p>" + esc(x.reason) + "</p>" : "") +
-            (!x.milestone && !x.superseded
-              ? action("replace", "Replace decision", x.id)
-              : "") +
-            "</div>",
-        )
-        .join("") ||
-        empty("Record choices the team should keep in mind. Milestone approvals also appear here."),
-      action("decision", "Record decision", "", "primary"),
     );
   }
   function files(p) {

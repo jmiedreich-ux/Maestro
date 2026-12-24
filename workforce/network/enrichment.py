@@ -140,13 +140,15 @@ def structure(db, p, origin=""):
         dict(x)
         for x in db.execute("SELECT * FROM ownership WHERE project=?", (p["id"],))
     ]
-    baseline = current_map(db, p, "github")
+    tracked = current_map(db, p, "github")
+    release = current_map(db, p, "release")
+    baseline = release if release and origin in ("", "release") else tracked
     workers = {i: current_map(db, p, i) for i in p["team"]}
     # A provisioned but empty agent directory is not a checkout.
     if baseline:
         workers = {k: (x if x.get("files") else {}) for k, x in workers.items()}
     sources = [k for k, x in workers.items() if x]
-    scan = baseline if origin == "github" else workers.get(origin)
+    scan = release if origin=="release" else tracked if origin=="github" else workers.get(origin)
     if not origin:
         scan = baseline or max(workers.values(), key=lambda x: x.get("at", 0), default={})
     scan = scan or {}
@@ -186,7 +188,7 @@ def structure(db, p, origin=""):
             links[a].add(b)
             incoming[b].add(a)
     delta = defaultdict(list)
-    comparison = architecture.compare(baseline, scan if origin != "github" else {})
+    comparison = architecture.compare(baseline, scan if origin not in ("","github","release") else {})
     for kind in ("changed", "added", "removed"):
         for path in comparison[kind]:
             delta[component(path)].append(path)
@@ -218,7 +220,7 @@ def structure(db, p, origin=""):
                     library[i] for i in json.loads(note["links"]) if i in library
                 ],
                 count=len(paths),
-                files=sorted(paths)[:60],
+                files=sorted(paths),
                 depends=sorted(links[name]),
                 affected=sorted(incoming[name]),
                 changes=delta[name][:40],
@@ -238,7 +240,7 @@ def structure(db, p, origin=""):
         if "comparison" in h and h["repo"] == p.get("repo", "") and h.get("branch")==scan.get("branch",""):
             history.append(dict(h, at=x["at"], revision=x["revision"]))
     return dict(
-        components=rows,
+        tracked=tracked.get("branch",""), release=release.get("branch",""), components=rows,
         proofs=architecture.evidence(scan, component),
         scan=architecture.status(db, p), comparison=comparison,
         coverage={k: scan.get(k) for k in ("inventory","parsed","skipped","parser","policy")},
@@ -582,6 +584,8 @@ def report(lib, s, op, d):
         if op == "map":
             p = require_entry(s["projects"], d["project"])
             m = familiarity(db, p, structure(db, p, d.get("origin", "")))
+            if d.get("history"):
+                architecture.revisions(db,p,m,s,d.get("compare"))
             return dict(m, design=architecture.intended(db, p, m))
         if op == "assess":
             return assess(db, s, d)

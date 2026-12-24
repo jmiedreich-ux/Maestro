@@ -38,7 +38,7 @@ def project(s, p, query):
     decisions = [
         x
         for x in data.get("decisions", {}).get(pid, [])
-        if not x.get("superseded") and not x.get("milestone")
+        if not x.get("superseded") and not x.get("milestone") and x.get("status","Accepted")=="Accepted"
     ]
     plans = [x for x in data.get("plans", {}).get(pid, []) if x["status"] == "Approved"]
     jobs = [j for j in s["jobs"].values() if j["project"] == pid]

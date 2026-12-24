@@ -1,5 +1,9 @@
 # Maestro V2 sprint delivery
 
+## Workforce Server 2.24.0
+
+Architecture now contains Decisions, Changes, source and sprint comparisons, and Ask the Leader. Missing revision pairs are unknown. Proposals stay separate from accepted guidance. Specialist evidence reaches the Leader as project context. Questions open a private project conversation only on Send.
+
 ## Workforce Server 2.23.0
 
 Project context is shared by session introductions, resumed turns and What the agent gets. The Leader can propose an intended design once and set component owners and backups. Existing assignments and explicit overrides remain in place. Read-only lookups use the active conversation's project. Team links to component ownership.

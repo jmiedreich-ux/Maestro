@@ -48,7 +48,7 @@ TOOLS = [
     _tool("deliver", "Deliver the selected assignments to the specified target.",
           ("assignments", "target"), assignments=STRINGS, target=TEXT),
     _tool("read_room", "Read earlier messages in this conversation.", before=TEXT, count={"type": "integer"}),
-    _tool("architecture_lookup", "Read this project's components, evidence, decisions and changes. Search by path, part or agent. Set working for your own checkout.",query=TEXT,offset={"type":"integer"},working={"type":"boolean"}),
+    _tool("architecture_lookup", "Read this project's components, evidence, decisions and changes. Search by path, part or agent. Set working for your own checkout.",query=TEXT,base=TEXT,head=TEXT,offset={"type":"integer"},working={"type":"boolean"}),
     _tool("propose_design", "Leader only. Propose intended design once. Each part is title|observed component path|purpose. Each edge is source title|target title|relationship.", ("parts",),parts=STRINGS,edges=STRINGS),
     _tool("component_owner", "Leader only. Maintain component ownership, preserving explicit overrides.", ("component","primary"),component=TEXT,primary=TEXT,backup=TEXT),
     _tool("library_search", "Find relevant entries in the Library.", ("query",), query=TEXT),

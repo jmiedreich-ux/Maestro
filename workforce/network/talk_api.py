@@ -58,6 +58,7 @@ class Reminder(BaseModel):
 
 
 class Post(BaseModel):
+    informational: bool = False
     client_id: str = Field("", pattern=r"^(?:[a-f0-9]{32})?$")
     answer_version: int | None = Field(None, strict=True, ge=1)
     text: str
@@ -107,6 +108,8 @@ class Text(BaseModel):
 
 
 class Decision(Text):
+    component: str = Field("",max_length=240)
+    status: Literal["Accepted","Proposed","Disputed"] = "Accepted"
     prior: str = ""
     reason: str = ""
 

@@ -82,6 +82,9 @@ def tool(s, library, d):
     rows=c.book(s)["rooms"].setdefault(room,[])
     owner=next((m for m in reversed(rows) if m["id"] in d["ids"] and m["author"]=="captain"
                 and not m.get("system")),None)
+    if owner and owner.get("informational"):
+        check(op in ("read_room","team_status","list_work","library_search","library_read","architecture_lookup"),
+              "This architecture question is informational.")
     if op=="read_room":
         end=len(rows)
         if args.get("before"):

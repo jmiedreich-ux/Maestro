@@ -618,6 +618,8 @@ def finish(s, cohort, message):
                 id=ss["current"],
                 number=ss["number"],
                 at=time.time(),
+                source_start=ss.get("source_start","") if ss.get("source_sprint")==ss["current"] else "",
+                source_end=next((v["publication"]["revision"] for v in cohort if v.get("publication",{}).get("published") and v["publication"].get("revision")), ""),
                 count=len(cohort) + sum(v.get("completed_sprint") == ss["current"]
                                         for v in book(s)["plans"].values()),
                 message=message,

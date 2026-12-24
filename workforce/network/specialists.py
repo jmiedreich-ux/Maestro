@@ -485,6 +485,13 @@ def library_context(db, s, p, row):
 
 
 def evidence(s, lib, row):
+    from . import architecture
+    source = _review_evidence(s, lib, row)
+    extra = architecture.context(lib, s, s["projects"][row["project"]], row["agent"])
+    return source + ("\n\n"+extra if extra else "")
+
+
+def _review_evidence(s, lib, row):
     pid = row["project"]
     p = s["projects"][pid]
     if row.get("managed_scope"):
@@ -633,7 +640,7 @@ def evidence(s, lib, row):
     packet.extend(
         "Decision " + x["text"][:270]
         for x in data.get("decisions", {}).get(pid, [])[-n:]
-        if not x.get("superseded")
+        if not x.get("superseded") and x.get("status","Accepted")=="Accepted"
     )
     packet.extend(
         "Captain correction to " + x["kind"] + " — " + x["feedback"]["note"][:600]

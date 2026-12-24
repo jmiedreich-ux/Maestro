@@ -30,11 +30,9 @@ Code & Fidelity Reviewer is available as a named role and as an on-demand Librar
 
 ## Architecture
 
-Open a project → Architecture. Read GitHub branch establishes a committed baseline for a linked owned repository. The server checks that branch every five minutes while the project is active. A failed refresh retains the previous baseline. Working observations come from supported non-inventory clients with assigned checkouts. Select the checkout to compare. The observations are reports from the worker, not proof of authorship. Use matching repository roots. Line endings and generated files may cause differences.
-
-By default directories define components. Library ownership paths override this by longest matching repository-relative path prefix. Component knowledge records describe purpose, interfaces, decisions, secondary coverage and linked published project references. Change history stores counts and a sample of up to 40 paths. File lists show up to 60 paths. Confirm a specific revision only with evidence. A source or direct dependency change leaves historical evidence intact. Reviewed outcomes and code observations are separate.
-
-Runtime Client 0.4.0 sends only supported paths, Git blob identities, detected reference pairs and completeness via Fabric. It does not execute repository code. Each scan covers up to 850 files, 1 MiB per file and approximately 32 MiB total. Hidden, generated and selected sensitive paths are excluded. Python imports and selected static relative references, including project references, provide partial dependency coverage. Dynamic dependencies and semantic C# call graphs are outside this scanner. Branch trees above 12,000 supported files or truncated results are rejected. No source text is uploaded by the scanner.
+- [Using the map and asking a question](ARCHITECTURE.md)
+- [How source evidence is collected](ARCHITECTURE-SCANS.md)
+- [Releases and verification](ARCHITECTURE-CHECKS.md)
 
 ## Maestro Component Library
 

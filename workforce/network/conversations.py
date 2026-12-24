@@ -550,7 +550,9 @@ def owner(s, op, d):
             field(d, "text", 1200),
             field(d, "reason", 600, not prior),
         )
+        decision.update(component=field(d,"component",240,True),status=d.get("status","Accepted"))
         if prior:
+            check(decision["status"]=="Accepted","Only an accepted decision can replace an earlier one.")
             previous["superseded"] = decision["id"]
         event(
             s,
@@ -669,6 +671,12 @@ class Workspace(model.Store):
     def transition(self, s, actor, op, d):
         report = d.pop("_session_catalog", None) if not actor else None
         if report is None:
+            if op in ("v2_tool","ops_action","ops_issue_move","v2_delivery_result") and getattr(self,"library",None):
+                from . import architecture
+                current={k:v.get("current") for k,v in s.get("_operations",{}).get("sprints",{}).items()}
+                result=self._transition(s, actor, op, d)
+                architecture.capture_start(self.library,s,current)
+                return result
             return self._transition(s, actor, op, d)
 
         # The session host validates installed tools directly. Its report is for
@@ -883,6 +891,8 @@ class Workspace(model.Store):
             if getattr(self, "sessions", None) and op in ("post", "resend"):
                 mid = result["id"] if op == "post" else d["id"]
                 row = next(m for m in book(s)["rooms"][canonical(d["room"])] if m["id"] == mid)
+                if op=="post" and d.get("informational"):
+                    row["informational"]=True
                 if row.get("status") == "waiting":
                     if op=="resend" and row.get("deliveries"):
                         row["deliveries"]={a:("waiting" if st=="failed" else st) for a,st in row["deliveries"].items()}
