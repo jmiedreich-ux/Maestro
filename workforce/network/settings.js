@@ -383,6 +383,7 @@ window.maestroSettings=(()=>{
       row(({scheduler:"Scheduled work",specialists:"Specialist reviews",architecture:"Architecture and components"})[name]||name,serviceHelp[name]||"",ok?"":workspaceUX.warning("Check service"))).join("")+
       (failed.length?row("Troubleshoot", "Check workspace alerts for recent failures. Machine connections are listed separately.",navigate("#activity/review","View alerts")):"")+
       (s.library_enabled===false?note("Library reviews and skill tests are turned off on this server."):""),pill(status,checks.length&&!failed.length?"good":"warn"))+
+      card("Scan details",vals(P).filter(p=>p.repo&&p.status!=="archived").map(p=>row(p.name,"",navigate("#"+p.id+"/architecture/scan","Open scan details"))).join("")||note("Link a project repository first."))+
       card("Maintenance",row("Last verified backup",date(s.last_backup),desktop()?'<button type="button" data-ops="backup">Back up now</button>':"")+
         row("Last scheduled context check",date(s.last_audit)));
   }

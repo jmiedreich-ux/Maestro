@@ -1,5 +1,9 @@
 # Maestro V2 sprint delivery
 
+## Workforce Server 2.22.0
+
+Architecture now starts scans on its own. The map distinguishes committed code, agent observations and intended design. Source evidence includes directional references and scan coverage. Missing evidence in earlier manifests cannot establish deletion. Choose the tracked branch under Scan details. The scanner uses approved GitHub access and never runs project code.
+
 ## Workforce Server 2.21.0
 
 Project pages share Overview, Conversations, Work, Architecture, Files and Project settings. Chat on the rail is for conversations outside projects. Home and Overview share action links and agent presence. Unknown scan differences are withheld pending verified coverage. Work retains its source filters and sprint history.

@@ -10,10 +10,10 @@ from model import check, field, require_entry
 from relay import source_path
 
 from . import github_link as gh
-from . import specialists, stewards
+from . import specialists, stewards, architecture
 from .context import terms
 
-SCHEMA = """
+SCHEMA = architecture.SCHEMA + """
 CREATE TABLE IF NOT EXISTS maps(project TEXT, origin TEXT, fingerprint TEXT, observed REAL, data TEXT,PRIMARY KEY(project,origin));
 CREATE TABLE IF NOT EXISTS map_changes(project TEXT,origin TEXT,at REAL,revision TEXT,summary TEXT);
 CREATE TABLE IF NOT EXISTS assessments(job TEXT,attempt INTEGER,skill TEXT,at REAL,data TEXT,PRIMARY KEY(job,attempt,skill));
@@ -48,28 +48,14 @@ def record(db, p, origin, scan):
     rev = fingerprint(scan)
     now = time.time()
     if rev != prior.get("revision"):
-        old = prior.get("files", {})
-        files = scan["files"]
-        changed = sorted(
-            k for k in old.keys() | files.keys() if old.get(k) != files.get(k)
-        )
-        db.execute(
-            "INSERT INTO map_changes VALUES(?,?,?,?,?)",
-            (
-                pid,
-                origin,
-                now,
-                rev,
-                json.dumps(
-                    dict(
-                        total=len(changed),
-                        paths=changed[:40],
-                        repo=scan["repo"],
-                        commit=scan.get("commit", ""),
-                    )
-                ),
-            ),
-        )
+        for version, stamp, data in [(prior.get("revision"), prior.get("at"), prior), (rev, now, scan)]:
+            if version:
+                db.execute("INSERT OR IGNORE INTO snapshots VALUES(?,?,?,?,?,?)",
+                           (pid, scan["repo"], origin, version, stamp, json.dumps(data)))
+        changes = architecture.compare(prior, scan)
+        db.execute("INSERT INTO map_changes VALUES(?,?,?,?,?)", (
+            pid, origin, now, rev, json.dumps(dict(repo=scan["repo"], commit=scan.get("commit",""),
+            branch=scan.get("branch",""), comparison=changes))))
     db.execute(
         "INSERT OR REPLACE INTO maps VALUES(?,?,?,?,?)",
         (pid, origin, rev, now, json.dumps(scan)),
@@ -117,48 +103,17 @@ def observe(lib, s, actor, d):
         )
 
 
-def github_snapshot(lib, p, branch=""):
-    from urllib.parse import quote
-
-    repo = gh.repository(p["repo"])
-    base = "repos/" + repo
-    branch = branch or gh.api(base)["default_branch"]
-    check(
-        re.fullmatch(r"[A-Za-z0-9_.\-/]{1,150}", branch) and ".." not in branch,
-        "Choose a valid branch",
-    )
-    head = gh.api(base + "/commits/" + quote(branch, safe=""))["sha"]
-    with lib.tx() as db:
-        old = current_map(db, p, "github")
-        if old.get("commit") == head and old.get("branch") == branch:
-            return False
-    tree = gh.api(base + "/git/trees/" + head + "?recursive=1")
-    files = {
-        x["path"]: x["sha"]
-        for x in tree["tree"]
-        if x["type"] == "blob" and x["mode"] != "120000" and source_path(x["path"])
-    }
-    check(
-        not tree.get("truncated") and len(files) <= 12000,
-        "Repository is too large for a complete baseline. Previous map retained.",
-    )
-    with lib.tx(True) as db:
-        record(
-            db,
-            p,
-            "github",
-            dict(files=files, edges=[], commit=head, branch=branch, partial=False),
-        )
-
-    return True
-
-
 def track_baselines(hub, stop):
     import logging
 
-    while not stop.wait(300):
+    next_catalog = 0
+    while not stop.wait(5):
         try:
             projects = hub.store.run("state", {})["projects"]
+            architecture.maintain(hub, stop, projects)
+            if time.monotonic() < next_catalog:
+                continue
+            next_catalog = time.monotonic() + 300
             from . import components
 
             mcl_project = components.project({"projects": projects})
@@ -176,20 +131,6 @@ def track_baselines(hub, stop):
                     logging.warning(
                         "Component metadata unavailable. Retained prior catalog."
                     )
-            for p in projects.values():
-                if stop.is_set():
-                    return
-                if p["status"] != "active" or not p.get("repo"):
-                    continue
-                with hub.library.tx() as db:
-                    previous = current_map(db, p, "github")
-                if not previous:
-                    continue
-                try:
-                    if github_snapshot(hub.library, p, previous["branch"]):
-                        hub.changed()
-                except (ValueError, OSError, KeyError):
-                    logging.warning("Architecture refresh deferred for %s", p["id"])
         except Exception:
             logging.exception("Architecture monitor deferred")
 
@@ -206,12 +147,9 @@ def structure(db, p, origin=""):
         workers = {k: (x if x.get("files") else {}) for k, x in workers.items()}
     sources = [k for k, x in workers.items() if x]
     scan = baseline if origin == "github" else workers.get(origin)
-    if not scan:
-        scan = (
-            workers.get(p["lead"])
-            or max(workers.values(), key=lambda x: x.get("at", 0), default={})
-            or baseline
-        )
+    if not origin:
+        scan = baseline or max(workers.values(), key=lambda x: x.get("at", 0), default={})
+    scan = scan or {}
     files = scan.get("files", {})
     root = baseline.get("files", {})
     overrides = sorted(
@@ -224,6 +162,7 @@ def structure(db, p, origin=""):
         key=lambda x: -len(x[0]),
     )
 
+    discover = architecture.boundaries(files)
     def component(path):
         return next(
             (
@@ -231,7 +170,7 @@ def structure(db, p, origin=""):
                 for prefix, name in overrides
                 if path == prefix or path.startswith(prefix + "/")
             ),
-            path.rpartition("/")[0] or "Root",
+            discover(path),
         )
 
     grouped = defaultdict(dict)
@@ -247,11 +186,10 @@ def structure(db, p, origin=""):
             links[a].add(b)
             incoming[b].add(a)
     delta = defaultdict(list)
-    if baseline and scan and scan.get("origin") != "github":
-        for path in sorted(files.keys() | root.keys()):
-            if files.get(path) != root.get(path):
-                delta[component(path)].append(path)
-                grouped.setdefault(component(path), {})
+    comparison = architecture.compare(baseline, scan if origin != "github" else {})
+    for kind in ("changed", "added", "removed"):
+        for path in comparison[kind]:
+            delta[component(path)].append(path)
     notes = {
         r["component"]: r
         for r in db.execute("SELECT * FROM component_notes WHERE project=?", (p["id"],))
@@ -297,10 +235,14 @@ def structure(db, p, origin=""):
         (p["id"], scan.get("origin", "")),
     ):
         h = json.loads(x["summary"])
-        if h["repo"] == p.get("repo", ""):
+        if "comparison" in h and h["repo"] == p.get("repo", "") and h.get("branch")==scan.get("branch",""):
             history.append(dict(h, at=x["at"], revision=x["revision"]))
     return dict(
         components=rows,
+        proofs=architecture.evidence(scan, component),
+        scan=architecture.status(db, p), comparison=comparison,
+        coverage={k: scan.get(k) for k in ("inventory","parsed","skipped","parser","policy")},
+        count=len(files),
         library=list(library.values()),
         sources=sources,
         history=history,
@@ -604,7 +546,7 @@ def briefing(lib, s, agent, pid, task):
 def report(lib, s, op, d):
     if op == "baseline":
         p = require_entry(s["projects"], d["project"])
-        github_snapshot(lib, p, field(d, "branch", 150, True))
+        architecture.request(lib, p, field(d, "branch", 150, True))
         return {}
     with lib.tx(op in ("annotate", "assess", "checkwork", "lessonwork")) as db:
         if op == "annotate":

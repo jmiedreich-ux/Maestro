@@ -269,22 +269,105 @@ window.experience=(()=>{
       fold("Model history across agents",body("Only identified models are included. These observations depend on task mix and agent experience.")+list(data.models))+
       fold("How ratings work",body("Completion alone earns no rating. Only outcomes confirmed by the Captain count. Repeated attempts count once per assignment. Blocked work is tracked separately. Proficient requires 3 independent outcomes and 75% success. Advanced requires 5, including 2 complex, and 80%. Expert requires 8, including 4 complex, 90%, a reusable contribution and no recorded regressions. Confidence increases at 4 and 10 distinct assessed assignments."));
   }
-  function architecture(m){
-    const sources=m.sources.map(k=>({id:k,name:agent(k)+" · working"}));
-    if(m.commit)sources.push({id:"github",name:"GitHub · "+m.branch});
-    const sections=m.components.map(x=>{
-      const details=[["Depends on",x.depends],["Used by",x.affected],["Source files",x.files]].map(([label,values])=>values.length?fold(label,body(values.join("\n"))):"").join("");
-      const know=x.familiarity.map(r=>row(agent(r.agent)+" · "+r.currency,metrics(r))).join("");
-      return fold(x.name+" · "+x.count+(x.count===1?" file":" files"),row("Responsible",agent(x.owner),action("assign","Ownership",x.name))+action("notes","Component knowledge",x.name)+(x.secondary?body("Secondary · "+agent(x.secondary)):"")+(x.notes?body(x.notes):"")+x.collection.map(r=>link("library/"+r.id,r.name+" v"+r.version)).join("")+know+details);
-    }).join("");
-    return panel("Architecture",
-      (sources.length?'<div class="pad">'+select("origin","View",sources,m.origin)+'<p>Last scan '+workspaceUX.when(m.at)+(m.partial?" · partial":"")+'</p>'+
-        '<div class="ux-notice">'+(m.partial?workspaceUX.warning("Incomplete scan"):"")+body((m.commit?"Committed branch · "+m.branch:"No GitHub baseline.")+
-        (m.origin==="github"?" Dependencies require a working copy.":" Dynamic references may be missing."))+'</div>'+
-        (m.commit?fold("Scan details",body(m.commit)):"")+'</div>':"")+
-      (sections||empty(project.repo?"Waiting for a supported checkout. You can also read the GitHub branch.":"Link a repository under Edit project to compare source revisions. You can assign components in the Library now."))+
-      '<div class="actions">'+link("library","Library")+(project.repo?action("baseline","Read GitHub branch"):"")+'</div>',action("reload","Refresh"));
+  const partLabel=name=>name.split("/").pop().replace(/[_-]+/g," ").replace(/^./,c=>c.toUpperCase());
+  const partLink=(name,title=partLabel(name))=>'<a href="#'+project.id+'/architecture/components/'+encodeURIComponent(name)+'" title="'+esc(name)+'">'+esc(title)+'</a>';
+  const goArch=(view,name="")=>location.hash=project.id+"/architecture/"+view+(name?"/"+encodeURIComponent(name):"");
+  const navArch=(view,text,part="")=>'<a class="link" href="#'+project.id+'/architecture/'+view+(part?"/"+encodeURIComponent(part):"")+'">'+esc(text)+'</a>';
+  const panelChoice=(attr,items,value)=>workspaceUX.switcher("Architecture "+attr,items,value,"data-arch-"+attr);
+  let timer, filterPart="",zoom=1,owners=false;
+  function coverage(m){
+    const progress=m.scan?.state,err=progress==="Failed",busy=["Queued","Scanning"].includes(progress);
+    const state=err?"Refresh failed. Check the branch and repository access.":busy?"Scan in progress":!m.at?"Waiting for the first scan":m.partial?"Partial scan · Unchecked paths are unknown":!m.coverage?.policy?"Limited coverage · Earlier scanner":"Source inventory verified";
+    const subtitle=(m.origin==="github"?m.branch:agent(m.origin)+" · working copy");
+    const summary=(err||m.partial||!m.coverage?.policy?workspaceUX.warning(state):'<b>'+esc(state)+'</b>')+
+      (m.at?'<small>'+esc(subtitle)+' · '+workspaceUX.when(m.at)+'</small>':'');
+    const check=m.scan?.branch||m.branch;
+    const details=body("Source inventory covers eligible source files only. Generated, private and unsupported paths are excluded. Static references cannot prove runtime behavior.")+
+      body(m.at?m.count+" recorded files · "+(m.coverage.parsed??"Unknown")+" parsed · "+(m.coverage.parser||"Earlier scanner")+
+        "\n"+(m.origin==="github"?"Commit "+m.commit:"Working revision and local edits unknown. Baseline "+(m.branch||"unavailable")):"No source snapshot available.")+
+      Object.entries(m.coverage.skipped||{}).map(([key,n])=>body(key+" · "+(n??"unknown"))).join("")+
+      (m.scan.at?body("Last repository check · "+fmt(m.scan.at)+" · "+(check||"default branch")):"")+
+      (project.status==="active"?action("refresh-map","Refresh")+action("baseline","Choose branch"):"");
+    return workspaceUX.scanBar(summary,details);
   }
+  function edgeList(m,c){
+    const side=out=>{
+      const proofs=m.proofs.filter(e=>(out?e.source:e.target)===c.name);
+      return '<div><h3>'+(out?"Depends on":"Used by")+'</h3>'+(proofs.map(e=>'<details><summary>'+esc(partLabel(out?e.target:e.source))+
+        '<small>Confirmed by scan</small></summary>'+body(e.kind+" · "+e.path+(e.line?":"+e.line:"")+" → "+e.file)+
+        partLink(out?e.target:e.source,"Open part ›")+edgeAsk(e)+'</details>').join("")||'<small>No verified references in this scan.</small>')+'</div>';
+    };
+    return '<div class="ar-edges">'+side(true)+side(false)+'</div>';
+  }
+  const edgeAsk=e=>"";
+  const askButton=(label,scope)=>"";
+  function parts(m,selected){
+    const c=m.components.find(x=>x.name===selected)||m.components.find(x=>x.depends.length+x.affected.length)||m.components[0];
+    if(!c)return workspaceUX.emptyCard("No components verified","Check the source and scan coverage.",action("reload","Check again"));
+    const list='<input type="search" id="part-search" placeholder="Find a part" aria-label="Find a part" value="'+esc(filterPart)+'">'+
+      m.components.map(x=>'<a class="ar-part" data-name="'+esc(x.name)+'" href="#'+project.id+'/architecture/components/'+encodeURIComponent(x.name)+'" '+(x===c?'aria-current="page"':'')+(x.name.toLowerCase().includes(filterPart.toLowerCase())?'':' hidden')+'><b>'+esc(partLabel(x.name))+'</b><small>'+esc(x.name)+'</small></a>').join("");
+    const details='<div class="ar-back">'+navArch("components","‹ All parts")+'</div><h2>'+esc(partLabel(c.name))+'</h2><small>'+esc(c.name)+'</small>'+
+      body(c.notes|| (c.count?c.count+" source files in the selected view.":"Defined ownership area. File coverage unknown."))+
+      '<div class="ar-tools">'+[["Primary owner",c.owner],["Backup owner",c.secondary]].map(([t,k])=>'<div><b>'+esc(agent(k))+'</b><small>'+t+'</small></div>').join("")+
+      action("assign","Ownership",c.name)+action("notes","Notes & backup",c.name)+'</div>'+edgeList(m,c)+
+      '<h3>What could be affected?</h3>'+body(c.affected.length?"Check changes here against "+c.affected.map(partLabel).join(", ")+". These parts reference this area.":"No callers verified. Check dynamic and external consumers separately.")+
+      (c.files.length?fold("Source evidence · "+c.files.length,c.files.map(f=>fileLink(m,f)).join("")):"")+
+      c.collection.map(r=>link("library/"+r.id,r.name+" v"+r.version)).join("")+
+      (c.familiarity.length?fold("Familiarity",c.familiarity.map(r=>row(agent(r.agent)+" · "+r.currency,metrics(r))).join("")):"")+
+      '<div class="ar-tools">'+partActions(c)+'</div>';
+    return workspaceUX.split(list,details,selected);
+  }
+  const partActions=c=>askButton("about this part",c.name);
+  function fileLink(m,path){
+    const repo=githubDesk.repoOf(project);
+    return m.origin==="github"&&repo?'<a class="ar-file" target="_blank" rel="noopener noreferrer" href="https://github.com/jmiedreich-ux/'+encodeURIComponent(repo)+'/blob/'+encodeURIComponent(m.commit)+'/'+path.split("/").map(encodeURIComponent).join("/")+'">'+esc(path)+'</a>':body(path);
+  }
+  function graph(m,intent){
+    const all=intent?m.design?.parts||[]:m.components.filter(x=>x.count);
+    if(!all.length)return workspaceUX.emptyCard(intent?"No design proposed yet":"No source parts verified",intent?"The project Leader can propose a design. Observed shows what the source confirms.":"Check scan details or choose another source.",intent?navArch("map","See observed map"):action("reload","Check again"));
+    const weight=c=>(c.affected?.length||0)+(c.depends?.length||0);
+    const nodes=[...all].sort((a,b)=>weight(b)-weight(a)||b.count-a.count).slice(0,7);
+    const edges=intent?m.design.edges:m.proofs;
+    const coords=[[390,238],[390,47],[110,238],[670,238],[390,438],[110,438],[670,438]];
+    const pos=name=>coords[nodes.findIndex(x=>x.name===name)];
+    const lines=edges.filter(e=>pos(e.source)&&pos(e.target)).map((e,i)=>{
+      const [a,b]=pos(e.source),[x,y]=pos(e.target);
+      const ratio=Math.min(99/Math.abs(x-a),40/Math.abs(y-b));
+      const bend=(a===x&&Math.abs(b-y)>250?145:a!==x&&b===y&&Math.abs(x-a)>360?0:0);
+      const curve=(a===x&&bend?bend:0),lift=(a!==x&&b===y&&Math.abs(x-a)>360?135:0);
+      const end=[x-(x-a)*ratio+curve*ratio*1.65,y-(y-b)*ratio+lift*ratio*1.65];
+      const confirmed=!intent||e.confirmed;
+      return '<path marker-end="url(#tip)" '+(confirmed?'':'stroke-dasharray="6 6"')+' d="M'+a+' '+b+' Q'+((a+x)/2+curve)+' '+((b+y)/2+lift)+' '+end.join(" ")+'"><title>'+esc(e.source+" → "+e.target+" · "+(e.label||e.kind))+'</title></path>';
+    }).join("");
+    return '<div class="ar-canvas" data-scale="'+Math.round(zoom*10)+'" tabindex="0" aria-label="Scrollable architecture diagram"><div><svg viewBox="0 0 780 492" preserveAspectRatio="none" aria-hidden="true"><defs><marker id="tip" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8Z" fill="currentColor"/></marker></defs><g fill="none" stroke="currentColor" stroke-width="1.5">'+lines+'</g></svg>'+
+      nodes.map((x,i)=>'<a class="ar-node" href="#'+project.id+'/architecture/components/'+encodeURIComponent(x.component||x.name)+'" title="'+esc(x.name)+'">'+ico("layers")+'<div><b>'+esc(partLabel(x.name))+'</b><small>'+esc(owners?agent(x.owner):x.purpose||x.notes||x.count+" files")+'</small></div></a>').join("")+'</div></div>'+
+      '<div class="ar-tools"><small>'+nodes.length+' of '+all.length+' parts · Arrows point to dependencies</small>'+navArch("components","All parts ›")+action("zoom-out","−")+action("fit","Fit")+action("zoom-in","+")+action("owners",owners?"Show details":"Show owners")+'</div>'+
+      fold("Connections · "+edges.length,edges.map(e=>'<div class="ar-proof">'+esc(e.source+" → "+e.target)+'<small>'+esc((e.label||e.kind)+" · "+(intent&&!e.confirmed?"Not yet confirmed":"Confirmed by scan"))+'</small>'+(e.path?fileLink(m,e.path):"")+edgeAsk(e)+'</div>').join("")||body("No verified connections in this view."));
+  }
+  function architecture(m){
+    const mobile=matchMedia("(max-width:800px)").matches;
+    const [,,view=mobile?"components":"map",id=""]=location.hash.split("/");
+    const selected=decodeURIComponent(id);
+    const choices=mobile?[["components","Parts"]]:[["map","Map"],["components","Components"]];
+    const active=view==="intended"?"map":view;
+    const top='<header class="ar-head"><div><h2>Architecture</h2><small>How '+esc(project.name)+' fits together</small></div>'+panelChoice("view",choices,active)+'</header>';
+    const sources=[...(m.commit?[{id:"github",name:"Committed · "+m.branch}]:[]),...m.sources.map(k=>({id:k,name:agent(k)+" · working copy"}))];
+    const pick='<div class="ar-tools">'+(active==="map"?panelChoice("view",[["intended","Intended"],["map","Observed"]],view):"")+
+      (sources.length?select("origin","Source",sources,m.origin):"")+askButton("","map")+'</div>';
+    const inner=active==="components"||mobile?parts(m,selected):graph(m,view==="intended");
+    return '<section class="ar-page">'+top+(!project.repo?workspaceUX.emptyCard("No repository linked yet","Link this project’s repository to start its first scan.",btn("edit","Link repository","pencil","primary",project.id)):
+      pick+(!m.at?workspaceUX.emptyCard(m.scan.state==="Failed"?"Scan unavailable":"Waiting for first scan","The map will appear here when the source is available.",action("reload","Check again")):inner)+coverage(m))+'</section>';
+  }
+  document.addEventListener("click",e=>{
+    const target=e.target.closest("[data-arch-view]");
+    if(target)goArch(target.dataset.archView);
+  });
+  document.addEventListener("input",e=>{
+    if(e.target.id!=="part-search")return;
+    filterPart=e.target.value;
+    document.querySelectorAll(".ar-part").forEach(a=>a.hidden=!a.dataset.name.toLowerCase().includes(filterPart.toLowerCase()));
+  });
+
   function history(data){
     const feedback=data.evidence.map((x,i)=>fold(x.skill+" · "+x.outcome,body([x.component,x.complexity,x.evidence,x.contribution].filter(Boolean).join("\n"))+action("edit","Edit",i)+action("withdraw","Remove",i))).join("");
     const checks=data.checks.map((x,i)=>fold(x.status+" · "+fmt(x.at),body(x.model+" · "+(x.source||"Supplied evidence"))+body(x.answer||"")+(x.status==="Ready"?action("lesson","Draft project lesson",i):""))).join("");
@@ -300,9 +383,13 @@ window.experience=(()=>{
     try{
       let data,html;
       if(sub==="architecture"){
+        if(project!==P[head]&&project?.id!==head){origin="";filterPart="";zoom=1;owners=false;}
         project=P[head];data=await api("map",{project:head,origin});
         if(n!==ticket)return;
         html=architecture(data);
+        clearTimeout(timer);
+        if(project.repo&&project.status==="active"&&(!data.scan.state||["Scanning","Queued"].includes(data.scan.state)))timer=setTimeout(()=>{if(key===location.hash)load()},4500);
+        if(id==="scan")setTimeout(()=>{const el=document.querySelector(".ux-scan");if(el){el.open=true;el.scrollIntoView();}},60);
       }else if(sub==="experience"){
         who=A[id]?.id||state.leadership.primary||vals(A)[0]?.id;
         data=await api("profiles");if(n!==ticket)return;
@@ -320,7 +407,7 @@ window.experience=(()=>{
     if(target&&location.hash===key)window.livePatch(target,cache);
   }
   function screen(){
-    if(routeKey!==location.hash){routeKey=location.hash;origin="";current=null;cache=window.githubDesk.loading();load();}
+    if(routeKey!==location.hash){routeKey=location.hash;current=null;cache=window.githubDesk.loading();load();}
     return '<div id="exp-view">'+cache+'</div>';
   }
   window.addEventListener("hashchange",()=>{if(routeKey!==location.hash){routeKey="";ticket++;}});
@@ -333,7 +420,13 @@ window.experience=(()=>{
     const op=b.dataset.exp,k=b.dataset.key,projectId=project?.id,ref=job&&{job:job.id,attempt:job.attempt};
     const save=async(op,d)=>{await api(op,d);modal.close();load();};
     if(op==="reload")return load();
-    if(op==="baseline")return show("GitHub baseline",field("branch","Branch · blank for repository default",current.branch,false,true)+body("Read committed paths and file identities from the linked repository."),"Compare",d=>save("baseline",{project:projectId,...d}));
+    if(["zoom-in","zoom-out","fit","owners"].includes(op)){
+      if(op==="owners")owners=!owners;
+      else zoom=op==="fit"?1:Math.max(.8,Math.min(2,zoom+(op==="zoom-in"?.2:-.2)));
+      cache=architecture(current);window.livePatch(document.querySelector("#exp-view"),cache);return;
+    }
+    if(op==="refresh-map"){await api("baseline",{project:projectId,branch:current.scan.branch||current.branch});load();return;}
+    if(op==="baseline")return show("GitHub baseline",field("branch","Branch · blank for repository default",current.branch,false,true)+body("Read committed paths and file identities from the linked repository."),"Scan",d=>save("baseline",{project:projectId,...d}));
     if(op==="notes"){
       const c=current.components.find(x=>x.name===k);
       return show("Component knowledge",body(k)+field("notes","Purpose, interfaces and decisions",c.notes,true,true)+
@@ -369,7 +462,21 @@ window.experience=(()=>{
     }
   });
   setInterval(()=>{if(!document.hidden&&!modal.open&&routeKey===location.hash&&current?.checks?.some(x=>["Running","Queued"].includes(x.status)))load();},4000);
-  return {screen,jobLink,link,reload:load};
+  const overviewCache=new Map();
+  function compact(p){
+    const prior=overviewCache.get(p.id);
+    if(!prior||Date.now()-prior.at>60000){
+      overviewCache.set(p.id,{at:Date.now(),html:prior?.html});
+      api("map",{project:p.id,origin:"github"}).then(m=>{
+        const html=m.at?'<b>'+m.components.filter(c=>c.count).length+' parts</b><br>'+ (m.scan.state==="Failed"?workspaceUX.warning("Last update failed"):m.partial?workspaceUX.warning("Partial scan"):esc(m.branch))+" · "+workspaceUX.when(m.at):"First scan pending";
+        overviewCache.set(p.id,{at:Date.now(),html});
+        const target=document.querySelector("#ux-architecture .pad");
+        if(target&&location.hash==="#"+p.id+"/overview")target.innerHTML=html;
+      }).catch(()=>overviewCache.delete(p.id));
+    }
+    return prior?.html||"Checking scan coverage…";
+  }
+  return {screen,jobLink,link,compact,reload:load};
 })();
 
 // Releases and project pins are separate. Neither action edits the project checkout.

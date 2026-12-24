@@ -88,7 +88,7 @@ window.workspaceUX = (() => {
   function listRow({key,title,source,status,owner,date,action=""}){
     return '<tr class="work-item" data-stable="item-'+esc(key)+'"><td>'+title+'</td><td><span class="work-source">'+esc(source)+'</span></td><td>'+status+'</td><td class="'+(owner==="Unassigned"?"dim":"")+'">'+esc(owner)+'</td><td>'+esc(date)+'</td><td>'+action+'</td></tr>';
   }
-  const split=(list,detail,show)=>'<div class="ux-split" data-detail="'+!!show+'"><aside>'+list+'</aside><article>'+detail+'</article></div>';
+  const split=(list,detail,show)=>'<div class="ux-split" data-detail="'+!!show+'"><div class="ux-parts">'+list+'</div><div class="ux-content">'+detail+'</div></div>';
   const scanBar=(text,details)=>'<details class="ux-scan"><summary>'+text+'<span>Scan details</span></summary>'+details+'</details>';
   const lead = p => A[p.lead]?.name || "Leader";
   const routeFor = r => {
@@ -178,7 +178,7 @@ window.workspaceUX = (() => {
       <small>Project ID · ${esc(p.id)} · ${esc(p.priority||"Normal")} priority</small></details>
       <div class="actions">${btn("message","Leave note","message-square","",p.id)}${controls}</div></div>`,edit)}</div>
       <div>${panel("Project team",roster(who),`<a class="link" href="#${p.id}/team">Open team</a>`)}
-      <div id="ux-architecture">${panel("Architecture",'<div class="pad">'+(p.repo?'Explore components and source evidence.':'No repository linked yet.')+'</div>','<a class="link" href="#'+p.id+'/architecture">Open map ›</a>')}</div>
+      <div id="ux-architecture">${panel("Architecture",'<div class="pad">'+(p.repo?experience.compact(p):'No repository linked yet.')+'</div>','<a class="link" href="#'+p.id+'/architecture">Open map ›</a>')}</div>
       ${!maestroSettings.desktop()?(p.status!=="archived"?btn("archived","Archive project","archive","link",p.id):btn("active","Reopen project","play","",p.id)):""}</div></div>`;
   }
 
