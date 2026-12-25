@@ -279,7 +279,7 @@ class Session:
                     "UPDATE deliveries SET status='queued' WHERE session=? AND id=? AND status='failed'",
                     (self.id, message_id)).rowcount:
                     return False
-            if trigger == "owner":
+            if trigger in ("owner","sprint_resume"):
                 self.db.execute("DELETE FROM paused WHERE session=?", (self.id,))
             elif self.db.execute("SELECT 1 FROM paused WHERE session=?", (self.id,)).fetchone():
                 return True

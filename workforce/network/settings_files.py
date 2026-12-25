@@ -23,7 +23,7 @@ The JSON block below controls the next request. Edit the values or use the contr
 - **leader_actions** lists operations available to the project Leader in Captain conversations. Removing one disables that operation. Closing a conversation never closes the assignment.
 - **read_only_projects** lists project IDs that cannot receive source changes. Project and Leader instructions remain available to agents verbatim.
 - **advisory_roles** are excluded from execution assignments. Independent reviews and chat remain available.
-- **assignments_per_project** limits simultaneous assignments inside a project. Zero removes this limit. Each agent has one working directory per project.
+- **assignments_per_project** is a legacy scheduler setting. Session workers can take separate assignments in parallel. Each agent has one working directory per project.
 - **automatic_ownership** belongs to the previous scheduler. The Leader decides ownership.
 - **review_seconds** sets the timeout for independent specialist reviews and skill tests. It does not limit live conversations.
 - Project source grants, approved model lists and machine settings still apply. Open the current settings report to see their values.

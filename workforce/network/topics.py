@@ -110,7 +110,7 @@ def outstanding(m):
     )
 
 
-def overview(s, r, item):
+def overview(s, r, item, *, closing_reply=None):
     from .project_chat import displayed
 
     rows = displayed(s["_talk"]["rooms"].get(r, []))
@@ -120,7 +120,7 @@ def overview(s, r, item):
         label(s, m["target"])
         + (" is responding" if m["status"] == "answering" else " · reply queued")
         for m in rows
-        if m.get("status") in ("waiting", "answering")
+        if m.get("status") in ("waiting", "delivering", "answering") and m["id"]!=closing_reply
     ]
     working.extend(
         label(s, j["agent"])
@@ -199,13 +199,13 @@ def brief(s, r, until=None):
 def close_reason(s,r,working):
     if any(inbox.pending(m) for m in s["_talk"]["rooms"].get(r, [])):
         return "Review open requests first"
-    if any(x.get("room") == r and x["state"] != "Completed"
+    if any(x.get("room") == r and x["state"] not in ("Completed","Next sprint","Backlog")
            for x in s.get("_operations", {}).get("plans", {}).values()):
         return "Work still uses this conversation"
     return "Work or reply pending" if working else ""
 
 
-def operation(s, d):
+def operation(s, d, *, closing_reply=None):
     from . import conversations as c
 
     p = s["projects"].get(d["project"])
@@ -274,7 +274,7 @@ def operation(s, d):
             state in ("Active", "Completed", "Waiting", "Deferred"), "Select a state."
         )
         if state == "Completed":
-            reason = overview(s, r, item)["close_reason"]
+            reason = overview(s, r, item, closing_reply=closing_reply)["close_reason"]
             check(not reason, reason)
             for m in c.book(s)["rooms"].get(r, []):
                 if m.get("completion"):

@@ -1,4 +1,6 @@
-# Maestro Workforce Server 2.25.5
+# Maestro Workforce Server 2.26.0
+
+[Leader-owned sprints](network/LEADER-CONTROL.md) start with one handoff. The Leader decides how to plan, delegate, review and deliver. See [sprint controls and tool access](network/OPERATIONS.md#workforce-server-2260).
 
 [Project chat](network/OPERATIONS.md#workforce-server-2255) has a shortcut to the latest message and one completion card per sprint. Open the sprint report for details.
 

@@ -9,7 +9,7 @@ window.settingsDesk=(()=>{
     w:{standards:["Standards","layers"],reviewmd:["Review guidance","book-open"],leadership:["Leadership","users"],work:["Work & reviews","list-checks"],models:["Models","orbit"],
       chat:["Chat","message-square"],source:["Source checks","box"],guidance:["Handbook","book-open"],writing:["Help with AI","pencil"]},
     p:{leadership:["Leadership","users"],work:["Work & reviews","list-checks"],brief:["Brief & team","folder"],
-      instructions:["Team instructions","message-square"],leader:["Leader rules","book-open"],access:["Source access","plug"]},
+      instructions:["Team instructions","message-square"],leader:["Leader rules","book-open"],access:["Source access","plug"],tools:["Tool access","users"]},
     a:{receives:["What this agent gets","layers"],exceptions:["Work preferences","list-checks"],profile:["Role & memory","users"],model:["Model & tools","orbit"],machine:["Machine settings","plug"]}
   };
   const parent={handbook:"guidance",...Object.fromEntries(Object.keys(guides).map(k=>[k,"guidance"])),
@@ -94,7 +94,7 @@ window.settingsDesk=(()=>{
       work:scope==="p"?"How work gets scheduled and verified":"Defaults for assignments and sprints",
       models:"Which models agents can use",source:"How to check changes before delivery",
       guidance:"Handbooks and shared instructions",writing:"Editing assistance and model choice",
-      brief:"Project goals and team members",instructions:"Shared instructions for everyone here",
+      brief:"Project goals and team members",instructions:"Shared instructions for everyone here",tools:"Choose the tools each agent can use here",
       leader:"Project guidance for "+(lead?.name||"the Leader"),access:"Repositories and working folders",
       receives:"Instructions in effect for this agent",exceptions:"How this agent approaches assignments",
       profile:"Responsibilities and retained context",model:"Model, reasoning effort and tools",machine:"Where this agent runs and local overrides"
@@ -319,6 +319,35 @@ window.settingsDesk=(()=>{
   function updateAgent(a,fields){
     const expected=pick(a,agentKeys);
     return network.request("PUT","agents/"+a.id,{...expected,parallel:a.parallel||3,skills:a.skills||"",memory:a.memory||"",...fields,expected});
+  }
+  async function toolAccess(pane,c,aid=c.p.lead){
+    const {p}=c;
+    const people=[...p.team.map(id=>A[id]),...(state.specialists||[])].filter(a=>a?.enabled!==false&&a?.id);
+    const url="projects/"+p.id+"/tools/"+aid;
+    const ticket=pane.toolTicket={};
+    try{
+      const data=await network.request("GET",url);
+      if(!pane.isConnected||ticket!==pane.toolTicket)return;
+      const label=id=>id.replaceAll("_"," ").replace(/^./,x=>x.toUpperCase());
+      const controls=data.tools.filter(id=>id!=="api_catalog").map(id=>{
+        const scopes=[data.effective.includes(id)?"Project chat":"",data.private.includes(id)?"Private chat":""].filter(Boolean);
+        const hint=data.disabled.includes(id)?"Disabled here":scopes.join(" · ")||"Unavailable for this role or sprint";
+        return '<div><label class="check"><input type="checkbox" name="allowed" value="'+esc(id)+'" '+(data.disabled.includes(id)?"":"checked")+'>'+esc(label(id))+'</label><small>'+esc(hint)+'</small></div>';
+      }).join("");
+      const form=formPage(pane,c,intro("Tool access","Clear a tool to disable it for this agent in this project. Restoring it keeps role, source and Captain permissions in place.",p.name),
+        select("participant","Agent",people,aid)+'<fieldset class="ms-team"><legend>Available tools</legend>'+controls+'</fieldset>',
+        "Changes apply on the next call.",async d=>{
+          const disabled=data.tools.filter(id=>id!=="api_catalog"&&!d.getAll("allowed").includes(id));
+          await network.request("PUT",url,{version:data.version,disabled});
+        },p.status==="archived");
+      const picker=form.elements.participant;
+      picker.onchange=()=>{
+        if(form.querySelectorAll('input').length&&Array.from(form.querySelectorAll('input')).some(i=>i.checked!==i.defaultChecked)&&!confirm("Discard unsaved tool changes?")){
+          picker.value=aid;return;
+        }
+        toolAccess(pane,c,picker.value);
+      };
+    }catch(e){if(ticket===pane.toolTicket)output(pane,detail("Tool access",e.message,true));}
   }
   function brief(pane,c){
     const {p}=c;
@@ -582,6 +611,7 @@ window.settingsDesk=(()=>{
       row("Generated settings report","The server assembles saved settings for inspection. Change the controls at their source.",link("#health/report","System Health")));
     if(page==="access")return output(pane,sourceAccess(c));
     if(page==="brief")return brief(pane,c);
+    if(page==="tools")return toolAccess(pane,c);
     if(page==="profile")return profile(pane,c);
     if(page==="model")return output(pane,intro("Model & tools","The normal model follows this agent. Temporary assignment choices leave the profile unchanged.","Across projects")+
       network.profile(a,"settings",true)+row("Model availability","Choices must be approved in the workspace and available on the machine.",link(wURL("models"),"Approved models"))+machineInfo(a));

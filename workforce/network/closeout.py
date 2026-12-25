@@ -98,10 +98,14 @@ def signals(s):
         active=any(v["state"] in ("Active","Reviewing","Reviewed","Integrating","Publishing") for v in work)
         card=next((m for m in reversed(rows) if m.get("completion") and not m.get("cleared")),None)
         asks = [m for m in rows if decision(p, m)]
+        board=s.get("_operations",{}).get("sprints",{}).get(pid,{})
         if asks:
             label,m="Needs you",asks[-1]
         elif info.get("state")=="Completed":
             label,m="Closed",card
+        elif board.get("current") and board["state"] in ("Paused","Stopped") and (
+                room.endswith(".general") or any(v.get("sprint")==board["current"] for v in work)):
+            label,m=board["state"],None
         elif active and card and any(v["state"] in ("Active","Reviewing","Integrating","Publishing") and v.get("started",v["created"])>card["at"] for v in work):
             label,m="Working",None
         elif card and not card["completion"]["closed"]:

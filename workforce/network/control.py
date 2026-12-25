@@ -196,7 +196,7 @@ class Hub:
             )
         if (
             method != "GET"
-            and path not in ("/api/v1/machines/providers","/api/v1/operations/context","/api/v1/operations/document","/api/v1/operations/writing","/api/v1/subscribe")
+            and path not in ("/api/v1/mcp","/api/v1/machines/providers","/api/v1/operations/context","/api/v1/operations/document","/api/v1/operations/writing","/api/v1/subscribe")
             and not (
                 path.startswith("/api/v1/library/")
                 and path.rsplit("/", 1)[-1]
@@ -218,7 +218,7 @@ class Hub:
                 self.changed()
                 self.sessions.spawn(self.sessions.wake())
         try:
-            body = response.json()
+            body = response.json() if response.content else None
         except ValueError:
             body = {"error": "Server error"}
         return {"status": response.status_code, "body": body}
@@ -278,7 +278,7 @@ class Hub:
 def create_api(hub):
     app = FastAPI(
         title="Maestro Network",
-        version="1.0.0",
+        version=operations.VERSION,
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
@@ -668,5 +668,25 @@ def create_api(hub):
     talk_api.mount(api, hub.store)
     operations.mount(api, hub)
     library.mount(api, hub)
+    @api.get("/projects/{project}/sprint")
+    def sprint_read(project: str):
+        return hub.store.run("v2_sprint_read",dict(project=project))
+
+    @api.post("/projects/{project}/sprint")
+    async def sprint_control(project: str, data: dict):
+        result = hub.store.run("v2_sprint_control", dict(project=project,
+                                                  command=data.get("command"),sprint=data.get("sprint")))
+        return await hub.sessions.sprint_changed(project,result)
+
+    @api.get("/projects/{project}/tools/{agent}")
+    def permissions(project: str, agent: str):
+        return hub.store.run("v2_permissions",dict(project=project,agent=agent))
+
+    @api.put("/projects/{project}/tools/{agent}")
+    def update_permissions(project: str, agent: str, data: dict):
+        return hub.store.run("v2_permissions",dict(project=project,agent=agent,save=data))
+
     app.include_router(api)
+    from . import parity
+    parity.mount(app,hub,auth,bearer)
     return app

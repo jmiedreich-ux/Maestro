@@ -54,37 +54,43 @@ def progress(msg,aid,status,failure=""):
         msg["failure"]=failure
 
 
-def dispatch(s, room, actor, target, text, job="", note=False, return_reply=False):
+def dispatch(s, room, actor, target, text, job="", note=False, return_reply=False, source=None):
     p,members=roster(s,room)
     check(target in members and actor in members and (target!=actor or job),"Choose another participant in this room.")
-    row=c.append(s,room,actor,text)
+    row=c.append(s,room,actor,text,(source or {}).get("parent",""))
+    if source:
+        row["reply_to"]=source["id"]
     row.update(fabric_to=target, reply_requested=return_reply and not note, job=job)
     if not note:
         queue(row,[target],"assignment" if job else "teammate")
-    if p:
-        recent=[]
-        for entry in reversed(c.book(s)["rooms"][room]):
-            if entry["author"] in ("captain",p["lead"]) or entry.get("system"):
-                break
-            recent.append(entry["author"])
-        if len(recent)==10 and len(set(recent))==2:
-            c.append(s,room,"captain","Two agents have exchanged ten messages without the Leader.")["system"]=True
     return row
 
 
 def tool(s, library, d):
     room,aid,args,op = d["room"],d["agent"],d["args"],d["tool"]
     p,members=roster(s,room)
+    from . import commands, team_tools
+    team_tools._validate(op,args)
+    check(d.get("project",p["id"] if p else "") == (p["id"] if p else ""), "Project binding changed.")
     check(aid in members,"You are not a participant in this room.")
     check(participant(s,aid).get("enabled"),"Agent disabled.")
     if p:
         check(aid in topics.roster(s,p),"Project membership changed.")
     rows=c.book(s)["rooms"].setdefault(room,[])
+    source=next((m for m in reversed(rows) if m["id"] in d["ids"]),None)
     owner=next((m for m in reversed(rows) if m["id"] in d["ids"] and m["author"]=="captain"
                 and not m.get("system")),None)
     if owner and owner.get("informational"):
         check(op in ("read_room","team_status","list_work","library_search","library_read","architecture_lookup"),
               "This architecture question is informational.")
+    commands.check_access(s,p,room,aid,op)
+    if op in commands.EXTRA:
+        receipt=commands.invoke(s,p,room,aid,op,args,owner)
+        if op=="complete_sprint":
+            card=next((m for m in reversed(rows) if m.get("completion",{}).get("id")==args["sprint"]),None)
+            if card:
+                record_response(card,d)
+        return receipt
     if op=="read_room":
         end=len(rows)
         if args.get("before"):
@@ -110,22 +116,50 @@ def tool(s, library, d):
         msg["request"]=dict(id=msg["id"],version=msg.get("request",{}).get("version",0)+1,
                             state="open",alert=msg["id"],alerted=time.time())
         return dict(decision_id=msg["id"],status="Posted. End your turn. The answer will arrive as your next message.")
+    if op=="send_team":
+        check(p and room.startswith("channel."),"Use a shared project conversation.")
+        targets=[]
+        for name in args["to"]:
+            found=[i for i in members if name.casefold() in (i.casefold(),topics.label(s,i).casefold())]
+            check(len(found)==1 and found[0]!=aid,"Choose teammates in this conversation.")
+            if found[0] not in targets:
+                targets.append(found[0])
+        msg=c.append(s,room,aid,args["text"],(source or {}).get("parent",""))
+        msg.update(recipients=targets,reply_requested=args.get("expect_reply",False))
+        if source:
+            msg["reply_to"]=source["id"]
+        if msg["reply_requested"]:
+            queue(msg,targets,"teammate")
+        return dict(message=msg["id"], recipients=targets, delivery="queued" if msg["reply_requested"] else "next contact")
     if op=="send_message":
         matches=[i for i in members if args["to"].casefold() in (i.casefold(),topics.label(s,i).casefold())]
         check(len(matches)==1,"Choose one teammate in this conversation.")
         # A return message is an answer, unless it explicitly asks a new question.
         # Keep the existing delivery default for first contact.
         target=matches[0]
-        answering=any(m["id"] in d["ids"] and m["author"]==target for m in rows)
+        prior=next((m for m in reversed(rows) if m["id"] in d["ids"] and m["author"]==target),None)
+        answering=bool(prior)
         expect=args.get("expect_reply",not answering)
-        msg=dispatch(s,room,aid,target,args["text"],note=not expect,return_reply=True)
-        if answering and not expect:
+        returning=bool(prior and prior.get("reply_requested"))
+        msg=dispatch(s,room,aid,target,args["text"],note=not (expect or returning),
+                     return_reply=expect,source=prior or source)
+        if answering:
             record_response(msg,d)
-        return dict(message=msg["id"],reply_requested=expect)
+        return dict(message=msg["id"],reply_requested=expect,delivery="queued" if msg.get("target") else "next contact")
     if op in ("architecture_lookup","component_owner","propose_design"):
         from network import architecture
         return architecture.tool(library,s,p,aid,op,args)
-    if op in ("library_search","library_read"):
+    if op in ("library_offer","library_put","library_finish","library_cancel"):
+        check(library is not None and aid in s["agents"] and (p or room.startswith("dm.")),
+              "Choose a project or your private Library.")
+        scope="project/"+p["id"] if p else "personal/"+aid
+        if op=="library_offer":
+            return library.call(s,aid,"offer",dict(args,scope=scope))
+        with library.tx() as db:
+            check(db.execute("SELECT 1 FROM items WHERE id=? AND scope=? AND status='Uploading'",
+                             (args["id"],scope)).fetchone(),"Use this conversation's upload.")
+        return library.call(s,aid,op[8:],args)
+    if op in ("library_search","library_read","library_get","library_manifest"):
         check(library is not None,"No library access for this account.")
         if aid in specialists.ROLES:
             # The specialist's room membership was verified above. Limit this read
@@ -143,6 +177,8 @@ def tool(s, library, d):
         if op=="library_search":
             return [v for v in available if args["query"].casefold() in v["name"].casefold()]
         check(any(v["id"]==args["id"] for v in available),"Library item unavailable.")
+        if op in ("library_get","library_manifest"):
+            return library.call(s,aid,op[8:],args)
         info=library.call(s,aid,"manifest",args)
         return b"".join(base64.b64decode(library.call(s,aid,"get",dict(id=args["id"],index=i))["body"])
                        for i in range(len(info["parts"]))).decode("utf8",errors="replace")
@@ -153,9 +189,15 @@ def tool(s, library, d):
         return assignments.reporting_job(s,p,room,aid,args)
     if op in ("schedule","schedule_many","start_sprint","defer"):
         check(owner, "Scheduling requires an owner message in this turn.")
-    result=assignments.apply(s,p,room,aid,op,args,owner)
+    origin=room
+    if op in ("assign","request_review","sign_off") and aid==p["lead"] and room==c.project_room(p["id"]):
+        plan=s.get("_operations",{}).get("plans",{}).get(args.get("assignment"))
+        if plan and plan["project"]==p["id"] and plan.get("room","").startswith("channel."+p["id"]+"."):
+            origin=plan["room"]
+    result=assignments.apply(s,p,origin,aid,op,args,owner)
     for item in result.pop("dispatch",[]):
-        msg=dispatch(s,item.get("room") or room,aid,item["agent"],item["text"],item.get("job",""))
+        dest=item.get("room") or origin
+        msg=dispatch(s,dest,aid,item["agent"],item["text"],item.get("job",""),source=source if dest==room else None)
         if op=="report":
             msg.update(assignment=result["assignment"],report_status=args["status"])
             record_response(msg,d)

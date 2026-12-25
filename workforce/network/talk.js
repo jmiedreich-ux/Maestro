@@ -106,6 +106,8 @@ window.talk = (() => {
     const v=cue(r), x=linked(r), p=P[r.split(".")[1]];
     if(!p||!r.startsWith("channel."))return "";
     if(v?.label==="Needs you")return "Needs you · "+agentName(p.lead);
+    const board=state.operations.sprints?.[p.id];
+    if(r.endsWith(".general")&&board?.current)return "Sprint "+board.number+" · "+board.state;
     if(v&&["Closed","Completed"].includes(v.label))return v.label;
     if(!x)return "";
     if(["Next sprint","Backlog"].includes(x.state))return x.state;

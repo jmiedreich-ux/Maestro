@@ -1,5 +1,11 @@
 # Workforce Server operations
 
+## Workforce Server 2.26.0
+
+Use **Work → Current** to pause, stop or resume a sprint. Pause holds new attempts and lets active turns finish. Stop also requests cancellation of sprint turns and clears automatic continuation. Check any unconfirmed stops on the host. Resume retains the original scope and recorded work. Reopening the project alone leaves a stopped sprint stopped.
+
+Use **Project settings → Tool access** on desktop to view or disable tools per agent. Restoring a tool keeps its project and role permissions. See [who makes each decision](LEADER-CONTROL.md) for API and MCP access, recovery and verification.
+
 ## Workforce Server 2.25.5
 
 Scroll up in chat to reveal **Jump to latest**. It changes to **New messages** when a reply arrives. Use either button to return to the bottom and follow incoming replies.

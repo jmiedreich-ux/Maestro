@@ -1,5 +1,11 @@
 # Maestro V2 sprint delivery
 
+## Workforce Server 2.26.0
+
+The Captain starts a sprint in Work or through the project Leader. One handoff gives the Leader the full scope. The Leader signs off individual results and explicitly finishes the sprint. Work that includes source changes uses `deliver`. A sprint without source delivery uses `complete_sprint`. See the [control review and repeatable checks](LEADER-CONTROL.md).
+
+Update the Windows service and Desktop Companion together to 0.11.0 for the matching team tools. Keep stopped sprints stopped during upgrades.
+
 ## Workforce Server 2.25.5
 
 [Project chat and sprint summaries](OPERATIONS.md#workforce-server-2255) keep assignment copies out of the main conversation and move shared session controls into the menu. Reconnecting no longer presents completed turns as live replies. The Windows Runtime and Desktop Companion are unchanged.

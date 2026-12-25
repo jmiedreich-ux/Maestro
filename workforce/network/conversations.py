@@ -721,6 +721,15 @@ class Workspace(model.Store):
             if op=="v2_tool":
                 from v2.routing import tool
                 return tool(s, getattr(self,"library",None), d)
+            if op in ("v2_permissions","v2_sprint_read","v2_sprint_control"):
+                from v2 import commands, sprint_control
+                project=s["projects"].get(d["project"])
+                check(project,"Choose a project.")
+                if op=="v2_sprint_control":
+                    return sprint_control.control(s,project,d["command"],d["sprint"])
+                if op=="v2_permissions":
+                    return commands.settings(s,project,d)
+                return sprint_control.status(s,project)
             from v2.runtime import transition
             return transition(s, op, d, getattr(self,"library",None))
         s.setdefault("_specialists", {})

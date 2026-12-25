@@ -287,8 +287,12 @@ window.workDesk=(()=>{
     const busy=[f.status,(tab==="history"||tab==="closed"||!issues&&q)&&f.closedStatus].includes("busy");
     const failed=[f.status,(tab==="history"||tab==="closed"||!issues&&q)&&f.closedStatus].includes("failed");
     const notice=failed?'<div class="work-alert">'+workspaceUX.warning("Issue list unavailable or out of date.")+ctl("retry","Retry")+'</div>':busy?'<small role="status">Updating issues…</small>':"";
-    const head='<div class="work-head"><div><h2>Work</h2>'+small(p.name+" · "+(ss.current?"Sprint "+ss.number+" in progress":"No sprint in progress"))+'</div>'+searchBox(query(p),"Find work, agent or #")+add+'</div>';
-    const tools=tab==="next"&&!ss.current&&can&&count("next")?button("start","Review & start","","link"):tab==="now"&&ss.current?op("sprintHistory","Sprint details",ss.current)+(ss.continuation?op("stopAfter","Stop after sprint",p.id):""):"";
+    const held=["Paused","Stopped"].includes(ss.state);
+    const head='<div class="work-head"><div><h2>Work</h2>'+small(p.name+" · "+(ss.current?"Sprint "+ss.number+" · "+ss.state:"No sprint in progress"))+'</div>'+searchBox(query(p),"Find work, agent or #")+add+'</div>';
+    const controls=can&&ss.current&&["Active","Attention","Paused","Stopped"].includes(ss.state)?
+      (held?button("sprint-resume","Resume sprint",ss.current,"link"):button("sprint-pause","Pause",ss.current,"link"))+
+      (ss.state==="Stopped"?"":button("sprint-stop","Stop",ss.current,"link")):"";
+    const tools=tab==="next"&&!ss.current&&can&&count("next")?button("start","Review & start","","link"):tab==="now"&&ss.current?controls+op("sprintHistory","Sprint details",ss.current)+(ss.continuation?op("stopAfter","Stop after sprint",p.id):""):"";
     const older=Array.from(groups,([name,items])=>'<details class="work-older" data-stable="older-'+esc(name+q)+'" '+(q?"open":"")+'><summary>'+esc(name)+' · '+items.length+(name.startsWith("Sprint ")||name==="Earlier sprints"?" completed":"")+'</summary>'+table(p,items,v,name)+'</details>').join("");
     const none=issues?(!linked?"Link a repository in project settings.":failed?"":busy?"":q?"No matching issues.":tab==="closed"?"No closed issues.":"No open issues."):q?"No matching work in "+stages[tab]+".":v.source!=="all"&&!list.length?"Nothing from this source in "+stages[tab]+". Try All sources.":tab==="history"?"Nothing completed this sprint.":"Nothing in "+stages[tab]+" yet.";
     const elsewhere=q?Object.entries(stages).filter(([k])=>k!==tab&&matches.some(r=>r.tab===k)).map(([k,name])=>link(path(p.id,k),name+" ("+matches.filter(r=>r.tab===k).length+")")).join(" "):"";
@@ -438,6 +442,17 @@ window.workDesk=(()=>{
     const version=ops().plan_versions[p.id],x=tab==="queue"?plans(p).find(row=>row.id===id):list.find(row=>row.id===id),ss=sprint(p);
     if(cmd==="add")return workforceOps.planForm(p,null,"Backlog");
     if(cmd==="start")return reviewSprint(p,rows(p,"next"),version);
+    if(cmd.startsWith("sprint-")){
+      const command=cmd.slice(7);
+      const submit={pause:"Pause sprint",stop:"Stop sprint",resume:"Resume sprint"}[command];
+      const message={pause:"Let current replies finish and hold new work.",stop:"Request a stop for active project work and cancel automatic continuation. Keep unfinished items and evidence.",resume:"Continue this sprint with its saved work and reports."}[command];
+      return confirmAction(submit+"?",message,submit,async()=>{
+        const result=await window.maestroNetwork.request("POST","projects/"+p.id+"/sprint",{command,sprint:id});
+        await refresh(true);
+        if(modal.open)modal.close();
+        toast(result.unconfirmed?.length?"Sprint on hold. Some sessions could not confirm the stop.":"Sprint "+result.number+" · "+result.state);
+      });
+    }
     if(id&&!x)throw Error("This work moved. Reopen the list.");
     if(cmd==="resume"){
       return show("Resume assignment",'<div class="wk-confirm"><p>'+esc(titleOf(x))+'</p>'+small("Send the objective back to "+leader(p)+" in the project conversation.")+'</div>',"Resume",()=>mutate(p,{action:"extend",id},version));

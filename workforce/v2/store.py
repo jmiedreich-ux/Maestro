@@ -133,6 +133,11 @@ class Store:
             """SELECT s.id,s.agent,s.room,t.provider_turn,t.messages FROM turns t JOIN sessions s ON s.id=t.session
             WHERE s.closed IS NULL AND s.host!='local' AND t.state='running' ORDER BY t.started""")])
 
+    async def ended_attempts(self):
+        return await self._run(lambda db: {tuple(row) for row in db.execute(
+            """SELECT s.id,t.provider_turn,s.agent,s.room FROM turns t JOIN sessions s ON s.id=t.session
+               WHERE t.ended IS NOT NULL AND t.state IN ('completed','failed','stopped')""")})
+
     async def was_sent(self,sid,mid):
         return await self._run(lambda db: bool(db.execute(
             "SELECT 1 FROM dispatched WHERE session=? AND message=?",(sid,mid)).fetchone()))

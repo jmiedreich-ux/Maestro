@@ -237,7 +237,7 @@ def launch(s, x):
     check(not x["paths"] or not protected(p), "Project prohibits source changes.")
     ss = sprint(s, pid)
     check(
-        ss["state"] not in ("Integrating", "Publishing", "Reviewing", "Leader review"),
+        ss["state"] not in ("Paused", "Stopped", "Integrating", "Publishing", "Reviewing", "Leader review"),
         "Current sprint is finishing.",
     )
     check(
@@ -246,6 +246,9 @@ def launch(s, x):
         and x.get("deferrals"),
         "This assignment has started.",
     )
+    if topics.index(s).get(x.get("room"),{}).get("state")=="Completed":
+        x.setdefault("origin_room", x["room"])
+        x["room"]=""
     if not x.get("room") and x.get("origin_room"):
         from .conversations import project_room
 
@@ -260,6 +263,12 @@ def launch(s, x):
     x["agent"] = p["lead"]
     from . import leader_session
 
+    if ss["current"]:
+        # Opening a sprint is one planning event, never N implementation jobs.
+        from .conversations import project_room
+        x.update(leader_session=True, started=time.time(), room=x.get("room") or project_room(pid))
+        ss.pop("notified", None)
+        return
     return leader_session.start(s, x)
 
 
@@ -343,14 +352,19 @@ def start(s, pid, count=1, publish=False, only=None):
         ss.pop(key, None)
     ss.update(
         current=uid(),
+        leader_owned=True,
         state="Active",
         number=ss["number"] + 1,
         continuation=max(0, count - 1) if count > 0 else -1,
         publish=publish,
         started=time.time(),
     )
+    for key in ("resumed","held_at","notified","follow_up","waiting_for"):
+        ss.pop(key,None)
     for x in rows:
         launch(s, x)
+    from v2.sprint_control import notify
+    notify(s, s["projects"][pid], kickoff=True)
     log(s, "Sprint started", f"{len(rows)} approved deliverables", pid)
 
 
@@ -457,7 +471,9 @@ def eligible(s, j):
     a = s["agents"][j["agent"]]
     runs = [t for t in s["jobs"].values() if t["state"] == "running"]
     same = [v for v in runs if v["project"] == j["project"]]
-    cap = settings_files.options()["assignments_per_project"]
+    # Native teams use worker availability and overlapping source paths. The
+    # old scheduler's global single-assignment lock is not a CLI resource.
+    cap = 0 if j.get("leader_task") else settings_files.options()["assignments_per_project"]
     if any(v["agent"] == j["agent"] for v in same):
         return False
     if cap and len({v.get("assignment", v["id"]) for v in same} | {x["id"]}) > cap:
@@ -468,7 +484,7 @@ def eligible(s, j):
     ):
         return False
     if (
-        pol["assignments"]
+        not j.get("leader_task") and pol["assignments"]
         and len({v.get("assignment", v["id"]) for v in runs} | {x["id"]})
         > pol["assignments"]
     ):

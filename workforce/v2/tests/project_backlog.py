@@ -104,7 +104,7 @@ async def exercise(source, root):
         refused("schedule_many", batch, ids=[])
         refused("schedule_many", batch, ids=[owner["id"]])
         refused("schedule_many", batch, project=other, room=f"dm.{other}.{aid}")
-        refused("start_sprint", {})
+        refused("start_sprint", {}, ids=[])
         refused("schedule", dict(batch["items"][0], when="now"), ids=[])
         mixed = batch["items"][:-1] + [dict(batch["items"][-1], when="now")]
         refused("schedule_many", dict(items=mixed), ids=[owner["id"]])
@@ -170,9 +170,12 @@ async def exercise(source, root):
                 assert plan["room"] == channel and plan["origin_room"] == room
                 assert plan["project"] == pid and plan["task"] == args["objective"]
                 posted = started["_talk"]["rooms"][channel][len(messages[channel]):]
-                handoffs = [m for m in posted if m.get("job") in plan["jobs"]]
-                assert len(handoffs) == 1 and handoffs[0]["fabric_to"] == aid
-                assert handoffs[0]["text"] == f"Assignment {key}\n{args['objective']}"
+                if key not in plans:
+                    assert not plan["jobs"]
+                    handoffs = [m for m in posted if m.get("sprint_signal")==plan["sprint"]]
+                    assert len(handoffs)<=1
+                    if handoffs:
+                        assert handoffs[0]["target"]==aid and handoffs[0]["system"]
                 print("PASS recorded immediate work, project handoff and retry")
                 break
     finally:

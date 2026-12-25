@@ -9,8 +9,8 @@ import sys
 import uuid
 
 
-def _tool(name, description, required=(), **fields):
-    return dict(name=name, description=description, inputSchema=dict(
+def _tool(operation, description, required=(), **fields):
+    return dict(name=operation, description=description, inputSchema=dict(
         type="object", properties=fields, required=list(required), additionalProperties=False))
 
 
@@ -20,7 +20,29 @@ ISSUE_NOTE = dict(type="string", description=(
     "Project Leader only. One public sentence for the linked GitHub issue, up to 420 characters. "
     "Explain the resolution, remaining work or blocker. No private information, links or mentions."))
 TOOLS = [
-    _tool("send_message", "Message a teammate in this project.", ("to", "text"),
+    _tool("library_offer", "Prepare a scoped Library upload. The host supplies the current project or personal scope.",
+          ("name","bytes","sha","parts","kind"), name=TEXT, bytes={"type":"integer"}, sha=TEXT, parts=STRINGS, kind=TEXT, source=TEXT),
+    _tool("library_put", "Upload one base64 chunk of your pending Library file.", ("id","index","body"), id=TEXT, index={"type":"integer"}, body=TEXT),
+    _tool("library_finish", "Finish your pending Library upload for review.", ("id",), id=TEXT),
+    _tool("library_cancel", "Cancel your unfinished Library upload.", ("id",), id=TEXT),
+    _tool("library_manifest", "Read a file manifest within this conversation's access.", ("id",), id=TEXT),
+    _tool("library_get", "Read one file chunk within this conversation's access.", ("id","index"), id=TEXT, index={"type":"integer"}),
+    _tool("sprint_status", "Read the current sprint, its ID, state and scope."),
+    _tool("pause_sprint", "Pause new sprint work on the Captain's request. Let current turns finish.", ("sprint",), sprint=TEXT),
+    _tool("stop_sprint", "Stop this sprint on the Captain's request. Preserve work and cancel automatic continuation.", ("sprint",), sprint=TEXT),
+    _tool("resume_sprint", "Resume the same sprint on the Captain's request.", ("sprint",), sprint=TEXT),
+    _tool("complete_sprint", "Finish a fully signed sprint without outstanding source delivery.", ("sprint",), sprint=TEXT),
+    _tool("work_details", "Read the task, reports, evidence and review of a project assignment.", ("assignment",), assignment=TEXT),
+    _tool("edit_work", "Revise planned work on the Captain's request. Use the version from list_work and either replace with objective or append.", ("assignment","version"), assignment=TEXT, version=TEXT, objective=TEXT, append=TEXT),
+    _tool("list_conversations", "List project topics, their versions and any closure conflicts."),
+    _tool("close_conversation", "Close an existing topic at the Captain's request. Preserve queued work and history.", ("topic","version"), topic=TEXT, version={"type":"integer"}),
+    _tool("send_team", "Send one message to named project teammates. A notice is available with their next turn. Request an answer to wake them.", ("to","text"), to=STRINGS, text=TEXT, expect_reply={"type":"boolean"}),
+    _tool("project_info", "Read the current project, membership, runtime choices and effective access."),
+    _tool("api_catalog", "List operations available to this session and their input schemas."),
+    _tool("change_options", "List supported project, team, model and runtime proposals."),
+    _tool("propose_change", "Submit a Captain-requested administration change in private Leader chat. actions is a JSON list from change_options.", ("summary","actions"), summary=TEXT, actions=TEXT),
+    _tool("change_status", "Check the outcome of a proposal you submitted.", ("review",), review=TEXT),
+    _tool("send_message", "Ask a teammate or return an answer. Returning an answer wakes its requester once. Use send_team for a shared announcement.", ("to", "text"),
           to=TEXT, text=TEXT, expect_reply={"type": "boolean"}),
     _tool("ask_owner", "Ask the owner for a decision. Reuse the decision ID for a follow-up.",
           ("question",), question=TEXT, options=STRINGS, decision_id=TEXT),
@@ -39,7 +61,7 @@ TOOLS = [
           assignment=TEXT, when=dict(type="string", enum=["next_sprint", "backlog"])),
     _tool("start_sprint", "Start the queued sprint."),
     _tool("request_review", "Ask for an independent review.", ("assignment",), assignment=TEXT, focus=TEXT),
-    _tool("sign_off", "Record the Leader's assessment. For a linked issue, give verification and an issue_note. Verified, completed work automatically closes it. LIMITED leaves it open.",
+    _tool("sign_off", "Record the Leader's assessment. Check ready_for, then call complete_sprint or deliver when ready. For linked issues give verification and an issue_note. LIMITED leaves them open.",
           ("assignment", "disposition", "summary"), assignment=TEXT,
           disposition=dict(type="string", enum=["ACCEPTED", "LIMITED"]), summary=TEXT, deferred=STRINGS,
           verification=dict(type="string", description="Private evidence of the checks you actually performed and their results. Omit for unverified work."),
@@ -60,7 +82,7 @@ _LIMIT = 4 << 20
 
 
 def _validate(name, args):
-    schema = _SCHEMAS.get(name)
+    schema = _SCHEMAS.get(name) if isinstance(name,str) else None
     if not schema or not isinstance(args, dict):
         raise ValueError("Unknown team tool or invalid arguments.")
     fields = schema["properties"]
@@ -167,7 +189,15 @@ class Server:
             self.clients.discard(task)
 
     async def _dispatch(self, session, turn, payload):
-        call_id, tool, arguments = json.loads(payload)
+        packet = json.loads(payload)
+        if isinstance(packet,dict):
+            if set(packet)!={"id","operation","arguments"}:
+                return _result("Invalid operation request.",True)
+            call_id,tool,arguments=packet["id"],packet["operation"],packet["arguments"]
+        elif isinstance(packet,list) and len(packet)==3:
+            call_id, tool, arguments = packet
+        else:
+            return _result("Invalid tool request.",True)
         if not isinstance(call_id, str) or not call_id or len(call_id) > 256:
             return _result("Invalid tool call ID.", True)
         try:
@@ -180,14 +210,24 @@ class Server:
         return _result(_json(value))
 
 
+async def request(address, token, operation, arguments, call_id=None):
+    """Internal team API. Same session binding and operation registry as MCP."""
+    _validate(operation,arguments)
+    return await _exchange(address,token,dict(id=str(call_id) if call_id is not None else uuid.uuid4().hex,
+                                             operation=operation,arguments=arguments))
+
+
 async def call(address, token, tool, arguments, call_id=None):
+    return await _exchange(address,token,[str(call_id) if call_id is not None else uuid.uuid4().hex,tool,arguments])
+
+
+async def _exchange(address, token, packet):
     """One challenge per local connection. The session secret never goes over the wire."""
     host, _, port = address.partition(":")
     if host != "127.0.0.1" or not token:
         return _result("No local team connection.", True)
     try:
-        payload = (_json([str(call_id) if call_id is not None else uuid.uuid4().hex,
-                          tool, arguments]) + "\n").encode()
+        payload = (_json(packet) + "\n").encode()
         if len(payload) > _LIMIT:
             return _result("Team request is too large.", True)
         reader, writer = await asyncio.open_connection(host, int(port), limit=_LIMIT)
@@ -215,7 +255,8 @@ def _claude_call_id(name, args):
     native = getattr(request, "request_id", None)
     if type(native) in (str, int) and str(native):
         return "claude-rpc:" + hashlib.sha256(_json(native).encode()).hexdigest()
-    if name in ("read_room", "team_status", "list_work", "architecture_lookup", "library_search", "library_read"):
+    if name in ("read_room", "team_status", "list_work", "architecture_lookup", "library_search", "library_read",
+                "sprint_status", "work_details", "list_conversations", "project_info", "api_catalog"):
         return None  # Repeated reads can observe changes during a turn.
     canonical = json.dumps([name, args], sort_keys=True, separators=(",", ":"), allow_nan=False)
     return "claude-action:" + hashlib.sha256(canonical.encode()).hexdigest()

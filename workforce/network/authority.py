@@ -127,8 +127,7 @@ def settle_sprint(trial, p, x, previous):
             )
         )
         ss.update(current="", state="Idle", continuation=0, publish=False)
-    elif remaining and all(w["state"] == "Reviewed" for w in remaining):
-        g.complete(trial, remaining[0])
+    # Removing work cannot authorize publishing or signing off the remainder.
 
 
 def leader_direct(s, p, room, actor):
@@ -152,7 +151,7 @@ def apply(s, p, r, m, actor, request):
     )
     direct_schedule = (
         leader_direct(s, p, r, actor)
-        and (request.get("op") == "begin" or
+        and (request.get("op") in ("begin","start_sprint") or
              (request.get("op") == "schedule" and request.get("when") in ("Next sprint", "Backlog")))
         and not request.get("close") and not m.get("informational") and not m.get("catchup")
         and m in s["_talk"]["rooms"].get(r, [])

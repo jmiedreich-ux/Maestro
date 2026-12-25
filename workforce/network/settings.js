@@ -142,12 +142,12 @@ window.maestroSettings=(()=>{
         (!pid||P[pid].status!=="archived"&&(custom||window.maestroGuidance.canEdit(key,"project"))?action("policy",custom?"Edit":"Change",key):""));
     }).join("");
     return intro("Work & reviews",pid?"This project inherits each agent’s settings. Project exceptions apply to this project only.":"Set shared limits and choose the starting values for new work. These limits do not apply to ordinary chat.")+
-      (cfg?card("Workspace only",row("Assignments per project","Counts distinct assignments running inside each project.",'<b>'+display(cfg.assignments_per_project)+'</b>')+
+      (cfg?card("Workspace only",row("Parallel work","The Leader can delegate independent assignments to different agents. Each agent uses one checkout per project.")+
         row("Review timeout","Applies to independent reviews and skill tests.",'<b>'+(cfg.review_seconds%60===0?cfg.review_seconds/60+' minutes':cfg.review_seconds+' seconds')+'</b>')+
         row("Advisory roles",cfg.advisory_roles.join(", ")||"None")+
         row("Leader actions","Commands available in conversations with the Captain.",'<b>'+cfg.leader_actions.length+' enabled</b>'),
         pid?navigate("#settings/work","Workspace rules"):action("system","Edit rules")):note("Workspace rules are unavailable. No values were reset."))+
-      card("Assignment capacity · "+(pid?"Project choices":"Workspace choices"),group(["projects","parallel","assignments"]))+
+      card("Assignment capacity · "+(pid?"Project choices":"Workspace choices"),group(["projects","parallel"]))+
       card("Temporary models · "+(pid?"Project choices":"Workspace choices"),group(["routing","allowed","escalate","effort"]));
   }
   const numeric=(name,label,value,min=0)=>'<label>'+esc(label)+'<input type="number" step="1" name="'+name+'" required min="'+min+'" value="'+Number(value)+'"></label>';
@@ -208,8 +208,7 @@ window.maestroSettings=(()=>{
         '<small>Prevent source changes through Maestro assignments for this project. This does not change permissions on the machine or in GitHub.</small>';
     }else{
       name="Workspace rules";
-      form=numeric("assignments_per_project","Assignments per project",cfg.assignments_per_project)+'<small>Zero removes this limit.</small>'+
-        numeric("review_seconds","Review timeout in seconds",cfg.review_seconds,1)+
+      form=numeric("review_seconds","Review timeout in seconds",cfg.review_seconds,1)+
         '<fieldset><legend>Advisory roles</legend>'+Array.from(new Set([...cfg.advisory_roles,...vals(A).map(a=>a.role),...(state.specialists||[]).map(a=>a.role)]),r=>check("advisory_roles",r,esc(r),cfg.advisory_roles.includes(r))).join("")+'</fieldset>'+
         '<small>These roles can advise and review work. They are excluded from execution assignments.</small><h3>Leader actions</h3><small>Commands available in conversations with the Captain.</small>'+
         doc.actions.map(id=>check("command",commands[id]||id,esc(id),cfg.leader_actions.includes(id))).join("");
@@ -223,7 +222,6 @@ window.maestroSettings=(()=>{
       }else{
         cfg.leader_actions=f.getAll("command");
         cfg.advisory_roles=f.getAll("advisory_roles");
-        cfg.assignments_per_project=Number(d.assignments_per_project);
         cfg.review_seconds=Number(d.review_seconds);
       }
       parts[1]="json\n"+JSON.stringify(cfg,null,2)+"\n";

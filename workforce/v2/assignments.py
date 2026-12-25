@@ -19,7 +19,7 @@ def _project(s, project, room, actor, tool=None, args=None):
               "Use the project's direct chat with its Leader.")
         # Execution and review dispatch require a team channel. Validate the whole
         # batch before the first item can reach the scheduling transaction.
-        check(tool in ("list_work", "schedule", "schedule_many"),
+        check(tool in ("list_work", "schedule", "schedule_many", "start_sprint"),
               "Use a project channel for this action.")
         _validate(tool, args)
     else:
@@ -143,7 +143,7 @@ def reporting_job(s, project, room, actor, args):
     check(actor in p["team"], "Only the assigned worker may report this job.")
     matches = [j for j in _jobs(s, x) if j["agent"] == actor and j.get("v2_session")
                and j["state"] == "running" and (not job or j["id"] == key)
-               and j.get("room") == room and j["project"] == p["id"]]
+               and (j.get("room") or _room(x)) == room and j["project"] == p["id"]]
     check(len(matches) == 1, "Choose one of your active jobs in this conversation.")
     j = matches[0]
     if j.get("paths") and args["status"] == "done":
@@ -171,7 +171,7 @@ def _report(s, p, room, actor, args):
     status, summary = args["status"], field(args, "summary", 32000)
     if actor == "reviewer":
         review = x["session_review"]
-        review.update(summary=summary, status=status, pending=status == "partial", at=time.time())
+        review.update(summary=summary, status=status, pending=False, at=time.time())
         if not review["pending"]:
             x["state"] = "Active"
     else:
@@ -180,10 +180,9 @@ def _report(s, p, room, actor, args):
             check(art and art.get("session") == j.get("session_id") and art.get("session")
                   and art["repo"] == j["repository"] and _covers(j["paths"], art["files"]),
                   "Capture the committed changes for this job before reporting completion.")
-        if status == "partial":
-            j["result"] = summary
-        else:
-            _finish(j, summary, "done" if status == "done" else "attention")
+        # A submitted result ends this attempt. The assignment stays open for
+        # the Leader, including when evidence is incomplete.
+        _finish(j, summary, "done" if status == "done" else "attention")
         j.setdefault("reports", []).append(dict(status=status, summary=summary, at=time.time()))
     x["progress"] = time.time()
     text = f"Assignment {x['id']} · {status}\n{summary}"
@@ -290,8 +289,7 @@ def _assign(s, p, room, args):
     paths = delivery.validate_paths(args.get("paths", []))
     agent = _ready(s, aid)
     check(agent and aid in p["team"] and agent["enabled"] and model.can_execute(agent)
-          and agent["role"] in ("Developer", "System administrator", "MCL Engineer")
-          and agent["runtime"] in ("Codex CLI", "Claude Code CLI"), "Choose an enabled project worker.")
+          and agent["runtime"] in ("Codex CLI", "Claude Code CLI","Qwen CLI"), "Choose an enabled project worker.")
     if paths:
         check(p.get("repo") and not g.protected(p) and (agent.get("local") or agent.get("host_id")),
               "Choose an authorized development host.")
@@ -310,6 +308,7 @@ def _assign(s, p, room, args):
         if j.get("leader_turn") and j["agent"] == p["lead"] and j["state"] in ("running", "queued"):
             _finish(j, "Delegated to " + agent["name"])
     job = model.new_job(s, p, aid, task)
+    job["room"] = room
     job["leader_task"] = True
     g.register(s, x, job, 1, paths, {})
     check(not paths or g.scoped_writer(s, x, job), "Outside authorized paths.")
@@ -364,9 +363,12 @@ def _sign(s, p, room, actor, args):
         if disposition == "LIMITED" or notes:
             issue_sync.queue(s, x, "limited", x["issue_signoff"]["note"])
     rows = delivery.cohort(s, x["sprint"] or x["id"])
-    if not any(leader_session.artifacts(s, row) for row in rows):
+    artifacts = any(leader_session.artifacts(s, row) for row in rows)
+    if not artifacts and not x["sprint"]:
         g.complete(s, x)
     answer = dict(assignment=x["id"], state=x["state"], disposition=disposition, dispatch=[])
+    if x["sprint"] and all(row["state"]=="Reviewed" for row in rows):
+        answer.update(sprint=x["sprint"], ready_for="deliver" if artifacts else "complete_sprint")
     if x.get("source_issue"):
         answer["github"] = x.get("issue_sync", {}).get("status", "Waiting for completion and delivery")
     return answer
@@ -403,7 +405,7 @@ def _delivery(s, p, room, actor, args):
         if target in ("local", "sprint"):
             x.pop("merge", None)
         else:
-            check(commits and all(a["branch"] == target for a in leader_session.artifacts(s, x)),
+            check(all(a["branch"] == target for a in leader_session.artifacts(s, x)),
                   "Select the default branch recorded on the signed revisions.")
             x["merge"] = dict(leader=actor, target=target, commits=commits)
     event = dict(id=uid(), kind="Integrate", ref=ref)
@@ -451,7 +453,13 @@ def apply(s, project, room, actor, tool, args, owner_message=None):
                      paths=x["paths"], jobs=[dict(id=j["id"], agent=j["agent"], state=j["state"])
                                              for j in _jobs(s, x)])
                 for x in work["plans"].values() if x["project"] == p["id"]]
-        return dict(assignments=rows, dispatch=[])
+        from . import sprint_control
+        versions = g.plan_version(s, p["id"])
+        for row in rows:
+            plan = work["plans"][row["id"]]
+            row.update(room=_room(plan), reason=plan.get("reason",""), owner=plan.get("work_owner",""),
+                       review_pending=bool(plan.get("session_review",{}).get("pending")))
+        return dict(assignments=rows, sprint=sprint_control.status(s,p), version=versions, dispatch=[])
     if tool == "report":
         return _report(s, p, room, actor, args)
     check(actor == p["lead"] and actor in p["team"] and s["agents"][actor]["role"] == "Leader",
