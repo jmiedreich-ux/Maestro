@@ -210,17 +210,18 @@ class Team:
             thread.join(1)
 
     def discover(self, specialists, providers, store):
-        self.models = specialists.installed()
+        models = specialists.installed()
         enabled = store.run("special_policy", {}) if store else None
         if enabled is not None:
-            self.models = [m for m in self.models if m in enabled]
+            models = [m for m in models if m in enabled]
             if any(providers.cloud(m) for m in enabled):
                 aliases = providers.metadata().get("aliases", {})
                 enabled = enabled + [aliases[m] for m in enabled if m in aliases]
-                self.models.extend(
+                models.extend(
                     m for m in providers.metadata()["levels"] if m in enabled
                 )
-        self.available = bool(self.models)
+        self.models = models
+        self.available = bool(models)
 
     def loop(self, lane="library"):
         import logging

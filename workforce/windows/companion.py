@@ -338,7 +338,8 @@ async def presence(folder, manager, ready, connected):
     try:
         while True:
             try:
-                if time.monotonic() >= due:
+                if time.monotonic() >= due or getattr(manager, "refresh_providers", False):
+                    manager.refresh_providers = False
                     info = await asyncio.to_thread(discover)
                     due = time.monotonic() + 300
                 reported = await asyncio.to_thread(workspace_status, [

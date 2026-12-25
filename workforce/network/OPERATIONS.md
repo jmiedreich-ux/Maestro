@@ -1,5 +1,16 @@
 # Workforce Server operations
 
+## Workforce Server 2.25.0
+
+Open **More → Machines → AI Providers** in a signed-in, private Maestro session. Check the machine name. The AI Box and Windows use separate accounts, even when they use the same provider. A Windows desktop session must be signed in with its paired 0.10.0 or later companion connected. The phone can be elsewhere.
+
+- For Claude, tap **Reconnect**, open Claude, approve, then paste the returned code into the Maestro dialog on the same device. For Codex, enter the displayed code on OpenAI’s device page and approve. Device sign-in must be enabled for your OpenAI account. Never share codes in chat.
+- Only the initiating session can retrieve a sign-in prompt. The CLI runs on the selected machine and handles the credentials. Cancel closes the attempt. Unfinished attempts expire within ten minutes. If a provider still reports connected after rejecting your credentials, open **Account trouble?** to sign in again.
+- Home groups sign-in alerts by machine and provider. Health refreshes every minute. **Check again** requests a fresh reading. The local Qwen endpoints use no cloud account. **Start service** asks the AI Box to start an unreachable service with its existing permissions.
+- **Chat fallbacks** are off by default. A backup receives new Captain chat messages and conversation context when the primary reports a lost login. The model must be approved and available on the same machine. Switching providers opens a separate provider session. Saved settings, explicit model choices, scheduled reviews, assignments and the local Librarian remain unchanged. Messages already sent are never replayed automatically. Retry failed work after checking the previous result.
+
+For verification, use a private workspace copy and real installed CLIs. Check signed-out and connected accounts, challenge isolation between two sessions, cancellation, the phone dialog, affected profiles, fallback selection and removal. Verify the signed-in CLI and refreshed account state after the owner completes authorization.
+
 ## Workforce Server 2.24.4
 
 Open a project and message its Leader to list work or add items to Backlog. Scheduling requires a Captain message in that turn. Workspace chat has no project scope. The Leader can see the saved objectives under Work without posting private chat messages to the team.

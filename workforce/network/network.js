@@ -156,7 +156,7 @@ window.maestroNetwork = (() => {
     const local=!!a.history;
     const model=local?a.model:a.runtime==="Host inventory"?"Host inventory":a.model||a.control?.route?.model||(a.needsModel?"Not selected":a.runtime+" default");
     const connected=online(a);
-    const status=pill(!local&&!a.enabled?"Disabled":connected?"Online":"Offline",connected?"good":"");
+    const status=a.providerNotice?pill(a.providerNotice,"warn"):pill(!local&&!a.enabled?"Disabled":connected?"Online":"Offline",connected?"good":"");
     const jobs=local?a.history:J.filter(j=>j.agent===a.id);
     const current=jobs.find(j=>j.state==="running"||j.status==="Running")||jobs.find(j=>j.state==="queued"||j.status==="Queued");
     const trials=testsFor(a).flatMap(t=>t.runs);
@@ -171,6 +171,7 @@ window.maestroNetwork = (() => {
     if(trials.some(x=>x.status==="Running"))activity="Testing skills";
     else if(trials.some(x=>x.status==="Queued"))activity="Test queued";
     if(a.needsModel&&a.enabled)activity="Choose a model";
+    if(a.providerNotice)activity=a.fallbackReady?"Chat fallback available":"Reconnect in Machines";
     return {model:workspaceUX.model(model),status,activity,warning:/needs attention|check runtime|choose a model|blocked|failed/i.test(activity)};
   }
   function identity(a,profile=false){
@@ -365,6 +366,7 @@ window.maestroNetwork = (() => {
     }
     if(settingsOnly)return body;
     return '<div class="wf-profile"><a class="wf-back" href="#team">‹ Workforce</a><div class="panel wf-head">'+identity(a,true)+'</div>'+
+      (a.providerNotice?'<a class="pa-link" href="#machines/providers">'+esc(a.providerNotice)+' · Reconnect ›</a>':"")+
       '<div class="wf-tabs" role="navigation" aria-label="Agent profile">'+links+'</div>'+picker+'<div class="wf-content">'+body+'</div></div>';
   }
 
@@ -696,7 +698,135 @@ window.maestroNetwork = (() => {
       (u.can_update?btn("machineUpdate","Update when idle","refresh-cw","primary",h.id):
       ["waiting","preparing"].includes(u.status)?btn("machineCancel","Cancel update","","",h.id):"")+'</section>';
   }
+  const providerCall=data=>request("POST","machines/providers",data);
+  const providerLabels={connected:"Connected",signed_out:"Sign-in required",unknown:"Check unavailable",offline:"Companion offline",update:"Update runtime",missing:"Not installed",unreachable:"Service offline",no_model:"No Qwen model",checking:"Checking…"};
+  const providerAgents=h=>[...vals(A),...(state.specialists||[])].filter(a=>h.cli_agents.includes(a.id));
+  function providerPage(){
+    const cards=state.machines.map(h=>{
+      const agents=providerAgents(h);
+      const rows=["Claude","Codex","llama.cpp","Ollama"].map(name=>{
+        const users=agents.filter(a=>a.usesProviders?.includes(name)).map(agentName);
+        const local=["llama.cpp","Ollama"].includes(name);
+        const code=h.providers?.[name]||"checking";
+        if(local&&h.id!=="server"&&!users.length&&code!=="connected")return "";
+        const button=code==="signed_out"&&!local?'<button class="primary" data-provider="'+name+'" data-machine="'+esc(h.id)+'">Reconnect</button>':
+          (h.id==="server"&&local&&code==="unreachable"?'<button data-start-local="'+name+'">Start service</button>':"");
+        return '<div class="pa-row"><div><strong>'+esc(name)+'</strong><small>'+esc(users.join(", ")||(local?"Local service":"No agents assigned"))+'</small></div>'+
+          '<span class="pa-status" data-status="'+code+'">'+providerLabels[code]+'</span>'+button+'</div>';
+      }).join("");
+      const renew=["Claude","Codex"].filter(name=>h.providers?.[name]==="connected").map(name=>
+        '<button data-provider="'+name+'" data-renew data-machine="'+esc(h.id)+'">Sign in to '+name+' again</button>').join(" ");
+      const backup=agents.filter(a=>["Claude","Codex"].includes(a.provider)&&a.id!=="librarian").map(a=>{
+        const saved=state.providerFallbacks?.[a.id],options=[];
+        for(const [runtime,entry] of Object.entries(h.catalog||{})){
+          if(runtime.startsWith(a.provider+" "))continue;
+          for(const model of Object.keys(entry.models||{})){
+            if(model)options.push({runtime,model});
+          }
+        }
+        const active=saved&&saved.primary===a.provider&&saved.machine===h.id;
+        const available=active&&options.some(m=>m.runtime===saved.runtime&&m.model===saved.model);
+        return '<label class="pa-pick"><span>'+esc(agentName(a))+'<small>'+esc(a.provider)+' is primary</small></span>'+
+          '<select data-backup="'+esc(a.id)+'"><option value="">Off</option>'+
+          (saved&&!available?'<option selected disabled>'+esc(saved.model)+' · unavailable</option>':"")+
+          options.map(m=>'<option value="'+esc(JSON.stringify(m))+'"'+(active&&m.model===saved.model&&m.runtime===saved.runtime?" selected":"")+'>'+esc(m.runtime.split(" ")[0]+" · "+m.model)+'</option>').join("")+'</select></label>';
+      }).join("");
+      const note=h.id!=="server"&&!h.desktop?"The Windows companion must be connected to check these accounts.":h.providers?.Claude==="update"?"Install the runtime update in Machines to sign in here.":"";
+      return '<section class="panel pad" data-stable="providers-'+esc(h.id)+'"><div class="pa-top"><h2>'+esc(h.name)+'</h2><button data-recheck="'+esc(h.id)+'">Check again</button></div>'+
+        (note?'<p>'+note+'</p>':"")+rows+(renew?'<details><summary>Account trouble?</summary><p>If a provider reports connected but rejects your login, sign in again. The account is shared by the agents listed above.</p>'+renew+'</details>':"")+(backup?'<details><summary>Chat fallbacks</summary><p>Optional. If the primary account is signed out, your next message and conversation context can go to another approved model on this machine. This may use paid quota. Explicit model choices, assignments and scheduled reviews stay on their assigned models. New messages return to the primary after sign-in.</p>'+backup+'</details>':"")+'</section>';
+    }).join("");
+    return '<div class="pa-page"><a class="wf-back" href="#machines">‹ Machines</a>'+title("AI Providers","Sign in once per machine for all agents using that account. Maestro checks every minute. Local Qwen services need no sign-in.")+cards+'</div>';
+  }
+  function reconnect(machine,provider,renew){
+    if(document.querySelector(".pa-login"))return;
+    const dialog=document.createElement("dialog");
+    dialog.className="pa-login";
+    const target=state.machines.find(h=>h.id===machine);
+    dialog.innerHTML='<h2>Reconnect '+esc(provider)+'</h2><p>'+esc(target.name)+'</p><div class="pa-step"></div><p role="status"></p><button class="pa-close">Cancel</button>';
+    document.body.append(dialog);
+    dialog.showModal();
+    const area=dialog.querySelector(".pa-step"),status=dialog.querySelector("[role=status]"),close=dialog.querySelector(".pa-close");
+    let timer,phase="",finished=false,pending=false;
+    const call=(op,code)=>providerCall({machine,provider,op,code,renew});
+    close.onclick=()=>dialog.close();
+    dialog.onclose=()=>{
+      clearTimeout(timer);document.removeEventListener("visibilitychange",resume);
+      area.replaceChildren();dialog.remove();
+      if(!finished)call("cancel").catch(()=>{});
+    };
+    function resume(){if(!document.hidden&&!pending&&!finished)step("poll");}
+    document.addEventListener("visibilitychange",resume);
+    async function step(op,code){
+      if(pending||finished||!dialog.open)return;
+      pending=true;clearTimeout(timer);
+      try{
+        const r=await call(op,code);
+        if(!dialog.open)return;
+        if(phase!==r.state){
+          phase=r.state;
+          area.replaceChildren();
+          if(phase==="waiting"){
+            area.innerHTML=(r.device?'<p>Enter this code on the OpenAI device page.</p><strong class="pa-code">'+esc(r.device)+'</strong>':'<p>Approve in Claude, then return here and paste the code Claude gives you.</p>')+
+              '<a class="pa-open" target="_blank" rel="noopener noreferrer">Open '+(r.device?"OpenAI":"Claude")+' ↗</a>'+
+              (r.device?'':'<form><label>Code from Claude<input type="password" autocomplete="off" autocapitalize="none" spellcheck="false" required maxlength="2048"></label><button class="primary">Finish sign-in</button></form>')+
+              '<small>Only approve a login you started. Keep the code out of chat. This request expires within 10 minutes.</small>';
+            area.querySelector("a").href=r.url;
+            const form=area.querySelector("form");
+            if(form)form.onsubmit=e=>{
+              e.preventDefault();
+              const input=form.querySelector("input");
+              if(pending){form.dataset.submit="yes";return;}
+              const value=input.value.trim();input.value="";
+              if(value)step("submit",value);
+            };
+          }
+        }
+        const text={starting:"Starting sign-in…",checking:"Confirming account…",waiting:"Waiting for approval…",connected:"Connected. You can return to chat.",failed:"The provider did not complete sign-in. Reconnect to try again.",expired:"This sign-in expired. Reconnect to start again."};
+        status.textContent=text[phase]||"Sign-in ended.";
+        if(["starting","waiting","checking"].includes(phase)){
+          timer=setTimeout(()=>step("poll"),phase==="waiting"?2500:900);
+        }else{
+          finished=true;close.textContent="Done";refresh(true);
+        }
+      }catch(e){
+        status.textContent=e.message;
+        if(op==="submit"&&area.querySelector("form"))timer=setTimeout(()=>step("poll"),2500);
+        else{
+          area.replaceChildren();close.textContent="Close";
+          finished=true;
+          status.textContent+=" Reopen Reconnect to resume.";
+        }
+      }finally{
+        pending=false;
+        const queued=area.querySelector("form[data-submit]");
+        if(queued&&dialog.open){delete queued.dataset.submit;queued.requestSubmit();}
+      }
+    }
+    status.textContent="Starting sign-in…";step("start");
+  }
+  document.addEventListener("click",async e=>{
+    const button=e.target.closest(".pa-page [data-recheck],.pa-page [data-provider],.pa-page [data-start-local]");
+    if(!button)return;
+    if(button.dataset.provider)return reconnect(button.dataset.machine,button.dataset.provider,button.hasAttribute("data-renew"));
+    const start=button.dataset.startLocal;
+    button.disabled=true;button.textContent=start?"Starting…":"Checking…";
+    try{await providerCall(start?{machine:"server",op:"start_local",provider:start}:{machine:button.dataset.recheck,op:"refresh"});await refresh(true);}
+    catch(err){toast(err.message);}
+    finally{button.disabled=false;button.textContent=start?"Start service":"Check again";}
+  });
+  document.addEventListener("change",async e=>{
+    const picker=e.target.closest(".pa-page [data-backup]");
+    if(!picker)return;
+    const fallback=picker.value?JSON.parse(picker.value):null;
+    if(fallback&&!confirm("Allow "+fallback.model+" to receive your messages and conversation context when the primary is signed out? Cloud usage may be billed.")){
+      await refresh(true);return;
+    }
+    try{await providerCall({op:"fallback",agent:picker.dataset.backup,fallback});toast("Chat fallback saved.");}
+    catch(err){toast(err.message);}
+    await refresh(true);
+  });
   function machines(){
+    if(location.hash.split("/")[1]==="providers")return providerPage();
     if(location.hash.split("/")[2]==="runtime")return cliPage();
     const cards=(state.machines||[]).map(h=>{
       const list=h.agents.map(id=>A[id]).filter(Boolean);
@@ -709,7 +839,7 @@ window.maestroNetwork = (() => {
         '<div class="cr-actions">'+(h.ready?btn("newDev","Add developer","plus","",h.id):'<small>'+(h.online?"Development tools are unavailable. Check the runtime on this machine.":"Connect the Runtime Client to add developers.")+'</small>')+
         (h.tools?.some(k=>cliGroups[k])?'<a href="'+cliLink(h)+'">Runtime settings ›</a>':"")+'</div></section>';
     }).join("");
-    return title("Machines","See where agents run. Choose a connected machine to add a developer.",btn("inviteMachine","Add machine","plus","primary"))+'<div class="host-grid">'+cards+'</div><section class="panel pad"><h2>Network access</h2>'+accessList()+'</section>';
+    return title("Machines","See where agents run. Choose a connected machine to add a developer.",'<a class="pa-link" href="#machines/providers">AI Providers ›</a>'+btn("inviteMachine","Add machine","plus","primary"))+'<div class="host-grid">'+cards+'</div><section class="panel pad"><h2>Network access</h2>'+accessList()+'</section>';
   }
   function developer(id){
     const hosts=(state.machines||[]).filter(x=>x.ready);

@@ -1,6 +1,8 @@
 # Maestro Runtime for Windows x64
 
-## V2 host packages 0.9.0
+## V2 host packages 0.10.0
+
+The desktop companion handles [phone sign-in](../network/OPERATIONS.md#workforce-server-2250) under the interactive user's account. The service relays the request. Keep the desktop signed in and the companion connected. Account prompts expire within ten minutes and are excluded from the agent journal.
 
 The Leader can supply verification evidence, a published revision and a separate public issue note. The Workforce Server handles GitHub access. The Windows host needs no additional credentials.
 

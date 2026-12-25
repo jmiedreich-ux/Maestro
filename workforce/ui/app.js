@@ -95,7 +95,7 @@ const elapsed = (t) => {
         : new Date(t*1000).toLocaleDateString([],{month:"short",day:"numeric",...(new Date(t*1000).getFullYear()!==new Date().getFullYear()?{year:"numeric"}:{})});
 };
 const busy = (a) => J.some((j) => j.agent === a.id && j.state === "running");
-const online = a=>!!(a.history?a.online:a.enabled&&a.control?.mode!=="stopped"&&(a.control?.session_host?a.session_available&&!a.needsModel:a.seen&&state.now-a.seen<35));
+const online = a=>!a.providerNotice&&!!(a.history?a.online:a.enabled&&a.control?.mode!=="stopped"&&(a.control?.session_host?a.session_available&&!a.needsModel:a.seen&&state.now-a.seen<35));
 function presence(a) {
   if(window.maestroNetwork)return window.maestroNetwork.summary(a).status;
   if (a.enabled && a.control?.mode === "stopped" && !busy(a))

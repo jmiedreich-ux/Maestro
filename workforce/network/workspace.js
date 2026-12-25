@@ -62,7 +62,15 @@ window.workspaceUX = (() => {
         add("#"+routeFor(r),[P[r.split(".")[1]]?.name,nameFor(r)].filter(Boolean).join(" · "),v.failed+" failed "+(v.failed===1?"reply":"replies"),v.failed);
     }
     if(scope)return rows;
+    for(const h of state.machines||[]){
+      for(const [name,status] of Object.entries(h.providers||{})){
+        if(status!=="signed_out")continue;
+        const users=agency().filter(a=>h.cli_agents.includes(a.id)&&a.usesProviders?.includes(name));
+        if(users.length)add("#machines/providers",h.name+" · "+users.map(a=>a.name).join(", "),name+" sign-in required");
+      }
+    }
     for(const a of agency()){
+      if(a.providerNotice)continue;
       const info=maestroNetwork.summary(a);
       if(info.warning)add("#team/"+a.id+"/overview",a.name,info.activity);
     }

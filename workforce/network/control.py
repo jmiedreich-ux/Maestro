@@ -135,6 +135,8 @@ class Hub:
         self.online = {}
         from v2.runtime import Runtime
         self.sessions = self.store.sessions = Runtime(self, factory)
+        from .provider_access import Access
+        self.access = self.store.access = Access(self)
         self.app = create_api(self)
         self.changed = lambda: None
         self.store.notify = lambda: self.changed()
@@ -194,7 +196,7 @@ class Hub:
             )
         if (
             method != "GET"
-            and path not in ("/api/v1/operations/context","/api/v1/operations/document","/api/v1/operations/writing","/api/v1/subscribe")
+            and path not in ("/api/v1/machines/providers","/api/v1/operations/context","/api/v1/operations/document","/api/v1/operations/writing","/api/v1/subscribe")
             and not (
                 path.startswith("/api/v1/library/")
                 and path.rsplit("/", 1)[-1]
@@ -319,6 +321,13 @@ def create_api(hub):
 
     api = APIRouter(prefix="/api/v1", dependencies=[Depends(auth)])
 
+    @api.post("/machines/providers")
+    async def provider_access(req: Request, data: dict, cred=Depends(bearer)):
+        import hashlib
+        owner = hashlib.sha256((req.headers["X-Peer"] + ":" + cred.credentials).encode()).hexdigest()
+        result = await hub.access.handle(data, owner)
+        return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
     @api.post("/subscribe")
     async def subscribe(req: Request, data: dict, cred=Depends(bearer)):
         return await hub.sessions.subscribe(req.headers["X-Peer"], cred.credentials, data)
@@ -418,6 +427,7 @@ def create_api(hub):
             agent["session_available"] = available(agent)
             if agent.get("local"):
                 agent["local"] = True
+        hub.access.decorate(snapshot)
         return snapshot
 
     @api.get("/workspace")

@@ -114,7 +114,7 @@ class Remote:
         if row["closed"] or row["host"]!=peer:
             raise PermissionError
         info=await asyncio.to_thread(rt.hub.store.run,"v2_input",
-                                     dict(room=row["room"],restore=row["agent"],remote_restore=True))
+                                     dict(room=row["room"],restore=row["agent"],remote_restore=True, bound_provider=row["provider"]))
         if (not info or not info.get("host_id") or self.peer(info["host_id"])!=peer
             or info["provider"]!=row["provider"] or info["project"]!=row["project"]):
             raise PermissionError("Machine or agent changed.")

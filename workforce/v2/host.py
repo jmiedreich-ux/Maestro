@@ -13,7 +13,7 @@ import tempfile
 import time
 
 import engines
-from . import decisions, team_tools, worktrees
+from . import decisions, team_tools, worktrees, versions
 from .base import SessionSpec
 from .manager import Manager
 from .worktrees import component, git
@@ -172,6 +172,7 @@ class Host:
         self.locks = {}
         self.restoring = set()
         self.recovery = None
+        self.login = versions.ProviderLogin()
         self.catalog = catalog or worktrees.details
         self.catalog_time = 0
 
@@ -256,6 +257,7 @@ class Host:
         if self.recovery:
             self.recovery.cancel()
             await asyncio.gather(self.recovery, return_exceptions=True)
+        await self.login.close()
         await self.tools.close()
         await self.manager.close()
 
@@ -272,6 +274,15 @@ class Host:
 
     async def command(self, packet):
         action = packet["action"]
+        if action == "provider":
+            data = await self.login.command(packet)
+            changed = packet["op"] == "status" and data != getattr(self, "provider_states", data)
+            if packet["op"] == "status":
+                self.provider_states = data
+            if changed or data.get("state") == "connected":
+                self.catalog_time = 0
+                self.manager.refresh_providers = True
+            return data
         if action == "catalog":
             if time.monotonic() >= self.catalog_time:
                 self.cached = await asyncio.to_thread(self.catalog)

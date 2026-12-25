@@ -1,5 +1,9 @@
 # Maestro V2 sprint delivery
 
+## Workforce Server 2.25.0
+
+[AI Providers](OPERATIONS.md#workforce-server-2250) groups affected agents by account and machine. Reconnect Claude or Codex from the phone, check local Qwen services and optionally select a backup model for new chats. Windows Runtime and Desktop Companion 0.10.0 handle sign-in on the paired computer.
+
 ## Workforce Server 2.24.4
 
 Project Leader direct chats can list project work and queue backlog items. The session project must match the room. Channel-only dispatch and sprint operations remain unchanged.

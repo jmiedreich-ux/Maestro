@@ -710,6 +710,14 @@ class Workspace(model.Store):
         if op.startswith("v2_"):
             if actor:
                 raise PermissionError
+            if op == "v2_provider_hosts":
+                from . import machines
+                return machines.hosts(s)
+            if op == "v2_provider_fallback":
+                from .provider_access import set_fallback
+                return set_fallback(s, d)
+            if op == "v2_input":
+                d = dict(d, provider_states=getattr(getattr(self, "access", None), "states", {}))
             if op=="v2_tool":
                 from v2.routing import tool
                 return tool(s, getattr(self,"library",None), d)
@@ -946,6 +954,7 @@ class Workspace(model.Store):
             out.pop("_machines", None)
             out["agents"] = {k: model.agent_choices(s, a) for k, a in s["agents"].items()}
             out["machines"] = machines.hosts(s)
+            out["providerFallbacks"] = s["_specialists"].get("fallbacks", {})
             out.pop("_operations", None)
             out["operations"] = operations.overview(s, getattr(self, "library", None))
             out.pop("_specialists", None)
@@ -989,7 +998,7 @@ class Workspace(model.Store):
         if "_session_catalog" in d:
             d = {k: v for k, v in d.items() if k != "_session_catalog"}
         if (key is None and getattr(getattr(self, "sessions", None), "native", False)
-                and (op in ("state", "control", "machine_developer", "v2_chat_model")
+                and (op in ("state", "control", "machine_developer", "v2_chat_model", "v2_provider_fallback")
                      or op == "ops_action" and d.get("action") in ("policy", "runtime_settings"))):
             tools = ["Codex CLI", "Claude Code CLI", "Qwen CLI"]
             report = specialists.providers.host_catalog(tools)

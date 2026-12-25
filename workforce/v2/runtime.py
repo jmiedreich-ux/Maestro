@@ -22,7 +22,13 @@ LOG = logging.getLogger("maestro.sessions")
 
 async def maintain(hub):
     from .support import Services
-    await Services(hub).run()
+    monitor = asyncio.create_task(hub.access.watch())
+    try:
+        await Services(hub).run()
+    finally:
+        monitor.cancel()
+        await asyncio.gather(monitor, return_exceptions=True)
+        await hub.access.login.close()
 
 
 def available(a):
@@ -170,6 +176,11 @@ def transition(s, op, d, library=None):
     model.require_model(s, route)
     # The local session host runs in this process, independent of the V1 worker heartbeat.
     host_id="" if a.get("local") else a["host_id"]
+    binding = d.get("bound_provider") if restoring else None
+    if not task and not choice and (binding or msg and msg.get("author") == "captain"):
+        from network.provider_access import chat_route
+        key = host_id or "server"
+        route = chat_route(s, aid, key, route, d.get("provider_states", {}).get(key, {}), binding)
     if host_id:
         host=machines.auth(s,host_id)
         if not d.get("remote_restore"):
@@ -297,7 +308,7 @@ class Runtime:
         for row in rows:
             try:
                 info = await asyncio.to_thread(self.hub.store.run, "v2_input",
-                                               dict(room=row["room"], restore=row["agent"]))
+                                               dict(room=row["room"], restore=row["agent"], bound_provider=row["provider"]))
                 if info and not info.get("host_id"):
                     folder = await asyncio.to_thread(worktrees.verify, self.manager.home, row, info)
                     specs[row["id"]] = self.tools.attach(self.spec(row["room"], info, row["id"], folder))
@@ -665,8 +676,9 @@ class Runtime:
         batch = [asdict(e) if not isinstance(e, dict) else e for e in events]
         async with self.lock:
             stale={}
+            bindings={}
             for sid in {v["session"] for v in batch}:
-                binding = await self.store.lookup(sid)
+                binding = bindings[sid] = await self.store.lookup(sid)
                 if peer!="local":
                     if binding["closed"]:
                         if binding["host"]!=peer:
@@ -719,6 +731,9 @@ class Runtime:
                     await self.status(e["room"], data["message_ids"], "answering",agent=e["agent"],session=e["session"],turn=e["turn"])
                 elif typ in ("turn.stopped", "turn.failed", "turn.completed"):
                     self.partials = {k:v for k,v in self.partials.items() if (v["session"], v["turn"]) != (e["session"], e["turn"])}
+                    if typ != "turn.stopped" and hasattr(self.hub, "access"):
+                        self.hub.access.outcome(peer, bindings[e["session"]]["provider"],
+                                                data.get("error", "") if typ == "turn.failed" else None)
                     self.active.pop(e["session"], None)
                     ids = self.by_turn.pop((e["session"], e["turn"]), [])
                     await self.status(e["room"], ids, {"turn.completed":"answered", "turn.stopped":"cancelled",
