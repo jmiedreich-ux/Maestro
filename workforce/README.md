@@ -1,4 +1,6 @@
-# Maestro Workforce Server 2.28.0
+# Maestro Workforce Server 2.29.0
+
+[Windows background sessions](windows/README.md) explains the one-time move to an independent Runtime account and fresh provider sign-ins.
 
 [Source and merges](network/OPERATIONS.md#workforce-server-2280) describes how agents use separate checkouts and the Leader integrates their work.
 

@@ -688,7 +688,7 @@ window.maestroNetwork = (() => {
   function updateCard(h){
     const u=h.update;
     if(!u||h.os!=="Windows")return "";
-    const rows=[["Service",u.service],["Worker",h.version],["Companion",h.companion]];
+    const rows=[["Service",u.service],["Worker",h.version],[h.execution==="service"?"Session host":"Companion",h.companion]];
     return '<section class="host-release"><h3>Windows software</h3>'+
       '<div class="host-versions"><small>Component</small><small>Installed</small><small>Available</small>'+
       rows.map(([name,version])=>'<span>'+name+'</span><span>'+esc(version||"Unknown")+'</span><span>'+esc(u.version||"—")+'</span>').join("")+'</div>'+
@@ -731,7 +731,7 @@ window.maestroNetwork = (() => {
           (saved&&!available?'<option selected disabled>'+esc(saved.model)+' · unavailable</option>':"")+
           options.map(m=>'<option value="'+esc(JSON.stringify(m))+'"'+(active&&m.model===saved.model&&m.runtime===saved.runtime?" selected":"")+'>'+esc(m.runtime.split(" ")[0]+" · "+m.model)+'</option>').join("")+'</select></label>';
       }).join("");
-      const note=h.id!=="server"&&!h.desktop?"The Windows companion must be connected to check these accounts.":h.providers?.Claude==="update"?"Install the runtime update in Machines to sign in here.":"";
+      const note=h.id!=="server"&&!(h.execution_ready??h.desktop)?"Connect the Windows Runtime to check these accounts.":h.providers?.Claude==="update"?"Install the runtime update in Machines to sign in here.":"";
       return '<section class="panel pad" data-stable="providers-'+esc(h.id)+'"><div class="pa-top"><h2>'+esc(h.name)+'</h2><button data-recheck="'+esc(h.id)+'">Check again</button></div>'+
         (note?'<p>'+note+'</p>':"")+rows+(renew?'<details><summary>Account trouble?</summary><p>If a provider reports connected but rejects your login, sign in again. The account is shared by the agents listed above.</p>'+renew+'</details>':"")+(backup?'<details><summary>Chat fallbacks</summary><p>Optional. If the primary account is signed out, your next message and conversation context can go to another approved model on this machine. This may use paid quota. Explicit model choices, assignments and scheduled reviews stay on their assigned models. New messages return to the primary after sign-in.</p>'+backup+'</details>':"")+'</section>';
     }).join("");
@@ -830,7 +830,7 @@ window.maestroNetwork = (() => {
     if(location.hash.split("/")[2]==="runtime")return cliPage();
     const cards=(state.machines||[]).map(h=>{
       const list=h.agents.map(id=>A[id]).filter(Boolean);
-      const capabilities=[h.cpu?h.cpu+" logical CPUs":"",h.memory?h.memory+" GB RAM":"",h.git?"Git":"",h.dotnet?".NET "+h.dotnet:"",h.wpf?"WPF":"",h.os==="Windows"?(h.desktop?"Desktop connected":"Desktop unavailable"):""].filter(Boolean);
+      const capabilities=[h.cpu?h.cpu+" logical CPUs":"",h.memory?h.memory+" GB RAM":"",h.git?"Git":"",h.dotnet?".NET "+h.dotnet:"",h.wpf?"WPF":"",h.execution==="service"?"Background execution":"",h.os==="Windows"?(h.desktop?"Desktop available"+(h.interactive_version?" · "+h.interactive_version:""):"Desktop unavailable"):""].filter(Boolean);
       return '<section class="panel pad host-card"><div class="row"><h2>'+esc(h.name)+'</h2>'+pill(h.ready?"Ready":h.online?"Connected":"Offline",h.ready?"good":"")+'</div><small>'+esc(h.os+" · "+h.hostname+" · "+(h.id==="server"?"Server ":"Runtime ")+h.version)+'</small>'+
         '<h3>Agents · '+list.length+'</h3>'+
         list.map(a=>'<a class="host-line" href="'+href(a)+'">'+avatar(a)+'<span>'+esc(a.name)+'<small>'+esc(a.name===a.role?"Component development":a.role)+'</small></span></a>').join("")+

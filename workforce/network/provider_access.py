@@ -65,7 +65,7 @@ def chat_route(s, aid, host, route, health, binding=None):
 def machine_state(h):
     if h["id"] == "server":
         return ""
-    if not h["desktop"]:
+    if not h.get("execution_ready",h["desktop"]):
         return "offline"
     try:
         if tuple(map(int, h["companion"].split(".")[:2])) >= (0, 10):
@@ -120,7 +120,7 @@ class Access:
             return await asyncio.wait_for(
                 self.hub.sessions.remote.command("win:" + key, packet), 18)
         except (TimeoutError, ValueError, OSError, RuntimeError, PermissionError):
-            raise ValueError("Check the desktop companion or reopen the sign-in on the original device.") from None
+            raise ValueError("Check the Windows Runtime or reopen the sign-in on the original device.") from None
 
     async def refresh(self, h):
         key = h["id"]
@@ -196,7 +196,7 @@ class Access:
             return dict(health=await self.refresh(h))
         model.check(name in CLOUD and op in ("start", "submit", "poll", "cancel"),
                     "Choose a supported sign-in action.")
-        model.check(not machine_state(h), "Connect and update the desktop companion first.")
+        model.check(not machine_state(h), "Connect and update the Windows Runtime first.")
         packet = dict(action="provider", op=op, owner=owner, provider=name)
         if op == "start":
             packet["renew"] = (h["id"], name) in self.rejected or data.get("renew") is True

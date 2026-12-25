@@ -77,6 +77,7 @@ TOOLS = [
     _tool("library_search", "Find relevant entries in the Library.", ("query",), query=TEXT),
     _tool("library_read", "Read one accessible Library entry.", ("id",), id=TEXT),
     _tool("team_status", "List teammates, their IDs, roles and availability."),
+    _tool("desktop_status", "Check this machine's interactive Windows display before desktop testing. Background coding, CLI tools and headless tests do not need a desktop."),
 ]
 _SCHEMAS = {t["name"]: t["inputSchema"] for t in TOOLS}
 _LIMIT = 4 << 20

@@ -70,7 +70,7 @@ def _ready(s, aid):
     if not agent.get("local"):
         from network import machines
         control=machines.auth(s,agent["host_id"])
-        check(control.get("desktop"),"Sign in to the desktop companion.")
+        check(machines.execution_ready(control),"Connect the Windows Runtime.")
         model.validate_host(control, model.engine(agent))
     model.require_model(s, model.engine(agent))
     return agent

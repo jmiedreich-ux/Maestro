@@ -223,6 +223,12 @@ class Host:
                             "\nSource refresh failed. Verify the current project branch before editing.")
         cwd = await asyncio.to_thread(_checkout, self.home, sid, info, source)
         context = await asyncio.to_thread(worktrees.source_context, cwd) if info["repo"] else ""
+        if os.environ.get("MAESTRO_SESSION_SERVICE")=="1":
+            context += ("\nYou run under the Windows Runtime account. Use your current working folder. "
+                        "Older paths in conversation history may refer to the former desktop profile. "
+                        "Coding, builds and headless checks are independent of desktop availability. "
+                        "Use desktop_status before interactive checks. An available display alone "
+                        "does not verify keyboard or screen reader behavior.")
         opts = info["options"]
         spec = SessionSpec(sid, info["agent"], room, host="paired", cwd=cwd, author=info["name"],
                            instructions=info["instructions"] + context, project=info["project"],
@@ -411,6 +417,8 @@ class Host:
         elif action == "retry":
             await session.start()
         elif action == "terminal":
+            if os.environ.get("MAESTRO_SESSION_SERVICE")=="1":
+                raise ValueError("This session belongs to the Runtime account. Continue in Maestro chat.")
             sid = session.spec.provider_session_id
             if not sid:
                 raise ValueError("Start a conversation first.")

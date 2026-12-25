@@ -228,7 +228,7 @@ class Remote:
                 await asyncio.sleep(5)
                 if not await pending():
                     return
-            await rt.status(room,[mid],"failed","The desktop could not confirm delivery. Check the session before retrying.",agent=aid)
+            await rt.status(room,[mid],"failed","The Runtime could not confirm delivery. Check the session before retrying.",agent=aid)
             await rt.wake()
             return
 

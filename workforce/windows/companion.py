@@ -1,4 +1,4 @@
-"""Windows user-session companion for one service. No pairing secrets or listener."""
+"""Shared host entry point. A migrated interactive user runs desktop functions only."""
 
 import asyncio, os, sys, json, time, tempfile, threading, subprocess, shutil, uuid, re, ctypes, logging
 from pathlib import Path
@@ -10,6 +10,47 @@ sys.path.insert(0, str(SOURCE))
 import worker, relay, engines, releases
 
 VERSION = releases.VERSION
+BACKGROUND = os.environ.get("MAESTRO_SESSION_SERVICE") == "1"
+
+
+def install_root(service):
+    return Path(os.environ["ProgramFiles"]) / ("MaestroExec-" + service.removeprefix("MaestroRuntime-"))
+
+
+def desktop_only(service):
+    return not BACKGROUND and (install_root(service) / "enabled").is_file()
+
+
+def interactive_status(folder):
+    try:
+        status = folder / "interactive.json"
+        if status.is_symlink() or status.stat().st_size > 2048:
+            return {}
+        data = json.loads(status.read_bytes())
+        if abs(time.time() - data["at"]) < 15 and data["available"] is True:
+            return data
+    except (OSError, ValueError, TypeError, KeyError):
+        pass
+    return {}
+
+
+def desktop_helper(service):
+    """No CLI, pairing, model discovery, repository access or session database here."""
+    folder = install_root(service) / "interactive"
+    while desktop_only(service):
+        try:
+            online = desktop()
+            state = dict(available=online, at=time.time(), version=VERSION)
+            if online:
+                user = ctypes.windll.user32
+                state.update(width=user.GetSystemMetrics(0), height=user.GetSystemMetrics(1),
+                             displays=user.GetSystemMetrics(80))
+            relay.put(folder / "interactive.json", state)
+        except OSError:
+            pass
+        time.sleep(5)
+    return 42
+
 
 
 def exchange(folder, payload):
@@ -231,7 +272,7 @@ def record(data):
 
 def executable(pair):
     if not pair:
-        return Path(os.environ.get("MAESTRO_BASE_PYTHON",sys.executable)), HOME
+        return Path(os.environ.get("MAESTRO_BASE_PYTHON",sys.executable)), SOURCE if BACKGROUND else HOME
     root=HOME/"releases"/pair["digest"]
     releases.installed_pair(root,pair["target"],pair["digest"])
     exe=HOME/"environments"/pair["digest"]/"Scripts"/"python.exe" if pair["isolated"] else Path(os.environ.get("MAESTRO_BASE_PYTHON",sys.executable))
@@ -245,7 +286,7 @@ def prepare(update):
                for v in dependencies.splitlines() if v.strip()):
         raise ValueError("Unpinned dependency")
     pair={k:update[k] for k in ("id","target","digest")}
-    pair["isolated"]=dependencies!=(HOME/"requirements.txt").read_text(encoding="utf8")
+    pair["isolated"]=dependencies!=((SOURCE if BACKGROUND else HOME)/"requirements.txt").read_text(encoding="utf8")
     exe,src=executable(pair)
     if pair["isolated"]:
         env=exe.parents[1]
@@ -334,13 +375,15 @@ async def update_desktop(update,manager,local):
         raise Switch
 
 
-async def presence(folder, manager, ready, connected):
+async def presence(folder, manager, ready, connected, service):
     """Keep machine discovery and agent health independent of chat traffic."""
     pool = {}
     due = 0
     try:
         while True:
             try:
+                if desktop_only(service) and not occupied(manager):
+                    raise Switch
                 if time.monotonic() >= due or getattr(manager, "refresh_providers", False):
                     manager.refresh_providers = False
                     info = await asyncio.to_thread(discover)
@@ -348,11 +391,17 @@ async def presence(folder, manager, ready, connected):
                 reported = await asyncio.to_thread(workspace_status, [
                     (s.spec.agent_id, s.spec.project, s.spec.cwd) for s in manager.rooms.values()])
                 local=read_update()
-                data = dict(info, desktop=desktop(), workspaces=reported,updater=1,busy=occupied(manager),
+                interactive = interactive_status(folder.parent / "interactive") if BACKGROUND else {}
+                data = dict(info, desktop=bool(interactive) if BACKGROUND else desktop(),
+                            execution="service" if BACKGROUND else "desktop",
+                            interactive_version=interactive.get("version",""),
+                            workspaces=reported,updater=1,busy=occupied(manager),
                             ready=ready.is_set() and connected.is_set(),
                             prepared=(local.get("prepared") or {}).get("id",""),
                             active=(local.get("active") or {}).get("id",""),failed=local.get("failed",""))
                 reply = await asyncio.to_thread(exchange, folder, dict(op="presence", data=data))
+                if BACKGROUND and data["ready"] and not (HOME/"connected.json").exists():
+                    relay.put(HOME/"connected.json",dict(version=VERSION,at=time.time()))
                 await update_desktop(reply.get("update"),manager,local)
                 members = {aid for aid in reply["members"] if relay.valid_id(aid)}
                 for aid, (client, thread) in list(pool.items()):
@@ -362,7 +411,7 @@ async def presence(folder, manager, ready, connected):
                         pool.pop(aid)
                 for aid in members - pool.keys():
                     client = Child(folder, aid)
-                    cfg = dict(service="Maestro Desktop Companion", _sessions=True)
+                    cfg = dict(service="Maestro Runtime" if BACKGROUND else "Maestro Desktop Companion", _sessions=True)
                     thread = threading.Thread(target=worker.serve,
                                               args=(client, cfg, client.stop), daemon=True)
                     pool[aid] = (client, thread)
@@ -377,7 +426,7 @@ async def presence(folder, manager, ready, connected):
             client.stop.set()
 
 
-async def sessions(folder):
+async def sessions(folder, service):
     from v2.desktop import Companion
     from v2.host import Host
 
@@ -386,15 +435,28 @@ async def sessions(folder):
 
     async def command(data):
         await ready.wait()
+        if data.get("action") == "desktop_status":
+            current = interactive_status(folder.parent / "interactive") if BACKGROUND else {}
+            if not current:
+                return {"available":False}
+            return dict(available=True, **{k:current[k] for k in ("width","height","displays")
+                       if type(current.get(k)) is int and 0 < current[k] <= 100000})
         return await host.command(data)
 
     ready = asyncio.Event()
+    async def shutdown():
+        while not (HOME / "runtime.stop").exists():
+            await asyncio.sleep(.5)
+        raise Switch
+
     host = Host(HOME / "sessions", upstream, catalog=discover)
     companion = Companion(folder, host.manager, command)
     try:
         async with asyncio.TaskGroup() as tasks:
+            if BACKGROUND:
+                tasks.create_task(shutdown())
             if folder.name != "MaestroMachines-MaestroPeer":
-                tasks.create_task(presence(folder, host.manager, ready, companion.online))
+                tasks.create_task(presence(folder, host.manager, ready, companion.online, service))
             tasks.create_task(companion.run())
             await companion.online.wait()
             await host.start()
@@ -409,7 +471,8 @@ def serve(service):
 
     if service != "MaestroPeer" and not re.fullmatch("MaestroRuntime-[a-f0-9]{12}", service):
         raise ValueError("Select a paired service")
-    folder = Path(os.environ["ProgramData"]) / ("MaestroMachines-" + service)
+    folder = (install_root(service) / "link" if BACKGROUND else
+              Path(os.environ["ProgramData"]) / ("MaestroMachines-" + service))
     if folder.resolve() != folder or not folder.is_dir():
         raise ValueError("Missing exchange folder")
     if sys.stdout is None:
@@ -423,6 +486,8 @@ def serve(service):
     mutex = open(HOME / "instance.lock", "a+b")
     mutex.seek(0)
     msvcrt.locking(mutex.fileno(), msvcrt.LK_NBLCK, 1)
+    if desktop_only(service):
+        return desktop_helper(service)
     candidates = list(
         (Path(os.environ["APPDATA"]) / "npm/node_modules/@openai/codex").glob(
             "node_modules/@openai/codex-win32-x64/vendor/*/bin/codex.exe"
@@ -432,7 +497,7 @@ def serve(service):
         os.environ["PATH"] = str(candidates[0].parent) + os.pathsep + os.environ["PATH"]
     code=0
     try:
-        engines.run_background(sessions(folder))
+        engines.run_background(sessions(folder, service))
     except* Switch:
         code=42
     return code

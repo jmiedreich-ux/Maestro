@@ -1,5 +1,14 @@
 # Maestro Runtime for Windows x64
 
+## V2 host packages 0.14.0
+
+One paired Runtime has two services. The paired service keeps the machine connection and key. Runtime Sessions runs Claude, Codex and Git under a dedicated non-admin Windows virtual account. Desktop Companion reports interactive display availability and dimensions. Closing it leaves session execution and provider recovery available. Machines without the one-time migration continue in desktop mode.
+
+1. Install the matching Runtime and Companion update in Machines. Wait for both to report 0.14.0. Allow all active turns and deliveries to finish. Keep the machine idle through verification.
+2. From the workforce directory, use the Companion environment's Python 3.13 to run `python -B windows/prepare_runtime.py STAGE SERVICE OLD`. Use a new folder named RuntimeStage- followed by a unique suffix inside the current user's local Maestro application folder, the paired service name and the full DesktopCompanion home path. This requires installed Claude and npm Codex Windows x64 tools and system Git. Keep the snapshot private. It includes session records, provider transcripts and worktrees. Personal provider sign-ins stay behind.
+3. Run `windows/Install-RuntimeHost.ps1 -Service SERVICE -Stage STAGE` in elevated Windows PowerShell as the same installer user. The service checks the database, Git worktrees, Claude history counts and both CLI binaries before switching. Check result.txt under the matching MaestroExec folder in Program Files. A failed switch restores the original connection. Preserve both copies for diagnosis.
+4. Use Machines to reconnect both providers for the new identity. Confirm the Runtime stays ready with the interactive helper closed. Remove the private staging copy after verification. Keep the original data for rollback. Once new activity starts, reconcile changed sessions and checkouts before any rollback.
+
 ## V2 host packages 0.13.0
 
 The companion refreshes the project branch reference when an existing agent session receives work. If the release revision is unchanged, the host skips the bundle transfer. Each agent updates its own checkout and preserves local edits.

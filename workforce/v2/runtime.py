@@ -112,7 +112,7 @@ def transition(s, op, d, library=None):
             model.check(spec["model"], "Choose a model version.")
             model.check(spec["runtime"] == agent["runtime"], "Change the CLI in the agent profile.")
             host = next((h for h in machines.hosts(s) if aid in h["cli_agents"]), None)
-            model.check(host and host["ready"] and (host["id"]=="server" or host["desktop"]),
+            model.check(host and host["ready"],
                         "Connect the agent’s machine and check the available models.")
             model.require_model(s, spec)
             model.validate_host(dict(host,seen=time.time()), spec)
@@ -230,7 +230,7 @@ def transition(s, op, d, library=None):
     if host_id:
         host=machines.auth(s,host_id)
         if not d.get("remote_restore"):
-            model.check(host.get("desktop"),"Sign in to the desktop companion.")
+            model.check(machines.execution_ready(host),"Connect the Windows Runtime.")
             model.validate_host(host,route)
     else:
         if d.get("discover"):
@@ -654,6 +654,8 @@ class Runtime:
                 answer=await delegation.invoke(self.hub,data)
             else:
                 answer = await apply()
+            if tool=="desktop_status" and binding["host"].startswith("win:"):
+                answer = await self.remote.command(binding["host"], dict(action="desktop_status"))
             if tool in ("stop_sprint","pause_sprint","resume_sprint"):
                 await self.sprint_changed(binding["project"],answer,sid)
             if tool=="deliver":

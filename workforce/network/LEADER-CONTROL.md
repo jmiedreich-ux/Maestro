@@ -24,7 +24,7 @@ Trace entry through `network/control.py`, `network/parity.py`, `v2/team_tools.py
 
 ## Shared tool catalog
 
-The server builds the application tools from its authenticated routes at startup. The Captain's private console and the session hosts receive identical names and input schemas for all 157 tools covering 99 method/path pairs. The 40 existing conversation commands remain available in agent sessions alongside them. They cover session-specific actions such as handing off work and reporting evidence. Sign-in and the underlying live streams are transport functions.
+The server builds the application tools from its authenticated routes at startup. The Captain's private console and the session hosts receive identical names and input schemas for all 157 tools covering 99 method/path pairs. The 41 conversation commands including `desktop_status` remain available in agent sessions alongside them. They cover session-specific actions such as handing off work and reporting evidence. Sign-in and the underlying live streams are transport functions.
 
 The Captain uses MCP at `/api/v1/mcp` with a signed-in console. Codex, Qwen and Claude receive the application schemas from the server through the bound session. `tools/list` exposes the definitions. `api_catalog` reports which operations the current conversation can use. Both the session API and MCP use the same dispatcher and check saved permissions again on each call. Specify path and query arguments by name and use `body` for JSON input.
 

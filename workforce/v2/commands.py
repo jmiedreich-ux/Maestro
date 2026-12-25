@@ -4,7 +4,7 @@ from network import governance as g, leader_session, operations, topics
 from . import sprint_control as sprint, tool_policy as policy
 
 READ = {"change_options","change_status","list_work", "work_details", "list_conversations", "sprint_status", "project_info",
-        "read_room", "team_status", "architecture_lookup", "library_search", "library_read", "api_catalog"}
+        "read_room", "team_status", "desktop_status", "architecture_lookup", "library_search", "library_read", "api_catalog"}
 OWNER = {"propose_change","pause_sprint", "stop_sprint", "resume_sprint", "close_conversation", "edit_work",
          "schedule", "schedule_many", "start_sprint", "defer"}
 

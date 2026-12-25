@@ -54,7 +54,7 @@ async def check(executable, home):
     return status
 
 
-# The paired companion and the AI Box run exactly the same provider commands.
+# Each session host checks provider sign-in under its own execution identity.
 # Login links and codes are transient and never enter the session or agent journal.
 CLOUD = {"Claude": "Claude Code CLI", "Codex": "Codex CLI"}
 LOCAL = {"llama.cpp": 18080, "Ollama": 11434}

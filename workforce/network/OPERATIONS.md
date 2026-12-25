@@ -1,5 +1,9 @@
 # Workforce Server operations
 
+## Workforce Server 2.29.0
+
+Machines reports Runtime availability separately from an interactive desktop. After [one-time setup](../windows/README.md), Windows development and provider sign-in run in Runtime Sessions. The desktop_status command reports display readiness and size without capturing or controlling the screen. Linux continues to host sessions directly.
+
 ## Workforce Server 2.28.0
 
 Each agent has a separate checkout for its project session. On Linux and Windows the host refreshes the reference to the project branch. The agent checks the current revision, brings its own branch up to date and preserves unfinished edits. Refreshing never resets a working branch.

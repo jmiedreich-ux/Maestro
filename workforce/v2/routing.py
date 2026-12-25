@@ -100,6 +100,8 @@ def tool(s, library, d):
         check(0<count<=100,"Choose 1 to 100 messages per page.")
         return [dict(id=m["id"],author=topics.label(s,m["author"]),text=m["text"],at=m["at"])
                 for m in rows[max(0,end-count):end]]
+    if op=="desktop_status":
+        return dict(available=False)
     if op=="team_status":
         return [{k:participant(s,i).get(k) for k in ("id","name","role","machine","runtime","enabled")}
                 for i in members]

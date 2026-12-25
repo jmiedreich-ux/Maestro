@@ -1,7 +1,7 @@
 """Windows Service Control Manager entry point for one paired machine.
 
-The versioned worker owns desktop transport and updates. CLI sessions stay
-in the signed-in user's companion, outside the service account.
+The paired service owns transport and updates. A separate Runtime service
+account hosts CLI sessions without access to this service's pairing key.
 """
 
 import ctypes as C

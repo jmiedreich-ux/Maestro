@@ -118,7 +118,10 @@ def hosts(s):
                 version=a.get("installed", {}).get("version", "Unknown"),
                 update=machine_update.view(s,key),
                 online=online,
-                ready=ready and bool(v.get("catalog")),
+                ready=ready and bool(v.get("catalog")) and execution_ready(v),
+                execution=v.get("execution","desktop"),
+                interactive_version=v.get("interactive_version","") if ready else "",
+                execution_ready=ready and execution_ready(v),
                 desktop=ready and v.get("desktop", False),
                 agents=[key]
                 + [i for i, x in agents.items() if x.get("host_id") == key],
@@ -203,6 +206,13 @@ def provision(s, d):
     return {"id": aid}
 
 
+def execution_ready(machine):
+    """Legacy hosts need the desktop. Service hosts report their own live connection."""
+    if machine.get("execution") == "service":
+        return machine.get("execution_ready") is True and time.time()-machine.get("seen",0)<30
+    return bool(machine.get("desktop"))
+
+
 def auth(s, owner):
     m = index(s).get(owner)
     a = s["agents"].get(owner, {})
@@ -231,6 +241,9 @@ def route(store, s, owner, request, artifact=None):
         catalog = model.worker_catalog(tools, d.get("catalog"))
         m.update(
             seen=time.time(),
+            execution="service" if d.get("execution")=="service" else "desktop",
+            execution_ready=d.get("ready") is True,
+            interactive_version=str(d.get("interactive_version",""))[:40],
             tools=list(catalog),
             catalog=catalog,
             **{k: d.get(k) is True for k in ("desktop", "git", "wpf")},
@@ -281,7 +294,8 @@ def route(store, s, owner, request, artifact=None):
     if op not in ("sync","identity","checked"):
         raise PermissionError
     if op=="sync":
-        d.update(machine=m["hostname"],os="Windows",service="Maestro Desktop Companion",
+        d.update(machine=m["hostname"],os="Windows",
+                 service="Maestro Runtime" if m.get("execution")=="service" else "Maestro Desktop Companion",
                  catalog=m["catalog"],tools={k:k for k in m["catalog"]})
     return store.transition(s, aid, op, d)
 

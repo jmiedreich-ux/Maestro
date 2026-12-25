@@ -744,7 +744,7 @@ async def desktop_sessions(client, folder, stop):
         try:
             response["result"] = await bridge.command(packet["command"])
         except (OSError, ValueError, RuntimeError, KeyError, TypeError) as exc:
-            response["error"] = str(exc)[:180] or "Desktop companion unavailable."
+            response["error"] = str(exc)[:180] or "Session host unavailable."
         while not stop.is_set():
             try:
                 await upstream(response)
@@ -791,13 +791,21 @@ async def desktop_sessions(client, folder, stop):
         await bridge.close()
 
 
+def session_exchange(name):
+    # Only the administrator-installed marker can switch the paired service.
+    base = Path(os.environ["ProgramFiles"]) / ("MaestroExec-" + name.removeprefix("MaestroRuntime-"))
+    if (base / "enabled").is_file():
+        return base / "link"
+    return Path(os.environ["ProgramData"]) / ("MaestroMachines-" + name)
+
+
 def desktop_service(client, cfg, stop):
     import logging
     import re
     name = cfg.get("service", "")
     if not re.fullmatch("MaestroRuntime-[a-f0-9]{12}", name):
         return
-    folder = Path(os.environ["ProgramData"]) / ("MaestroMachines-" + name)
+    folder = session_exchange(name)
     while not stop.is_set():
         try:
             if folder.is_dir() and folder.resolve() == folder:
@@ -811,11 +819,11 @@ def desktop_service(client, cfg, stop):
 
 
 def desktop_bridge(client,cfg,stop):
-    """Relay the signed-in user's companion through the paired service only."""
+    """Relay the active session host through the paired service only."""
     import re
     name=cfg.get("service","")
     if not re.fullmatch("MaestroRuntime-[a-f0-9]{12}",name):return
-    folder=Path(os.environ["ProgramData"])/("MaestroMachines-"+name)
+    folder=session_exchange(name)
     while not stop.wait(.35):
         try:
             if not folder.is_dir() or folder.is_junction() or folder.is_symlink():continue

@@ -34,6 +34,11 @@ def busy(s,host):
     return False
 
 
+def available_host(m):
+    from .machines import execution_ready
+    return execution_ready(m)
+
+
 def view(s,host):
     m=s["_machines"][host]
     r=m.get("rollout",{})
@@ -48,8 +53,8 @@ def view(s,host):
     state=r.get("status","")
     detail=r.get("detail","")
     if state in ("waiting","preparing","prepared"):
-        if not m.get("desktop") or time.time()-m.get("seen",0)>35:
-            detail="Waiting for the signed-in desktop."
+        if not available_host(m) or time.time()-m.get("seen",0)>35:
+            detail="Waiting for the session host."
         elif busy(s,host) or m.get("busy"):
             detail="Waiting for active work on this machine."
         elif not ready:
@@ -94,7 +99,7 @@ def connected(s,host,data,since):
     m=s["_machines"][host]
     now=time.time()
     cutoff=max(since,now-35)
-    return bool(m.get("desktop") and data.get("ready") and m.get("catalog")
+    return bool(available_host(m) and data.get("ready") and m.get("catalog")
         and m.get("service_seen",0)>=cutoff
         and all(not s["agents"][k].get("enabled") or
                 s["agents"][k].get("control",{}).get("seen",0)>=cutoff
@@ -109,16 +114,16 @@ def presence(s,host,data):
         return {}
     a=s["agents"][host]
     now=time.time()
-    idle=not m["busy"] and m["desktop"] and not busy(s,host)
+    idle=not m["busy"] and available_host(m) and not busy(s,host)
     if data.get("failed")==r["id"] and r["status"]!="restoring":
         if r["status"] in ("preparing","waiting"):
-            r.update(status="failed",detail="Companion staging failed. Existing software was retained.")
+            r.update(status="failed",detail="Session host staging failed. Existing software was retained.")
         else:
-            restore(r,"Companion checks failed.")
+            restore(r,"Session host checks failed.")
     if r["status"]=="restoring":
         if (a.get("installed")==r["old"] and m.get("companion")==r["old_companion"] and
             data.get("active")!=r["id"] and connected(s,host,data,r["at"])):
-            r.update(status="rolled back",detail="Previous worker and companion reconnected.",verified=now)
+            r.update(status="rolled back",detail="Previous worker and session host reconnected.",verified=now)
         elif data.get("active")==r["id"] and not m["busy"]:
             return dict(action="rollback",id=r["id"])
         return {}
@@ -126,16 +131,16 @@ def presence(s,host,data):
         if r["digest"]!=available()["digest"]:
             r.update(status="failed",detail="The available release changed. Review it again.")
         elif data.get("prepared")==r["id"]:
-            r.update(status="prepared",detail="Companion staged. Waiting for the service.",at=now)
+            r.update(status="prepared",detail="Session host staged. Waiting for the service.",at=now)
         else:
-            r.update(status="preparing",detail="Checking the companion and its dependencies.")
+            r.update(status="preparing",detail="Checking the session host and its dependencies.")
             return dict(action="prepare",id=r["id"],files=releases.paired_payload(),target=r["target"],digest=r["digest"])
     if r["status"]=="checking" and idle:
         if data.get("active")!=r["id"]:
             return dict(action="activate",id=r["id"],digest=r["digest"])
         if (m["companion"]==r["target"]["version"] and a.get("installed")==r["target"] and
                 m["service_version"]==m["companion"] and connected(s,host,data,r["at"])):
-            r.update(status="verified",detail="Service and companion connected. All enabled workers checked in. Ready for work.",verified=now)
+            r.update(status="verified",detail="Runtime connected. All enabled workers checked in. Ready for work.",verified=now)
     return {}
 
 
@@ -151,25 +156,25 @@ def runtime(s,a,op,d):
         return None
     if op=="fetch_release":
         check(r["status"]=="installing" and d.get("request")==r["id"] and not busy(s,host)
-              and not m["busy"] and m["desktop"] and now-m["seen"]<35
+              and not m["busy"] and available_host(m) and now-m["seen"]<35
               and available()["digest"]==r["digest"],"Recheck machine availability.")
         return dict(pair_files=releases.paired_payload())
     if op!="runtime_report":
         raise ValueError("Manage this update under Machines.")
     check(releases.valid(d.get("installed")),"Invalid service version.")
     a.update(installed=d["installed"],update_seen=now)
-    if r["status"]=="prepared" and (now-m["seen"]>=35 or not m["desktop"]):
-        r.update(status="waiting", detail="Waiting for the signed-in desktop.")
-    if r["status"]=="prepared" and m["desktop"] and not m["busy"] and now-m["seen"]<30 and not busy(s,host):
+    if r["status"]=="prepared" and (now-m["seen"]>=35 or not available_host(m)):
+        r.update(status="waiting", detail="Waiting for the session host.")
+    if r["status"]=="prepared" and available_host(m) and not m["busy"] and now-m["seen"]<30 and not busy(s,host):
         r.update(status="installing",at=now,detail="Verifying the new service and worker.")
     if r["status"]=="installing":
         if d.get("request")!=r["id"]:
             if now-r["at"]>180:
                 restore(r,"Service activation timed out.")
-            elif m["desktop"] and now-m["seen"]<30 and not busy(s,host):
+            elif available_host(m) and now-m["seen"]<30 and not busy(s,host):
                 return dict(request=r["id"],target=r["target"],pair=r["digest"])
         elif d.get("outcome")=="installed" and d["installed"]==r["target"] and d.get("pair_digest")==r["digest"]:
-            r.update(status="checking",detail="Checking desktop and worker connections.",at=now)
+            r.update(status="checking",detail="Checking session and worker connections.",at=now)
         else:
             restore(r,"Service verification failed.")
     if r["status"]=="checking" and (now-r["at"]>180 or d.get("outcome")=="rolled back"):

@@ -1,5 +1,9 @@
 # Maestro V2 sprint delivery
 
+## Workforce Server 2.29.0
+
+Deploy the server first, then the paired Windows update. Follow [Windows background sessions](../windows/README.md) once per machine. Check session and message counts, branch revisions, local edits, provider availability and separate desktop status. Preserve the machine pairing and do not start a sprint during migration.
+
 ## Workforce Server 2.28.0
 
 Update Windows Runtime and Desktop Companion together to 0.13.0. Use isolated copies of recorded assignments and Git history to check two developers working on the same file, a clean integration, a genuine conflict returned to the Leader, and refresh with unfinished changes. Confirm the project branch stays unchanged during replay. Check Work, chat and Project settings for obsolete file approvals.
