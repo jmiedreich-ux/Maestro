@@ -1,43 +1,44 @@
 """Project commands shared by the session API and all MCP adapters."""
 from model import check, field
-from network import authority, governance as g, leader_session, operations, topics
-from . import sprint_control as sprint, team_tools
+from network import governance as g, leader_session, operations, topics
+from . import sprint_control as sprint, tool_policy as policy
 
 READ = {"change_options","change_status","list_work", "work_details", "list_conversations", "sprint_status", "project_info",
         "read_room", "team_status", "architecture_lookup", "library_search", "library_read", "api_catalog"}
 OWNER = {"propose_change","pause_sprint", "stop_sprint", "resume_sprint", "close_conversation", "edit_work",
          "schedule", "schedule_many", "start_sprint", "defer"}
-LEAD = OWNER | {"sign_off", "assign", "request_review", "deliver", "complete_sprint",
-                "component_owner", "propose_design"}
+
 EXTRA = {"change_options","propose_change","change_status","project_info", "api_catalog", "list_conversations", "work_details", "edit_work",
          "close_conversation", "sprint_status", "pause_sprint", "stop_sprint", "resume_sprint", "complete_sprint"}
+PRIVATE = {"propose_change","change_status","change_options"}
+SHARED = {"assign","sign_off","request_review","deliver","report","send_team","defer"}
 
 
 def check_access(s, p, room, aid, name):
+    policy.check_grant(s,p,aid,name)
+    if p and name in ("get_assignments","list_work") and room.startswith("dm.") and aid!=p["lead"]:
+        check(policy.decision(s,p,aid,name)[1]!="Default","Enable private work access for this agent.")
+    if name in policy.API:
+        if policy.kind(name) in ("Workspace","Console"):
+            check(not p and room=="dm.all."+aid,"Use a private workspace conversation.")
+        elif name not in ("get_session","get_specialists_models","get_specialists_catalog","get_leader_catalog"):
+            check(p,"Select a project.")
+        if p and sprint.held(s,p["id"]):
+            check(name.startswith("get_") or name in {"post_projects_project_sprint","post_operations_action_revise",
+                  "post_conversations_topics","post_projects_project_notes","put_projects_project_tools_agent"},
+                  "The sprint is on hold.")
+        return
     if name in ("library_offer","library_put","library_finish","library_cancel"):
         check(aid in s["agents"] and (p or room.startswith("dm.")),"Choose an agent Library.")
-    if name in ("list_work","start_sprint"):
-        check(p and (room.startswith("channel.") or authority.leader_direct(s,p,room,aid)),
-              "Choose a project conversation.")
-    if name=="ask_owner":
-        check(room.startswith("dm.") or p and aid==p["lead"],"Only the Leader can request a project decision.")
     if name=="send_message":
         check(not room.startswith("dm."),"Use a shared conversation.")
-    if name in ("propose_change","change_status","change_options"):
-        check(room.startswith("dm.") and s["agents"].get(aid,{}).get("role")=="Leader"
-              and (not p or p["lead"]==aid), "Use a private Leader conversation.")
-        if not p:
-            return
-    if name in ("report","assign","sign_off","request_review","deliver","send_team","defer"):
+    if name in PRIVATE:
+        check(room.startswith("dm."),"Use a private conversation for proposals.")
+    elif name in SHARED:
         check(p and room.startswith("channel."),"Use a shared project conversation.")
-    if p:
-        check(name not in p.get("tool_exclusions", {}).get(aid, []), "The Captain disabled this tool for this project.")
-    if name in LEAD:
-        check(p and p["lead"] == aid and aid in p["team"] and s["agents"][aid]["role"] == "Leader"
-              and (room.startswith("channel.") or authority.leader_direct(s,p,room,aid)),
-              "Only this project's Leader can use this tool.")
-    if name in EXTRA - {"api_catalog"}:
-        check(p and (room.startswith("channel.") or authority.leader_direct(s,p,room,aid)),
+    elif name in (EXTRA | policy.LEAD | {"list_work","schedule_many","schedule","start_sprint",
+                                        "architecture_lookup"}) - {"api_catalog"}:
+        check(p and (room.startswith("channel.") or room==f"dm.{p['id']}.{aid}"),
               "Use a project conversation.")
     if p and sprint.held(s,p["id"]):
         check(name in READ | {"pause_sprint","resume_sprint","stop_sprint","report","ask_owner","library_get","library_manifest",
@@ -47,13 +48,13 @@ def check_access(s, p, room, aid, name):
 
 def permissions(s, p, room, aid):
     result = []
-    for item in team_tools.TOOLS:
-        name = item["name"]
+    for name,item in policy.CATALOG.items():
         try:
             check_access(s,p,room,aid,name)
         except ValueError:
             continue
-        result.append(dict(item, owner_request=name in OWNER))
+        result.append(dict(item,owner_request=name in OWNER|policy.REQUEST or (
+            policy.kind(name) in ("Workspace","Console") and not name.startswith("get_"))))
     return result
 
 
@@ -98,7 +99,7 @@ def invoke(s, p, room, aid, op, args, owner):
         cohort = sprint.members(s,pid,board["current"])
         check(cohort and all(x["state"]=="Reviewed" and x.get("leader_signoff") in x["jobs"]
                              and s["jobs"][x["leader_signoff"]]["state"]=="done"
-                             and s["jobs"][x["leader_signoff"]]["agent"]==aid for x in cohort),
+                             and s["jobs"][x["leader_signoff"]]["assignment"]==x["id"] for x in cohort),
               "Sign off the remaining work or defer it first.")
         check(not any(leader_session.artifacts(s,x) for x in cohort), "Use deliver for signed source changes.")
         g.complete(s,cohort[0])
@@ -125,7 +126,8 @@ def invoke(s, p, room, aid, op, args, owner):
         text = field(args,"objective",6000) if args.get("objective") else old+"\n"+field(args,"append",6000)
         g.action(s,None,dict(action="revise",project=pid,id=x["id"],task=text,plan_version=args["version"]))
         return dict(assignment=x["id"],objective=x["task"],state=x["state"],version=g.plan_version(s,pid))
-    check(op=="work_details" and (aid==p["lead"] or room==sprint.room_of(x)), "Choose work in this conversation.")
+    check(op=="work_details" and (aid==p["lead"] or room==sprint.room_of(x) or
+          policy.decision(s,p,aid,op)[1]!="Default"), "Choose work in this conversation.")
     return dict(assignment=x["id"],objective=x["task"],state=x["state"],sprint=x["sprint"],
                 review=x.get("session_review"), limitations=x.get("limitations",[]),
                 jobs=[{k:j.get(k) for k in ("id","agent","state","reports","result","paths")}
@@ -133,20 +135,7 @@ def invoke(s, p, room, aid, op, args, owner):
 
 
 def settings(s,p,d):
-    aid=d["agent"]
-    check(aid in topics.roster(s,p),"Choose a current participant.")
-    room=topics.room(p["id"],"general")
-    revision=p.get("tool_revision",0)
-    if "save" in d:
-        data=d["save"]
-        disabled=data.get("disabled")
-        check(data.get("version")==revision,"Tool access changed. Refresh first.")
-        check(type(disabled) is list and all(isinstance(k,str) and k in team_tools._SCHEMAS
-              and k!="api_catalog" for k in disabled),"Choose supported tools.")
-        p.setdefault("tool_exclusions",{})[aid]=sorted(set(disabled))
-        revision=p["tool_revision"]=revision+1
-        operations.log(s,"Tool access updated",topics.label(s,aid),p["id"])
-    return dict(version=revision,disabled=p.get("tool_exclusions",{}).get(aid,[]),
-                tools=[t["name"] for t in team_tools.TOOLS],
-                effective=[t["name"] for t in permissions(s,p,room,aid)],
-                private=[t["name"] for t in permissions(s,p,"dm."+p["id"]+"."+aid,aid)])
+    out=policy.settings(s,p,d["agent"],d.get("save"))
+    for item in out["items"]:
+        item["request"] |= item["name"] in OWNER
+    return out

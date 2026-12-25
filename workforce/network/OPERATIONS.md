@@ -1,5 +1,13 @@
 # Workforce Server operations
 
+## Workforce Server 2.27.0
+
+On desktop, open **Settings → Tool access** for workspace defaults, **Workforce → an agent → Settings → Tool access** for that agent across projects, or **Project settings → Tool access** to adjust a participant in one project. Search by action or tool name. Choose **Allow**, **Block** or **Inherit**, then save. A project choice takes precedence over the agent choice for project operations. Existing project exclusions remain in place.
+
+Role defaults give the project Leader access to planning and coordination. Grant individual permissions to delegate them. A grant takes effect on the next call. It does not change membership, source access, sprint state or the need for a genuine Captain request where indicated. Workspace operations can affect all projects. Use a private workspace conversation for those operations.
+
+Grant console actions only to a trusted agent on its profile. The signed-in console supplies the connection for device settings, provider recovery, live subscriptions and sign-out. Signing out, session expiry or restarting the server ends that connection. Re-save the agent grant to reconnect. See [the shared catalog](LEADER-CONTROL.md#shared-tool-catalog).
+
 ## Workforce Server 2.26.0
 
 Use **Work → Current** to pause, stop or resume a sprint. Pause holds new attempts and lets active turns finish. Stop also requests cancellation of sprint turns and clears automatic continuation. Check any unconfirmed stops on the host. Resume retains the original scope and recorded work. Reopening the project alone leaves a stopped sprint stopped.

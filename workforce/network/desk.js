@@ -6,11 +6,11 @@ window.settingsDesk=(()=>{
     common:"Common",review:"Review",judgment:"Engineering judgment",opinion:"Second opinion",reference:"Context policy"
   };
   const sections={
-    w:{standards:["Standards","layers"],reviewmd:["Review guidance","book-open"],leadership:["Leadership","users"],work:["Work & reviews","list-checks"],models:["Models","orbit"],
+    w:{standards:["Standards","layers"],reviewmd:["Review guidance","book-open"],leadership:["Leadership","users"],work:["Work & reviews","list-checks"],models:["Models","orbit"],tools:["Tool access","users"],
       chat:["Chat","message-square"],source:["Source checks","box"],guidance:["Handbook","book-open"],writing:["Help with AI","pencil"]},
     p:{leadership:["Leadership","users"],work:["Work & reviews","list-checks"],brief:["Brief & team","folder"],
       instructions:["Team instructions","message-square"],leader:["Leader rules","book-open"],access:["Source access","plug"],tools:["Tool access","users"]},
-    a:{receives:["What this agent gets","layers"],exceptions:["Work preferences","list-checks"],profile:["Role & memory","users"],model:["Model & tools","orbit"],machine:["Machine settings","plug"]}
+    a:{receives:["What this agent gets","layers"],exceptions:["Work preferences","list-checks"],profile:["Role & memory","users"],model:["Model & tools","orbit"],tools:["Tool access","users"],machine:["Machine settings","plug"]}
   };
   const parent={handbook:"guidance",...Object.fromEntries(Object.keys(guides).map(k=>[k,"guidance"])),
     goal:"brief",notes:"brief",role:"profile",skills:"profile",memory:"profile"};
@@ -320,33 +320,68 @@ window.settingsDesk=(()=>{
     const expected=pick(a,agentKeys);
     return network.request("PUT","agents/"+a.id,{...expected,parallel:a.parallel||3,skills:a.skills||"",memory:a.memory||"",...fields,expected});
   }
-  async function toolAccess(pane,c,aid=c.p.lead){
-    const {p}=c;
-    const people=[...p.team.map(id=>A[id]),...(state.specialists||[])].filter(a=>a?.enabled!==false&&a?.id);
-    const url="projects/"+p.id+"/tools/"+aid;
+  async function toolAccess(pane,c,aid=c.scope==="p"?c.p.lead:c.scope==="a"?c.a.id:"_all"){
+    const p=c.scope==="p"?c.p:null;
+    const people=p?[...p.team.map(id=>A[id]),...(state.specialists||[])].filter(a=>a?.enabled!==false&&a?.id):[];
+    const url="projects/"+(p?.id||"_workspace")+"/tools/"+aid;
     const ticket=pane.toolTicket={};
     try{
       const data=await network.request("GET",url);
       if(!pane.isConnected||ticket!==pane.toolTicket)return;
-      const label=id=>id.replaceAll("_"," ").replace(/^./,x=>x.toUpperCase());
-      const controls=data.tools.filter(id=>id!=="api_catalog").map(id=>{
-        const scopes=[data.effective.includes(id)?"Project chat":"",data.private.includes(id)?"Private chat":""].filter(Boolean);
-        const hint=data.disabled.includes(id)?"Disabled here":scopes.join(" · ")||"Unavailable for this role or sprint";
-        return '<div><label class="check"><input type="checkbox" name="allowed" value="'+esc(id)+'" '+(data.disabled.includes(id)?"":"checked")+'>'+esc(label(id))+'</label><small>'+esc(hint)+'</small></div>';
+      const help=p?"Overrides for one participant here. Workspace tools run in private workspace chat. Grant them on the agent profile.":aid==="_all"?
+        "Defaults for everyone. Inherit keeps the role defaults. An agent or project can have a more specific choice. Workspace tools can access data across projects.":
+        "These choices follow this agent across projects. Workspace tools can access data across projects. Console actions use your signed-in device until sign-out or server restart.";
+      const caption={Session:"Team commands",Project:"Project tools",Workspace:"Workspace tools",Console:"Connected console"};
+      const controls=Object.entries(caption).map(([scope,title])=>{
+        const group=data.items.filter(x=>x.scope===scope);
+        return '<details class="ms-detail" data-tools="'+scope+'" '+(scope==="Session"?"open":"")+'><summary>'+title+' · '+group.length+'</summary>'+
+          group.map(t=>{
+            const name=t.name.replace(/^(post|get|put|delete)_/,"").replace("operations_action_","").replaceAll("_"," ").replace(/^./,x=>x.toUpperCase());
+            const restricted=scope==="Console"&&c.scope!=="a"||p&&scope==="Workspace"&&!t.parent;
+            const options=[["","Inherit"],["allow","Allow"],["block","Block"]].map(([v,n])=>
+              '<option value="'+v+'" '+(v===(t.choice==null?"":t.choice?"allow":"block")?"selected ":"")+(restricted&&v==="allow"?"disabled":"")+'>'+n+'</option>').join("");
+            return '<div class="ms-row ms-tool-line"><div><b>'+esc(name)+'</b><small>'+esc(t.description)+'<br>'+esc(t.name)+
+              ' · '+esc(t.source)+' · '+(t.allowed?"Allowed":"Blocked")+(restricted?" · Grant on agent profile":"")+
+              (t.request?" · Captain request required":"")+'</small></div>'+
+              '<select aria-label="'+esc(t.name)+'" name="tool-'+esc(t.name)+'">'+options+'</select></div>';
+          }).join("")+'</details>';
       }).join("");
-      const form=formPage(pane,c,intro("Tool access","Clear a tool to disable it for this agent in this project. Restoring it keeps role, source and Captain permissions in place.",p.name),
-        select("participant","Agent",people,aid)+'<fieldset class="ms-team"><legend>Available tools</legend>'+controls+'</fieldset>',
-        "Changes apply on the next call.",async d=>{
-          const disabled=data.tools.filter(id=>id!=="api_catalog"&&!d.getAll("allowed").includes(id));
-          await network.request("PUT",url,{version:data.version,disabled});
-        },p.status==="archived");
+      const form=formPage(pane,c,intro("Tool access",help,owner(c)),(p?select("participant","Agent",people,aid):"")+
+        '<div class="ms-tool-search"><input type="search" placeholder="Find a tool" aria-label="Find a tool"><select aria-label="Filter tools"><option value="">All tools</option><option value="allow">Allowed</option><option value="block">Blocked</option><option value="custom">Overrides</option></select></div>'+
+        '<small role="status" data-count></small>'+controls,"Changes apply on the next call. Project membership and source access still apply.",async d=>{
+          const choices={};
+          for(const t of data.items){
+            const value=d.get("tool-"+t.name);
+            if(value)choices[t.name]=value==="allow";
+          }
+          await network.request("PUT",url,{version:data.version,base:data.base,choices});
+        },p?.status==="archived");
       const picker=form.elements.participant;
-      picker.onchange=()=>{
-        if(form.querySelectorAll('input').length&&Array.from(form.querySelectorAll('input')).some(i=>i.checked!==i.defaultChecked)&&!confirm("Discard unsaved tool changes?")){
+      if(picker)picker.onchange=()=>{
+        if([...form.querySelectorAll(".ms-tool-line select")].some(el=>!el.selectedOptions[0].defaultSelected)&&!confirm("Discard unsaved tool changes?")){
           picker.value=aid;return;
         }
         toolAccess(pane,c,picker.value);
       };
+      const search=form.querySelector("input[type=search]"),filter=form.querySelector(".ms-tool-search select");
+      function update(){
+        const q=search.value.toLowerCase().trim();
+        let count=0;
+        for(const group of form.querySelectorAll("[data-tools]")){
+          for(const line of group.querySelectorAll(".ms-tool-line")){
+            const el=line.querySelector("select");
+            const t=data.items.find(i=>i.name===el.name.slice(5));
+            line.hidden=!line.firstChild.textContent.toLowerCase().includes(q)||!!filter.value&&
+              (filter.value==="custom"?!el.value:filter.value!==(el.value||(t.allowed?"allow":"block")));
+            if(!line.hidden)count++;
+          }
+          group.hidden=!group.querySelector(".ms-tool-line:not([hidden])");
+          group.open=q||filter.value||group.dataset.tools==="Session";
+        }
+        form.querySelector("[data-count]").textContent=count+" of "+data.items.length+" tools";
+      }
+      search.oninput=filter.onchange=update;
+      update();
     }catch(e){if(ticket===pane.toolTicket)output(pane,detail("Tool access",e.message,true));}
   }
   function brief(pane,c){

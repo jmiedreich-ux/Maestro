@@ -202,7 +202,7 @@ class Host:
         spec = SessionSpec(sid, info["agent"], room, host="paired", cwd=cwd, author=info["name"],
                            instructions=info["instructions"], project=info["project"],
                            provider=info["provider"], permission=opts.get("approval") or opts["permission"],
-                           options=opts, model=info["model"], effort=info["effort"])
+                           options=opts, model=info["model"], effort=info["effort"],api_tools=info.get("api_tools",[]))
         return self.tools.attach(spec)
 
     async def start(self):

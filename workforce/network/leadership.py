@@ -291,8 +291,8 @@ def find(table, value):
 def resolve_project(s, actor, scope, ref):
     p = find(s["projects"], ref)
     check(
-        p["lead"] == actor and (not scope or scope == p["id"]),
-        "Outside this Leader's project scope.",
+        (actor in p["team"] and scope==p["id"]) if scope else p["lead"]==actor,
+        "Outside the proposal's project scope.",
     )
     check(p["status"] != "archived", "Archived projects cannot be changed here.")
     return p
@@ -321,7 +321,12 @@ def execute(s, actor, scope, actions):
     """Validate and apply inside one Store transaction or on a detached preview."""
     from . import conversations
 
-    leader(s, actor, scope)
+    from v2.tool_policy import check_grant
+    project = require_entry(s["projects"],scope) if scope else None
+    check(s["agents"].get(actor,{}).get("enabled") and
+          (not project or actor in project["team"] and project["status"]!="archived"),
+          "Check the current proposal author and project.")
+    check_grant(s,project,actor,"propose_change")
     A, P, J = s["agents"], s["projects"], s["jobs"]
     effects = []
     results = []

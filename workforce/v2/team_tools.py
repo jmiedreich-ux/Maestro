@@ -17,7 +17,7 @@ def _tool(operation, description, required=(), **fields):
 TEXT = {"type": "string"}
 STRINGS = {"type": "array", "items": TEXT}
 ISSUE_NOTE = dict(type="string", description=(
-    "Project Leader only. One public sentence for the linked GitHub issue, up to 420 characters. "
+    "One public sentence for the linked GitHub issue, up to 420 characters. "
     "Explain the resolution, remaining work or blocker. No private information, links or mentions."))
 TOOLS = [
     _tool("library_offer", "Prepare a scoped Library upload. The host supplies the current project or personal scope.",
@@ -71,8 +71,8 @@ TOOLS = [
           ("assignments", "target"), assignments=STRINGS, target=TEXT),
     _tool("read_room", "Read earlier messages in this conversation.", before=TEXT, count={"type": "integer"}),
     _tool("architecture_lookup", "Read this project's components, evidence, decisions and changes. Search by path, part or agent. Set working for your own checkout.",query=TEXT,base=TEXT,head=TEXT,offset={"type":"integer"},working={"type":"boolean"}),
-    _tool("propose_design", "Leader only. Propose intended design once. Each part is title|observed component path|purpose. Each edge is source title|target title|relationship.", ("parts",),parts=STRINGS,edges=STRINGS),
-    _tool("component_owner", "Leader only. Maintain component ownership, preserving explicit overrides.", ("component","primary"),component=TEXT,primary=TEXT,backup=TEXT),
+    _tool("propose_design", "Propose intended design once. Each part is title|observed component path|purpose. Each edge is source title|target title|relationship.", ("parts",),parts=STRINGS,edges=STRINGS),
+    _tool("component_owner", "Maintain component ownership, preserving explicit overrides.", ("component","primary"),component=TEXT,primary=TEXT,backup=TEXT),
     _tool("library_search", "Find relevant entries in the Library.", ("query",), query=TEXT),
     _tool("library_read", "Read one accessible Library entry.", ("id",), id=TEXT),
     _tool("team_status", "List teammates, their IDs, roles and availability."),
@@ -167,8 +167,11 @@ class Server:
                                 and s.spec.tools_socket == self.address
                                 and hmac.compare_digest(proof, hmac.digest(
                                     s.spec.team_token.encode(), digest, "sha256"))), None)
-                if (not session or not session.adapter or not session.adapter.turn_id
-                        or not hmac.compare_digest(session.spec.team_token, self._token(session.spec))):
+                if not session or not hmac.compare_digest(session.spec.team_token, self._token(session.spec)):
+                    response = _result("No active team session.", True)
+                elif payload==b'"catalog"\n':
+                    response = {"tools": catalog(session.spec)}
+                elif not session.adapter or not session.adapter.turn_id:
                     response = _result("No active team session.", True)
                 else:
                     response = await self._dispatch(session, session.adapter.turn_id, payload)
@@ -201,7 +204,11 @@ class Server:
         if not isinstance(call_id, str) or not call_id or len(call_id) > 256:
             return _result("Invalid tool call ID.", True)
         try:
-            _validate(tool, arguments)
+            if isinstance(tool,str) and any(x["name"]==tool for x in session.spec.api_tools):
+                if not isinstance(arguments,dict):
+                    raise ValueError("Use named arguments.")
+            else:
+                _validate(tool, arguments)
             value = await self.invoke(session, turn, tool, arguments, call_id)
         except PermissionError:
             return _result("This session cannot perform that action.", True)
@@ -212,7 +219,8 @@ class Server:
 
 async def request(address, token, operation, arguments, call_id=None):
     """Internal team API. Same session binding and operation registry as MCP."""
-    _validate(operation,arguments)
+    if not isinstance(operation,str) or not isinstance(arguments,dict):
+        raise ValueError("Use a named operation and arguments.")
     return await _exchange(address,token,dict(id=str(call_id) if call_id is not None else uuid.uuid4().hex,
                                              operation=operation,arguments=arguments))
 
@@ -262,6 +270,10 @@ def _claude_call_id(name, args):
     return "claude-action:" + hashlib.sha256(canonical.encode()).hexdigest()
 
 
+def catalog(spec):
+    return [*spec.api_tools,*TOOLS]
+
+
 def claude_server(spec):
     from claude_agent_sdk import create_sdk_mcp_server, tool
 
@@ -272,7 +284,7 @@ def claude_server(spec):
                               _claude_call_id(entry["name"], args))
         return run
 
-    return create_sdk_mcp_server(name="maestro", version="1.0.0", tools=[bind(t) for t in TOOLS])
+    return create_sdk_mcp_server(name="maestro", version="1.0.0", tools=[bind(t) for t in catalog(spec)])
 
 
 async def _rpc(request, address, token):
@@ -291,7 +303,11 @@ async def _rpc(request, address, token):
     elif method == "ping":
         response["result"] = {}
     elif method == "tools/list":
-        response["result"] = dict(tools=TOOLS)
+        listing=await _exchange(address,token,"catalog")
+        if "tools" not in listing:
+            response["error"]=dict(code=-32603,message="Cannot read the bound tool catalog.")
+        else:
+            response["result"]=listing
     elif method == "tools/call":
         response["result"] = await call(address, token, params.get("name"), params.get("arguments", {}), key)
     else:

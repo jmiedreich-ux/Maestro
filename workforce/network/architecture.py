@@ -386,7 +386,9 @@ def tool(lib, s, p, aid, op, args):
     pid = p["id"]
     write = op != "architecture_lookup"
     if write:
-        check(aid == p["lead"] and p["status"]=="active", "Only the current project Leader can update this.")
+        from v2.tool_policy import check_grant
+        check_grant(s,p,aid,op)
+        check(p["status"]=="active", "Choose an active project.")
     with lib.tx(write) as db:
         m = enrichment.structure(db,p,aid if args.get("working") and aid in p["team"] else "")
         by_name = {c["name"]: c for c in m["components"]}

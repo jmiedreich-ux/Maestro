@@ -240,6 +240,9 @@ def transition(s, op, d, library=None):
         model.validate_host(dict(a["control"], seen=time.time(), **d.get("capabilities", {})), route)
     docs = agent_files.context(s, aid, p["id"] if p else "")
     info = dict(session_material(s, a, p, route, docs, library=library), host_id=host_id)
+    from . import tool_policy
+    info["api_tools"]=list(tool_policy.API.values())
+    info["instructions"]+="\nUse api_catalog for your effective tool access in this conversation. The application tools use named path fields and a JSON body. Never request a console password or token."
     if p:
         info["instructions"] += (
             "\nIn project chat, speak directly to the person you are answering. Use plain language. "
@@ -501,7 +504,7 @@ class Runtime:
         return SessionSpec(sid, info["agent"], room, host="local", cwd=root, author=info["name"],
                            instructions=instructions, project=info["project"],
                            provider=info["provider"], permission=opts.get("approval") or opts["permission"], options=opts,
-                           model=info["model"], effort=info["effort"])
+                           model=info["model"], effort=info["effort"],api_tools=info.get("api_tools",[]))
 
     def spawn(self, awaitable):
         task = asyncio.create_task(awaitable)
@@ -633,6 +636,8 @@ class Runtime:
         if not created:
             if prior is None:
                 raise ValueError("This call was already received. Check the assignment before retrying.")
+            await asyncio.to_thread(self.hub.store.run,"v2_receipt_access",dict(
+                room=binding["room"],project=binding["project"],agent=binding["agent"],tool=tool))
             return prior
         try:
             data = dict(room=binding["room"],agent=binding["agent"],project=binding["project"],
@@ -644,7 +649,12 @@ class Runtime:
                 job = await apply(prepare_report=True)
                 if job.get("paths"):
                     await self.capture(sid,job["id"],arguments["summary"],receipt=receipt)
-            answer = await apply()
+            from . import tool_policy
+            if tool in tool_policy.API:
+                from network import delegation
+                answer=await delegation.invoke(self.hub,data)
+            else:
+                answer = await apply()
             if tool in ("stop_sprint","pause_sprint","resume_sprint"):
                 await self.sprint_changed(binding["project"],answer,sid)
             if tool=="deliver":

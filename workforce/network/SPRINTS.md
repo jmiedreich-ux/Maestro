@@ -1,5 +1,9 @@
 # Maestro V2 sprint delivery
 
+## Workforce Server 2.27.0
+
+Update both Windows components to 0.12.0. Check [Tool access](OPERATIONS.md#workforce-server-2270) at all three levels. Compare the registered application schemas against session discovery. Exercise a scoped read and write, a previously disabled operation, revocation on a running session, and rejection of an unrelated project. Keep external writes and model dispatch off during replay.
+
 ## Workforce Server 2.26.0
 
 The Captain starts a sprint in Work or through the project Leader. One handoff gives the Leader the full scope. The Leader signs off individual results and explicitly finishes the sprint. Work that includes source changes uses `deliver`. A sprint without source delivery uses `complete_sprint`. See the [control review and repeatable checks](LEADER-CONTROL.md).

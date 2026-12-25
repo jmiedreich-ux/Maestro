@@ -48,6 +48,12 @@ body.ms-open #view {flex:1;min-height:0;max-width:none;width:100%;padding:0;marg
 #ms-desk .ms-link svg {width:14px;height:14px}
 .ms-row,.ms-choice {display:flex;align-items:center;gap:20px;border-top:1px solid var(--border);padding:16px 0}
 .ms-row>div:first-child {flex:1}
+.ms-tool-search {display:flex;gap:10px;margin:14px 0;align-items:center}
+.ms-tool-search input {flex:1;min-width:120px}
+.ms-tool-search select,.ms-tool-line select {width:auto;max-width:170px}
+.ms-tool-line>div {min-width:0;overflow-wrap:anywhere}
+.ms-tool-line[hidden] {display:none}
+.ms-tool-line small {overflow-wrap:anywhere}
 .ms-row>.ms-link {flex:none;max-width:36%}
 .ms-row>b,.ms-row>div>b,.ms-choice>div>label {font-size:15px;line-height:1.4;font-weight:590}
 #ms-desk .ms-row small,#ms-desk .ms-choice small,#ms-desk .ms-save small {display:block;white-space:pre-line;line-height:1.5;font-size:13px;margin:5px 0 0;color:var(--muted);font-weight:400}

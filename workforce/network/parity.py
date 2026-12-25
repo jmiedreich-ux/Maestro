@@ -121,3 +121,6 @@ def mount(app, hub, auth, bearer):
             response["error"] = dict(code=-32601,message="Unknown method")
         return response
     app.state.captain_tools = catalog(app)
+    from v2 import tool_policy
+    tool_policy.bind(app.state.captain_tools)
+    app.state.console_grants = {}

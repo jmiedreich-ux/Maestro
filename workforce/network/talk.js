@@ -848,7 +848,7 @@ window.talk = (() => {
     return wide()&&tab!=="conversation"?deskFrame(p,tabs,body,head,tab):nav + body;
   }
   function personLink(id, pid = "all", selectedId = vals(A)[0]?.id) {
-    const a = A[id];
+    const a = person(id);
     return link(
       "messages/" + id + "/" + pid,
       avatar(a) +
@@ -872,11 +872,11 @@ window.talk = (() => {
     if(!parts()[1]&&shelf.outside){
       const [kind,scope,id]=shelf.outside.split(".");
       if(scope==="all"&&!data().trash?.[shelf.outside]&&
-         (kind==="dm"&&A[id]||kind==="group"&&data().groups?.[id]?.project==="all"))
+         (kind==="dm"&&person(id)||kind==="group"&&data().groups?.[id]?.project==="all"))
         window.history.replaceState(null,"","#messages/"+(kind==="group"?"group/"+id:id+"/all"));
     }
     const [, aid, pid] = parts();
-    const people = vals(A).sort(
+    const people = agentsForPrivateChat().sort(
       (a, b) => (info(dm(b.id)).last || 0) - (info(dm(a.id)).last || 0),
     );
     if (!people.length)
@@ -886,7 +886,6 @@ window.talk = (() => {
         btn("agent", "Add agent", "plus", "primary"),
       );
     const specialist=(state.specialists||[]).find(x=>x.id===aid);
-    if(specialist&&!P[pid])return title("Select a project","Workspace conversations require a project.")+link("projects","Projects");
     if(aid&&aid!=="group"&&!specialist&&!A[aid])return title("Chat unavailable","Choose another conversation.")+link("messages","Chat");
     const a = specialist || people.find((x) => x.id === aid) ||
       people.find(x=>x.id===state.leadership?.primary) || people.find(canChat) || people[0];
@@ -927,6 +926,9 @@ window.talk = (() => {
         a.role + " · " + (ready(a) ? "Available" : "Unavailable"),
       )
     );
+  }
+  function agentsForPrivateChat(){
+    return [...vals(A),...(state.specialists||[])];
   }
   function roadmap(p) {
     return panel(

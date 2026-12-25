@@ -53,9 +53,7 @@ def scope(s, room, write=False):
             )
     elif kind == "channel":
         check(key in CHANNELS or room in topics.index(s), "Unknown conversation")
-    elif kind == "dm" and key in specialists.ROLES:
-        check(p is not None, "Select a project for this workspace agent.")
-    else:
+    elif kind != "dm" or key not in specialists.ROLES:
         require_entry(s["agents"], key)
         if write and p:
             check(key in p["team"], "Choose a current team member")
@@ -718,12 +716,23 @@ class Workspace(model.Store):
                 return set_fallback(s, d)
             if op == "v2_input":
                 d = dict(d, provider_states=getattr(getattr(self, "access", None), "states", {}))
+            if op=="v2_api_authorize":
+                from .delegation import authorize
+                return authorize(s,d)
+            if op=="v2_receipt_access":
+                from v2 import commands,routing
+                p,members=routing.roster(s,d["room"])
+                check(d["agent"] in members and d["project"]==(p["id"] if p else ""),
+                      "Session membership changed.")
+                return commands.check_access(s,p,d["room"],d["agent"],d["tool"])
             if op=="v2_tool":
                 from v2.routing import tool
                 return tool(s, getattr(self,"library",None), d)
             if op in ("v2_permissions","v2_sprint_read","v2_sprint_control"):
                 from v2 import commands, sprint_control
                 project=s["projects"].get(d["project"])
+                if op=="v2_permissions" and d["project"]=="_workspace":
+                    return commands.settings(s,None,d)
                 check(project,"Choose a project.")
                 if op=="v2_sprint_control":
                     return sprint_control.control(s,project,d["command"],d["sprint"])

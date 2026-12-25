@@ -1,6 +1,6 @@
 # Who controls a sprint
 
-Workforce Server 2.26.0 · Runtime Client 0.11.0
+Workforce Server 2.27.0 · Runtime Client 0.12.0
 
 The Captain sets the objective and authorizes the scope. The Leader owns the engineering decisions. The server records decisions, carries messages, protects access and reports execution results. A tool receipt confirms what the server recorded. Only the Leader can say whether the engineering result meets the objective.
 
@@ -22,10 +22,15 @@ The Captain sets the objective and authorizes the scope. The Leader owns the eng
 
 Trace entry through `network/control.py`, `network/parity.py`, `v2/team_tools.py`, `v2/routing.py` and `v2/commands.py`. Follow changes through `network/authority.py`, `network/governance.py`, `v2/assignments.py` and `v2/sprint_control.py`. Check delivery and recovery in `v2/runtime.py`, `v2/store.py`, `network/closeout.py` and `network/delivery.py`.
 
-## Two authenticated callers
+## Shared tool catalog
 
-- **Captain** — The private console accepts MCP JSON-RPC POST at `/api/v1/mcp` using its existing signed-in session and peer. Use `initialize`, `tools/list` and `tools/call`. Tool arguments contain the path and query fields and a `body` for JSON input. Calls return the same HTTP status and response body through the same handler. The catalog covers 99 application method/path pairs through 157 named tools. Library, specialist and operations commands have separate entries. Sign-in, live streams, worker pairing transport and MCP itself are outside this inventory. The retired scheduler controls stay disabled.
-- **Agent** — The host binds the current session to its agent, project, room and turn. The internal API `v2.team_tools.request` and MCP use the same 40 operation definitions, dispatcher and receipts. Use `api_catalog` for contextual availability. Project exclusions take effect on invocation. Reusing an action ID within a turn returns the recorded result. Keep console credentials out of agents. No tool may promote an agent to Captain.
+The server builds the application tools from its authenticated routes at startup. The Captain's private console and the session hosts receive identical names and input schemas for all 157 tools covering 99 method/path pairs. The 40 existing conversation commands remain available in agent sessions alongside them. They cover session-specific actions such as handing off work and reporting evidence. Sign-in and the underlying live streams are transport functions.
+
+The Captain uses MCP at `/api/v1/mcp` with a signed-in console. Codex, Qwen and Claude receive the application schemas from the server through the bound session. `tools/list` exposes the definitions. `api_catalog` reports which operations the current conversation can use. Both the session API and MCP use the same dispatcher and check saved permissions again on each call. Specify path and query arguments by name and use `body` for JSON input.
+
+The host binds the agent, project, room and turn. Application handlers receive the actual agent identity in process. A private chat cannot borrow another project's identity. Scoped collections are filtered to the current project. An agent post carries its own author. Explicitly delegated console actions need a current signed-in connection. The runtime never receives the Captain's credentials. See [Tool access](OPERATIONS.md#workforce-server-2270) for defaults and overrides.
+
+Review `v2/tool_policy.py` for grants, `network/delegation.py` for resource scope and `network/parity.py` for operation mapping. Do not add an independent provider tool list.
 
 ## Verification before shipping
 

@@ -1,4 +1,6 @@
-# Maestro Workforce Server 2.26.0
+# Maestro Workforce Server 2.27.0
+
+[Tool access](network/OPERATIONS.md#workforce-server-2270) uses the same application catalog on the console and agent hosts. Set workspace defaults, then adjust an agent or a project.
 
 [Leader-owned sprints](network/LEADER-CONTROL.md) start with one handoff. The Leader decides how to plan, delegate, review and deliver. See [sprint controls and tool access](network/OPERATIONS.md#workforce-server-2260).
 

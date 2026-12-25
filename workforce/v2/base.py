@@ -22,6 +22,7 @@ class SessionSpec:
     options: dict = field(default_factory=dict)
     team_token: str = field(default="", repr=False)
     tools_socket: str = ""
+    api_tools: list = field(default_factory=list,repr=False)
     host: str = ""
     project: str = ""
     author: str = ""

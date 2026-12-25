@@ -15,8 +15,7 @@ def _project(s, project, room, actor, tool=None, args=None):
     if kind == "dm":
         from .team_tools import _validate
 
-        check(authority.leader_direct(s, p, room, actor),
-              "Use the project's direct chat with its Leader.")
+        check(room==f"dm.{pid}.{actor}" and actor in p["team"], "Choose your own project chat.")
         # Execution and review dispatch require a team channel. Validate the whole
         # batch before the first item can reach the scheduling transaction.
         check(tool in ("list_work", "schedule", "schedule_many", "start_sprint"),
@@ -121,8 +120,13 @@ def fail_delivery(s, room, row, aid, reason):
         queue(note,[p["lead"]],"system")
 
 
-def _leader_job(s, p, x, summary):
-    j = leader_session.send(s, x, summary)
+def _leader_job(s, p, x, summary, actor):
+    if actor==p["lead"]:
+        j = leader_session.send(s, x, summary)
+    else:
+        j = model.new_job(s,p,actor,summary)
+        j.update(leader_turn=True,delegated_signoff=True)
+        g.register(s,x,j,0,[],{})
     _start(j)
     _finish(j, summary)
     return j
@@ -224,8 +228,8 @@ def _schedule(s, p, room, actor, tool, args, owner_message):
             if (job["agent"] == actor and job.get("leader_turn") and job.get("v2_session")
                     and job["state"] == "running"):
                 _finish(job, "Deferred by the owner.")
-    authority.offer(s, p, room, owner, actor, {})
-    receipt = authority.apply(s, p, room, owner, actor, request)
+    authority.offer(s, p, room, owner, actor, {}, grant=tool)
+    receipt = authority.apply(s, p, room, owner, actor, request, grant=tool)
     if tool == "defer":
         # Moving the last unsigned item can make a V1 cohort ready. V2
         # delivery still needs an explicit target and matching sign-offs.
@@ -351,7 +355,7 @@ def _sign(s, p, room, actor, args):
         if j.get("leader_turn") and j["agent"] == actor and j["state"] in ("queued", "running"):
             _finish(j, summary)
         check(j["state"] not in ("queued", "running"), "Work is still running.")
-    job = _leader_job(s, p, x, summary)
+    job = _leader_job(s, p, x, summary,actor)
     acceptance.signoff(x, job, dict(disposition=disposition, summary=summary, deferred="\n".join(notes)))
     x["signed_commits"] = _commits(s, x)
     if x.get("source_issue"):
@@ -393,7 +397,7 @@ def _delivery(s, p, room, actor, args):
     for x in rows:
         sign = s["jobs"].get(x.get("leader_signoff"))
         commits = _commits(s, x)
-        check(x["state"] == "Reviewed" and sign and sign["agent"] == actor
+        check(x["state"] == "Reviewed" and sign and sign.get("leader_turn")
               and sign["state"] == "done" and sign["assignment"] == x["id"]
               and x.get("signed_commits") == commits, "The Leader must sign off on the current revisions.")
         for job in _jobs(s, x):
@@ -462,8 +466,8 @@ def apply(s, project, room, actor, tool, args, owner_message=None):
         return dict(assignments=rows, sprint=sprint_control.status(s,p), version=versions, dispatch=[])
     if tool == "report":
         return _report(s, p, room, actor, args)
-    check(actor == p["lead"] and actor in p["team"] and s["agents"][actor]["role"] == "Leader",
-          "Only the project Leader can perform this action.")
+    from .tool_policy import check_grant
+    check_grant(s,p,actor,tool)
     check(not work["paused"], "Resume the workspace before starting work.")
     if tool == "schedule_many":
         return _schedule_many(s, p, room, actor, args, owner_message)

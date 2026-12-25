@@ -104,7 +104,6 @@ def tool(s, library, d):
         return [{k:participant(s,i).get(k) for k in ("id","name","role","machine","runtime","enabled")}
                 for i in members]
     if op=="ask_owner":
-        check(room.startswith("dm.") or (p and aid==p["lead"]), "Only the project Leader can request an owner decision here.")
         existing=args.get("decision_id")
         previous=next((m for m in reversed(rows) if m.get("request",{}).get("id")==existing
                        and m["author"]==aid),None) if existing else None
@@ -190,7 +189,7 @@ def tool(s, library, d):
     if op in ("schedule","schedule_many","start_sprint","defer"):
         check(owner, "Scheduling requires an owner message in this turn.")
     origin=room
-    if op in ("assign","request_review","sign_off") and aid==p["lead"] and room==c.project_room(p["id"]):
+    if op in ("assign","request_review","sign_off") and room==c.project_room(p["id"]):
         plan=s.get("_operations",{}).get("plans",{}).get(args.get("assignment"))
         if plan and plan["project"]==p["id"] and plan.get("room","").startswith("channel."+p["id"]+"."):
             origin=plan["room"]

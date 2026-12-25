@@ -286,6 +286,9 @@ def create_api(hub):
     bearer = HTTPBearer(auto_error=False)
 
     def auth(req: Request, cred=Depends(bearer)):
+        from .delegation import PRINCIPAL
+        if PRINCIPAL in req.scope:
+            return "agent-"+req.scope[PRINCIPAL]
         if cred:
             name = hub.registry.authenticated(req.headers["X-Peer"], cred.credentials)
             if name:
@@ -410,6 +413,9 @@ def create_api(hub):
     @api.delete("/sessions/current")
     def logout(req: Request, cred=Depends(bearer)):
         hub.registry.logout(req.headers["X-Peer"], cred.credentials)
+        for k,v in list(app.state.console_grants.items()):
+            if v==(req.headers["X-Peer"],cred.credentials):
+                app.state.console_grants.pop(k,None)
         return {}
 
     @api.get("/openapi.json")
@@ -673,18 +679,29 @@ def create_api(hub):
         return hub.store.run("v2_sprint_read",dict(project=project))
 
     @api.post("/projects/{project}/sprint")
-    async def sprint_control(project: str, data: dict):
+    async def sprint_control(project: str, data: dict, req: Request):
         result = hub.store.run("v2_sprint_control", dict(project=project,
                                                   command=data.get("command"),sprint=data.get("sprint")))
-        return await hub.sessions.sprint_changed(project,result)
+        return await hub.sessions.sprint_changed(project,result,req.scope.get("maestro.caller"))
 
     @api.get("/projects/{project}/tools/{agent}")
     def permissions(project: str, agent: str):
         return hub.store.run("v2_permissions",dict(project=project,agent=agent))
 
     @api.put("/projects/{project}/tools/{agent}")
-    def update_permissions(project: str, agent: str, data: dict):
-        return hub.store.run("v2_permissions",dict(project=project,agent=agent,save=data))
+    def update_permissions(project: str, agent: str, data: dict, req: Request, cred=Depends(bearer)):
+        from v2.tool_policy import BOUND
+        from .delegation import PRINCIPAL
+        if project=="_workspace" and PRINCIPAL in req.scope:
+            raise PermissionError
+        result=hub.store.run("v2_permissions",dict(project=project,agent=agent,save=data))
+        if project=="_workspace" and agent!="_all":
+            for name in BOUND:
+                if data.get("choices",{}).get(name):
+                    app.state.console_grants[agent,name]=(req.headers["X-Peer"],cred.credentials)
+                else:
+                    app.state.console_grants.pop((agent,name),None)
+        return result
 
     app.include_router(api)
     from . import parity

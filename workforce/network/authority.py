@@ -46,11 +46,20 @@ def digest(record):
     return hashlib.sha256(json.dumps(record, sort_keys=True).encode()).hexdigest()
 
 
-def offer(s, p, r, m, actor, ctx):
+def _delegated(s,p,actor,grant):
+    from v2.tool_policy import check_grant
+    if grant is None:
+        return actor==p["lead"]
+    check(grant in {"schedule","schedule_many","defer","start_sprint"},"Unknown scheduling action.")
+    check_grant(s,p,actor,grant)
+    return actor in p["team"] and s["agents"][actor].get("enabled")
+
+
+def offer(s, p, r, m, actor, ctx, *, grant=None):
     from . import settings_files as settings
 
     if (
-        actor != p["lead"]
+        not _delegated(s,p,actor,grant)
         or m["author"] != "captain"
         or m.get("system")
         or m.get("catchup")
@@ -140,7 +149,7 @@ def leader_direct(s, p, room, actor):
     )
 
 
-def apply(s, p, r, m, actor, request):
+def apply(s, p, r, m, actor, request, *, grant=None):
     """Validate capability, sender, scope and revision before committing any side effect."""
     from . import governance as g, leader_session as session, settings_files as settings
 
@@ -150,7 +159,7 @@ def apply(s, p, r, m, actor, request):
         "Invalid project operation.",
     )
     direct_schedule = (
-        leader_direct(s, p, r, actor)
+        (leader_direct(s, p, r, actor) or grant and r==f"dm.{p['id']}.{actor}")
         and (request.get("op") in ("begin","start_sprint") or
              (request.get("op") == "schedule" and request.get("when") in ("Next sprint", "Backlog")))
         and not request.get("close") and not m.get("informational") and not m.get("catchup")
@@ -159,7 +168,7 @@ def apply(s, p, r, m, actor, request):
     check(
         p
         and (direct_schedule or r.startswith("channel." + p["id"] + "."))
-        and actor == p["lead"]
+        and _delegated(s,p,actor,grant)
         and m["author"] == "captain"
         and (m["target"] == actor or actor in m.get("deliveries",{}))
         and not m.get("system")

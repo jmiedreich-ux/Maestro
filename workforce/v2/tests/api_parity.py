@@ -13,8 +13,8 @@ import sqlite3
 import sys
 import tempfile
 
-from network import agent_files, control, conversations, governance, parity
-from v2 import routing, runtime, sprint_control, team_tools
+from network import agent_files, control, conversations, governance, parity, topics
+from v2 import commands, routing, runtime, sprint_control, team_tools, tool_policy
 from v2.base import SessionSpec
 
 
@@ -31,17 +31,48 @@ def coverage(app):
                 break
     assert routes==found, routes-found
     assert len(team_tools._SCHEMAS)==len(team_tools.TOOLS)
+    assert set(tool_policy.CATALOG)==set(app.state.captain_tools)|set(team_tools._SCHEMAS)
     for family,actions in parity.ACTIONS.items():
         for action in actions.split():
             target=parity.ROOT+re.sub(r"{[^}]+}",action,family)
             assert any(method=="POST" and path==target and (family!="/operations" or key==action)
                        for _,method,path,key in app.state.captain_tools.values())
     print("PASS",len(routes),"authenticated API operations,",len(app.state.captain_tools),
-          "Captain tools,",len(team_tools.TOOLS),"session operations")
+          "shared tools,",len(team_tools.TOOLS),"additional session operations")
 
 
 def database(path):
     return closing(sqlite3.connect(path.resolve().as_uri()+"?mode=ro",uri=True))
+
+
+def access_matrix(state, pid):
+    """Check each permission in both directions without firing unrelated writes."""
+    from copy import deepcopy
+    s=deepcopy(state)
+    project=s["projects"][pid]
+    project.pop("tool_preferences",None)
+    project.pop("tool_exclusions",None)
+    governance.sprint(s,pid)["state"]="Active"
+    entries=tool_policy.API
+    members=topics.roster(s,project)
+    for aid in members:
+        for allowed in (True,False):
+            old=tool_policy.settings(s,None,aid)
+            saved=tool_policy.settings(s,None,aid,dict(version=old["version"],
+                    choices=dict.fromkeys(entries,allowed)))
+            assert set(saved["tools"])==set(tool_policy.CATALOG)
+            for name in entries:
+                workspace=tool_policy.kind(name) in ("Workspace","Console")
+                room=f"dm.all.{aid}" if workspace else conversations.project_room(pid)
+                if allowed:
+                    assert aid in routing.roster(s,room)[1]
+                try:
+                    commands.check_access(s,None if workspace else project,room,aid,name)
+                except ValueError as error:
+                    assert not allowed,(name,str(error))
+                else:
+                    assert allowed,name
+    print("PASS grant and revoke",len(entries),"application permissions for",len(members),"participants")
 
 
 def replay_scope(state, project):
@@ -105,27 +136,81 @@ async def run(source, root):
     rt=hub.sessions
     try:
         coverage(hub.app)
+        access_matrix(state,project["id"])
         await rt.tools.start()
         spec=SessionSpec(record["id"],record["agent"],record["room"],project=record["project"],
-                         provider=record["provider"],host=record["host"],cwd=root)
+                         provider=record["provider"],host=record["host"],cwd=root,api_tools=list(tool_policy.API.values()))
         await rt.store.ensure(spec)
         session=rt.manager.session(spec)
         rt.tools.attach(session.spec)
         session.adapter=rt.manager.factory(spec)
         session.adapter.turn_id=record["provider_turn"]
         session.active=json.loads(record["messages"])
-        async def read(key, api):
+        conn=(session.spec.tools_socket,session.spec.team_token)
+        listing=await team_tools._rpc(dict(jsonrpc="2.0",method="tools/list",id=1),*conn)
+        tools=listing["result"]["tools"]
+        assert len(tools)==len(tool_policy.CATALOG)
+        assert {t["name"]:t for t in tools}==tool_policy.CATALOG
+        assert all(row[0] in tools for row in hub.app.state.captain_tools.values())
+        print("PASS identical application schemas in authenticated MCP discovery")
+        async def read(key, api, args=None):
+            import uuid
             conn=(session.spec.tools_socket,session.spec.team_token)
             if api:
-                data=await team_tools.request(*conn,key,{})
+                data=await team_tools.request(*conn,key,args or {})
             else:
-                data=(await team_tools._rpc(dict(jsonrpc="2.0",method="tools/call",id=key,
-                       params=dict(name=key,arguments={})),*conn))["result"]
+                data=(await team_tools._rpc(dict(jsonrpc="2.0",method="tools/call",id=uuid.uuid4().hex,
+                       params=dict(name=key,arguments=args or {})),*conn))["result"]
             assert not data["isError"],key
             return json.loads(data["content"][0]["text"])
         for key in ("list_work","team_status","api_catalog","project_info","sprint_status"):
             assert await read(key,True)==await read(key,False),key
-        assert not any(t["name"] in hub.app.state.captain_tools for t in await read("api_catalog",True))
+        key="get_projects_project_sprint"
+        pid=project["id"]
+        args=dict(project=pid)
+        assert key in {t["name"] for t in await read("api_catalog",True)}
+        result=await read(key,True,args)
+        assert result==await read(key,False,args)
+        assert result["body"]==await read("sprint_status",True)
+        assert [x["id"] for x in (await read("get_projects",True))["body"]]==[pid]
+        def setting(target,agent,choices=None):
+            data=dict(project=target,agent=agent)
+            if choices is not None:
+                current=setting(target,agent)
+                data["save"]=dict(version=current["version"],base=current["base"],choices=choices)
+            return hub.store.run("v2_permissions",data)
+        aid=record["agent"]
+        for target,who,allowed in [("_workspace","_all",False),("_workspace",aid,True),
+                                  (pid,aid,False),(pid,aid,True)]:
+            setting(target,who,{key:allowed})
+            reply=await team_tools.request(*conn,key,args)
+            assert reply["isError"]!=allowed,reply
+            assert (key in {t["name"] for t in await read("api_catalog",True)})==allowed
+        other=next(k for k in state["projects"] if k!=pid)
+        assert (await team_tools.request(*conn,key,dict(project=other)))["isError"]
+        assert (await team_tools.request(*conn,"get_workspace",{}))["isError"]
+        print("PASS delegated API and MCP, workspace, agent, project, live revocation, project isolation")
+        # Replay a real authored message through the application handler. No recipients are woken.
+        original=next(m for m in reversed(state["_talk"]["rooms"][record["room"]])
+                      if m["author"]==aid and m.get("text") and len(m["text"])<=32000)
+        payload=dict(room=record["room"],body=dict(text=original["text"]))
+        board=governance.sprint(state,pid)
+        if board["state"] in sprint_control.HOLD:
+            with closing(sqlite3.connect(root/"office.db")) as db, db:
+                local=json.loads(db.execute("select data from state").fetchone()[0])
+                sprint_control.control(local,local["projects"][pid],"resume",board["current"])
+                db.execute("update state set data=?",(json.dumps(local),))
+        sent=await read("post_conversations_room_messages",False,payload)
+        with database(root/"office.db") as db:
+            local=json.loads(db.execute("select data from state").fetchone()[0])
+        msg=local["_talk"]["rooms"][record["room"]][-1]
+        assert msg["id"]==sent["body"]["id"] and msg["author"]==aid and msg["text"]==original["text"]
+        print("PASS agent-authored MCP write read back without Captain attribution")
+        peer=next(i for i in project["team"] if i!=aid and topics.capable(state,i))
+        setting(pid,peer,{"list_work":True,"get_projects_project_sprint":True})
+        assert hub.store.run("v2_tool",dict(room=f"dm.{pid}.{peer}",agent=peer,project=pid,
+                                      ids=[],tool="list_work",args={}))["sprint"]["id"]==board["current"]
+        print("PASS explicitly authorized team member in a project direct chat")
         print("PASS paired session API and MCP reads through the local socket, no Captain credentials")
     finally:
         await rt.tools.close()
