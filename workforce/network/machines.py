@@ -31,6 +31,17 @@ def runtime_state(s,host):
     return operations.book(s).get("runtime",{}).get(host,dict(revision=0,defaults={},agents={}))
 
 
+def idle_policy(s,host):
+    # Shared by all providers. A missing override follows the machine default.
+    values=runtime_state(s,host).get("idle_minutes",{})
+    return {"default":30,**values}
+
+
+def idle_minutes(s,host,aid):
+    values=idle_policy(s,host)
+    return values.get(aid,values["default"])
+
+
 def resolved(config,aid,runtime):
     options=dict(config["defaults"].get(runtime,{}))
     options.update(config["agents"].get(aid,{}).get(runtime,{}))
@@ -53,10 +64,25 @@ def runtime_save(s,d):
     aid=d.get("agent","")
     provider=d.get("provider")
     check(isinstance(aid,str) and (not aid or aid in row["cli_agents"]),"Choose a CLI agent on this machine.")
-    check(isinstance(provider,str) and provider in row["tools"] and provider in engines.OPTIONS,
-          "CLI unavailable on this machine.")
     cfg=copy.deepcopy(runtime_state(s,host))
     check(d.get("revision")==cfg["revision"],"Settings changed elsewhere. Refresh before saving.")
+    if "idle_minutes" in d:
+        check("options" not in d and not provider,"Save session timeout separately from tool options.")
+        minutes=d["idle_minutes"]
+        check(minutes is None or (type(minutes) is int and 0<=minutes<=525600),
+              "Choose Always running or a whole number of minutes from 1 to 525600.")
+        settings=cfg.setdefault("idle_minutes",{})
+        key=aid or "default"
+        if minutes is None:
+            settings.pop(key,None)
+        else:
+            settings[key]=minutes
+        cfg["revision"]+=1
+        operations.book(s).setdefault("runtime",{})[host]=cfg
+        operations.log(s,"Session timeout",row["name"]+" · "+(aid or "defaults"))
+        return cfg
+    check(isinstance(provider,str) and provider in row["tools"] and provider in engines.OPTIONS,
+          "CLI unavailable on this machine.")
     values=d.get("options")
     check(isinstance(values,dict) and set(values)<=set(engines.OPTIONS[provider]),"Unknown runtime options.")
     check(aid or "native" not in values.values(),"Remove a machine setting to use the CLI default.")
@@ -275,6 +301,7 @@ def route(store, s, owner, request, artifact=None):
         return dict(
             update=machine_update.presence(s,owner,d),
             workspaces=specs,
+            idle_minutes=idle_policy(s,owner),
             members=[
                 i
                 for i, a in s["agents"].items()

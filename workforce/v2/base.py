@@ -26,6 +26,7 @@ class SessionSpec:
     host: str = ""
     project: str = ""
     author: str = ""
+    idle_minutes: int | None = None
 
 
 @dataclass

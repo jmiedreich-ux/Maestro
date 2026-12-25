@@ -1,5 +1,13 @@
 # Workforce Server operations
 
+## Workforce Server 2.30.0
+
+In Machines, open Runtime settings and choose Machine defaults or an agent. Edit Session timeout above the provider tabs. The default is 30 minutes. Choose a whole number of minutes or Always running. An agent override applies across providers. Select Use machine default to follow future changes.
+
+Sleep disconnects the idle provider session and keeps the conversation and files. The timer starts when work ends and stays off during work or a decision request. Existing rooms pick up changes on the next check-in, normally within 30 seconds. Elapsed idle time counts toward a shorter timeout.
+
+Always running keeps existing eligible sessions available and resumes their threads when the Runtime restarts. It does not create a conversation, replay work, sign in to a provider or override a pause. The machine must stay awake. Open sessions use memory.
+
 ## Workforce Server 2.29.0
 
 Machines reports Runtime availability separately from an interactive desktop. After [one-time setup](../windows/README.md), Windows development and provider sign-in run in Runtime Sessions. The desktop_status command reports display readiness and size without capturing or controlling the screen. Linux continues to host sessions directly.

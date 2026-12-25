@@ -260,6 +260,10 @@ def effective(s):
             continue
         cfg = host["runtime_settings"]
         lines.append("- Machine · " + host["name"])
+        minutes = machines.idle_minutes(s, host["id"], aid)
+        timeout = "Always running" if minutes == 0 else f"Sleep after {minutes} min"
+        origin = "Agent override" if aid in cfg.get("idle_minutes", {}) else "Machine"
+        lines.append(f"- Session timeout · {timeout} · {origin}")
         own = cfg["agents"].get(aid, {})
         for tool in sorted(set(cfg["defaults"]) | set(own)):
             settings = machines.resolved(cfg, aid, tool)

@@ -1,4 +1,6 @@
-# Maestro Workforce Server 2.29.0
+# Maestro Workforce Server 2.30.0
+
+[Session timeout](network/OPERATIONS.md#workforce-server-2300) sets when idle conversations release memory. Set a machine default or choose Always running for individual agents.
 
 [Windows background sessions](windows/README.md) explains the one-time move to an independent Runtime account and fresh provider sign-ins.
 

@@ -29,6 +29,7 @@ class Manager:
         self.idle = idle_minutes * 60
         self.events = asyncio.Queue()
         self.rooms = {}
+        self.warming = set()
         self.db = sqlite3.connect(self.home / "host.db", isolation_level=None)
         self.db.row_factory = sqlite3.Row
         self.db.executescript("""
@@ -62,6 +63,8 @@ class Manager:
                 session = self.session(spec)
                 if row["state"] in ("Working", "Starting", "Waiting on owner"):
                     tasks.append(session.start())
+                elif session.can_warm():
+                    tasks.append(session.warm())
                 else:
                     session.transition("Asleep")
         return await asyncio.gather(*tasks, return_exceptions=True)
@@ -84,7 +87,19 @@ class Manager:
         if key not in self.rooms:
             self.rooms[key] = Session(self, replace(spec, session_id=row["id"],
                                                    provider_session_id=row["thread"]), row)
-        return self.rooms[key]
+        room = self.rooms[key]
+        if spec.idle_minutes is not None:
+            room.set_idle(spec.idle_minutes)
+        return room
+
+    def apply_idle(self, policy):
+        """Reconcile open rooms without resetting their inactivity clocks."""
+        for room in list(self.rooms.values()):
+            minutes = policy.get(room.spec.agent_id, policy["default"])
+            if room.set_idle(minutes) and room.can_warm():
+                task = asyncio.create_task(room.warm())
+                self.warming.add(task)
+                task.add_done_callback(self.warming.discard)
 
     def pending(self, session, after=0):
         for row in self.db.execute("SELECT event FROM journal WHERE session=? AND seq>? ORDER BY seq",
@@ -100,6 +115,8 @@ class Manager:
         self.files.journal(self.db, session)
 
     async def close(self):
+        if self.warming:
+            await asyncio.gather(*self.warming, return_exceptions=True)
         for room in list(self.rooms.values()):
             await room.close()
         self.db.close()
@@ -111,6 +128,8 @@ class Session:
         self.id, self.seq, self.rules = spec.session_id, row["seq"], row["rules"]
         self.state = "Asleep"
         self.previous = row["state"]
+        self.idle_seconds = manager.idle if spec.idle_minutes is None else spec.idle_minutes * 60
+        self.idle_since = None
         self.adapter = self.pump = self.timer = None
         self.lock = asyncio.Lock()
         self.active = []
@@ -141,18 +160,50 @@ class Session:
                 self.manager.files.append(event)
         self.manager.events.put_nowait(event)
 
+    def set_idle(self, minutes):
+        if type(minutes) is not int or not 0 <= minutes <= 525600:
+            raise ValueError("Invalid session timeout.")
+        if self.idle_seconds == minutes * 60:
+            return False
+        self.spec.idle_minutes = minutes
+        self.idle_seconds = minutes * 60
+        self.schedule_sleep()
+        return True
+
+    def can_warm(self):
+        return (self.state == "Asleep" and not self.idle_seconds and self.spec.provider_session_id
+                and self.previous != "Broken" and not self.db.execute(
+                    "SELECT 1 FROM paused WHERE session=?", (self.id,)).fetchone())
+
+    async def warm(self):
+        # Reconnect an existing thread without sending a new turn or draining its queue.
+        async with self.lock:
+            if self.manager.rooms.get((self.spec.agent_id, self.spec.room_id)) is self and self.can_warm():
+                try:
+                    await self.connect()
+                except Exception as exc:
+                    if self.state != "Broken":
+                        self.transition("Broken", str(exc))
+
     def transition(self, state, reason=""):
+        self.state = state
+        self.idle_since = asyncio.get_running_loop().time() if state == "Idle" else None
+        self.schedule_sleep()
+        self.emit(Event("session.state", dict(state=state, reason=reason)))
+
+    def schedule_sleep(self):
         if self.timer:
             self.timer.cancel()
             self.timer = None
-        self.state = state
-        self.emit(Event("session.state", dict(state=state, reason=reason)))
-        if state == "Idle" and self.manager.idle:
-            self.timer = asyncio.get_running_loop().call_later(
-                self.manager.idle, lambda: asyncio.create_task(self.sleep()))
+        if self.idle_since is not None and self.idle_seconds:
+            handle = asyncio.get_running_loop().call_at(
+                self.idle_since + self.idle_seconds, lambda: asyncio.create_task(self.sleep(handle)))
+            self.timer = handle
 
-    async def sleep(self):
+    async def sleep(self, timer=None):
         async with self.lock:
+            if timer is not None and timer is not self.timer:
+                return
             if self.state == "Idle":
                 await self.detach()
                 self.transition("Asleep")

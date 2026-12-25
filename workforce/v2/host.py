@@ -231,6 +231,7 @@ class Host:
                         "does not verify keyboard or screen reader behavior.")
         opts = info["options"]
         spec = SessionSpec(sid, info["agent"], room, host="paired", cwd=cwd, author=info["name"],
+                           idle_minutes=info.get("idle_minutes"),
                            instructions=info["instructions"] + context, project=info["project"],
                            provider=info["provider"], permission=opts.get("approval") or opts["permission"],
                            options=opts, model=info["model"], effort=info["effort"],api_tools=info.get("api_tools",[]))
@@ -277,6 +278,8 @@ class Host:
                             (sid, sid)).fetchone()
                     if queued or (row["thread"] and row["state"] in ("Working", "Starting", "Waiting on owner")):
                         await session.start()
+                    elif session.can_warm():
+                        await session.warm()
                     else:
                         session.transition("Asleep")
                 except Exception as exc:

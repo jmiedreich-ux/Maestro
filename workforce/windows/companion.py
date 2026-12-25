@@ -403,6 +403,8 @@ async def presence(folder, manager, ready, connected, service):
                 if BACKGROUND and data["ready"] and not (HOME/"connected.json").exists():
                     relay.put(HOME/"connected.json",dict(version=VERSION,at=time.time()))
                 await update_desktop(reply.get("update"),manager,local)
+                if "idle_minutes" in reply:
+                    manager.apply_idle(reply["idle_minutes"])
                 members = {aid for aid in reply["members"] if relay.valid_id(aid)}
                 for aid, (client, thread) in list(pool.items()):
                     if aid not in members:

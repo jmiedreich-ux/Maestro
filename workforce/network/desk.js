@@ -578,7 +578,10 @@ window.settingsDesk=(()=>{
         Object.hasOwn(base,key)?"From "+h.name:"Tool default";
       return row(label,from,value(network.cliLabel(f,opts[key],tool,opts)||opts[key]||"Default",""));
     }).join("");
-    return summary+'<details class="ms-detail"><summary>Where each tool setting comes from</summary>'+lines+'</details>';
+    const policy=h.runtime_settings.idle_minutes||{};
+    return summary+row("Session timeout",Object.hasOwn(policy,a.id)?"Agent override":"From "+h.name,
+      value(network.idleLabel(policy[a.id]??policy.default??30),"All providers"))+
+      '<details class="ms-detail"><summary>Where each tool setting comes from</summary>'+lines+'</details>';
   }
   function receives(c,r,drafts){
     const {a,p}=c,leader=p?.lead===a.id;

@@ -58,7 +58,8 @@ def transition(s, op, d, library=None):
                 if x.get("v2") and x.get("leader") in s["agents"] and not x.get("sent")
                 and x.get("due") and x["due"]<=time.time()}
         from . import sprint_control
-        return sum(bool(deferred.deliver(s,actor)) for actor in actors) + sprint_control.due(s)
+        count=sum(bool(deferred.deliver(s,actor)) for actor in actors) + sprint_control.due(s)
+        return (count,machines.idle_policy(s,"server")) if d.get("with_idle") else count
     if op == "v2_delivery_result":
         from .assignments import finalize
         return finalize(s,d["event"],d["result"])
@@ -238,7 +239,8 @@ def transition(s, op, d, library=None):
             return {"discover": route["runtime"]}
         model.validate_host(dict(a["control"], seen=time.time(), **d.get("capabilities", {})), route)
     docs = agent_files.context(s, aid, p["id"] if p else "")
-    info = dict(session_material(s, a, p, route, docs, library=library), host_id=host_id)
+    info = dict(session_material(s, a, p, route, docs, library=library), host_id=host_id,
+                idle_minutes=machines.idle_minutes(s,host_id or "server",aid))
     from . import tool_policy
     info["api_tools"]=list(tool_policy.API.values())
     info["instructions"]+="\nUse api_catalog for your effective tool access in this conversation. The application tools use named path fields and a JSON body. Never request a console password or token."
@@ -423,7 +425,9 @@ class Runtime:
         while True:
             await asyncio.sleep(30)
             try:
-                if await asyncio.to_thread(self.hub.store.run,"v2_due",{}):
+                due,policy = await asyncio.to_thread(self.hub.store.run,"v2_due",{"with_idle":True})
+                self.manager.apply_idle(policy)
+                if due:
                     self.hub.changed()
                     await self.wake()
                 self.reminder_failed = False
@@ -501,6 +505,7 @@ class Runtime:
             instructions += (f"\nFor browser checks on this host, Python Playwright is available via {browser_python}. "
                              "Use headless Chromium or WebKit if no interactive browser is connected.")
         return SessionSpec(sid, info["agent"], room, host="local", cwd=root, author=info["name"],
+                           idle_minutes=info.get("idle_minutes"),
                            instructions=instructions, project=info["project"],
                            provider=info["provider"], permission=opts.get("approval") or opts["permission"], options=opts,
                            model=info["model"], effort=info["effort"],api_tools=info.get("api_tools",[]))

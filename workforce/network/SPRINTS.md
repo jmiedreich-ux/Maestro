@@ -1,5 +1,9 @@
 # Maestro V2 sprint delivery
 
+## Workforce Server 2.30.0
+
+Update the paired Windows host to 0.15.0. Verify the machine default, override and inheritance in Runtime settings. On a private copy, check the timed and always-running sessions together, including an expired timer during work. After restart compare provider thread IDs and delivery counts. Reconnecting a session must never create a turn.
+
 ## Workforce Server 2.29.0
 
 Deploy the server first, then the paired Windows update. Follow [Windows background sessions](../windows/README.md) once per machine. Check session and message counts, branch revisions, local edits, provider availability and separate desktop status. Preserve the machine pairing and do not start a sprint during migration.

@@ -473,7 +473,41 @@ window.maestroNetwork = (() => {
     return "#machines/"+h.id+"/runtime/"+(id||"defaults")+"/"+cliSlug(tools.includes(k)?k:tools[0]);
   };
   const agentsFor=h=>(h.cli_agents||[]).map(id=>A[id]||state.specialists?.find(a=>a.id===id)).filter(Boolean);
-  const cliCount=(cfg,id)=>Object.values(id?cfg.agents[id]||{}:cfg.defaults).reduce((n,v)=>n+Object.keys(v).length,0);
+  const cliCount=(cfg,id)=>Object.values(id?cfg.agents[id]||{}:cfg.defaults).reduce((n,v)=>n+Object.keys(v).length,Number(Object.hasOwn(cfg.idle_minutes||{},id||"default")));
+  const idleLabel=m=>m===0?"Always running":"Sleep after "+m+(m===1?" minute":" minutes");
+  function sessionTimeout(h,id){
+    const policy=h.runtime_settings.idle_minutes||{}, custom=Object.hasOwn(policy,id||"default");
+    const origin=id?(custom?"Agent override":"From "+h.name):(custom?"Machine default":"Built-in default");
+    return '<section class="panel cr-card"><div class="cr-head"><h3>Session timeout</h3>'+
+      '<button type="button" class="link" data-idle-edit aria-label="Edit session timeout">Edit</button></div>'+
+      '<div class="cr-line"><span>When idle</span><span class="cr-value">'+idleLabel(policy[id]??policy.default??30)+'<small>'+esc(origin)+'</small></span></div>'+
+      '<p class="cr-explain">Applies across providers. Active work and requests for your decision stay open.</p></section>';
+  }
+  document.addEventListener("click",e=>{
+    if(!e.target.closest("[data-idle-edit]"))return;
+    const {h,id,a,cfg}=cliData(),policy=cfg.idle_minutes||{}, saved=policy[id||"default"];
+    const mode=saved==null?"inherit":saved===0?"always":"timed";
+    const inherit=id?"Use machine default · "+idleLabel(policy.default??30):"Use built-in default · 30 minutes";
+    show("Session timeout",'<p>'+esc(a?agentName(a):h.name)+' · All providers</p>'+
+      '<label>When idle<select name="idleMode"><option value="inherit">'+inherit+'</option><option value="timed">Sleep after inactivity</option><option value="always">Always running</option></select></label>'+
+      '<label data-minutes>Minutes of inactivity<input name="minutes" type="number" required min="1" max="525600" step="1" value="'+(saved||policy.default||30)+'"></label>'+
+      '<p>Sleep releases memory and resumes the same conversation on the next message. Always running keeps sessions open and reconnects them after a restart. It does not start new work.</p>',
+      "Save",async d=>{
+        const idle_minutes=d.idleMode==="inherit"?null:d.idleMode==="always"?0:Number(d.minutes);
+        if(d.idleMode==="timed"&&(!Number.isInteger(idle_minutes)||idle_minutes<1||idle_minutes>525600))throw Error("Choose a whole number of minutes from 1 to 525600.");
+        await request("POST","operations",{action:"runtime_settings",host:h.id,agent:id,revision:cfg.revision,idle_minutes});
+        modal.close();
+        const button=e.target.closest("[data-idle-edit]");
+        button?.blur();
+        await refresh(true);
+        if(document.activeElement===document.body)document.querySelector("[data-idle-edit]")?.focus({preventScroll:true});
+        toast("Session timeout saved.");
+      });
+    const pick=modal.querySelector('[name="idleMode"]'),input=modal.querySelector('[name="minutes"]');
+    pick.value=mode;
+    pick.onchange=()=>{input.disabled=pick.value!=="timed";input.closest("label").style.display=input.disabled?"none":"";};
+    pick.onchange();
+  });
   const both={on:"On",off:"Off"};
   const cliGroups={
     [codexCLI]:[
@@ -561,6 +595,7 @@ window.maestroNetwork = (() => {
     return '<div class="cr"><a class="wf-back" href="#machines">‹ Machines</a><div class="cr-top"><h1>Runtime settings</h1>'+pill(h.ready?"Online":"Offline",h.ready?"good":"")+'</div><p class="cr-sub">'+esc(h.name+" · "+h.os+" · "+h.hostname)+'</p>'+
       '<div class="cr-layout"><div role="navigation" class="cr-side" aria-label="Settings scope">'+side(null)+'<h3>Agent overrides</h3>'+agents.map(side).join("")+'</div><div class="cr-body">'+
       '<label class="cr-pick">Settings for<select id="cr-scope">'+[null,...agents].map(v=>'<option value="'+agentLink(v)+'" '+((v?.id||"")===id?"selected":"")+'>'+esc(v?agentName(v):"Machine defaults")+'</option>').join("")+'</select></label>'+
+      sessionTimeout(h,id)+
       '<div class="cr-tools">'+tools.map(v=>'<a '+(k===v?'aria-current="page"':'')+' href="'+cliLink(h,id,v)+'">'+cliName(v)+'</a>').join("")+'</div>'+
       '<div class="cr-byline"><b>'+esc(a?agentName(a):h.name)+'</b><small>'+esc(cliName(k)+" "+(h.catalog[k]?.version||""))+'</small></div>'+
       '<p class="cr-explain">'+(a?"This agent starts with "+esc(h.name)+" settings. Choose Inherit to follow future machine changes. Choose a specific value to keep it for this agent.":"Changes apply to new runs on this machine. An agent’s own choices take priority.")+' CLI default lets the installed tool decide.</p>'+
@@ -1057,5 +1092,5 @@ window.maestroNetwork = (() => {
       if ($("#inviteCode")) modal.replaceChildren();
     });
   });
-  return {summary,settings,modelDraft,observations,cliPage,cliData,cliGroups,cliLabel,cliLink,agentCLI,availableCLIs,cliCount,workforce,profile, request, api, action, assign, machines, account };
+  return {summary,settings,modelDraft,observations,cliPage,cliData,cliGroups,cliLabel,idleLabel,cliLink,agentCLI,availableCLIs,cliCount,workforce,profile, request, api, action, assign, machines, account };
 })();
