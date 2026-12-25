@@ -133,6 +133,11 @@ def history(s, pid, kind, key):
             rows.append(dict(at=earlier["at"],label=earlier["state"],text=earlier["reason"]))
         if kind=="sprint" and key not in (x.get("sprint"), x.get("completed_sprint")):
             continue
+        for review in [*x.get("past_reviews", []), x.get("session_review") or {}]:
+            if review.get("summary"):
+                rows.append(dict(at=review["at"], label="Independent review", text=review["summary"]))
+        for note in x.get("limitations", []):
+            rows.append(dict(at=x.get("ended") or x["created"], label="Limitation", text=note))
         if x.get("reason"):
             rows.append(
                 dict(

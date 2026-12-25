@@ -1,4 +1,6 @@
-# Maestro Workforce Server 2.25.4
+# Maestro Workforce Server 2.25.5
+
+[Project chat](network/OPERATIONS.md#workforce-server-2255) has a shortcut to the latest message and one completion card per sprint. Open the sprint report for details.
 
 [Project chat and sign-off](network/OPERATIONS.md#workforce-server-2254) keep team updates in time order and show the result without a second approval.
 

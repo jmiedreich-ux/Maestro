@@ -1,5 +1,13 @@
 # Workforce Server operations
 
+## Workforce Server 2.25.5
+
+Scroll up in chat to reveal **Jump to latest**. It changes to **New messages** when a reply arrives. Use either button to return to the bottom and follow incoming replies.
+
+In shared chat, open **Conversation settings → Agent sessions** from the conversation menu. On a phone, tap the title and open **More chat actions → Agent sessions**. Direct chats keep their own model controls. Open decisions stay visible.
+
+Project agents are asked to give the result first and skip repeating the issue. Expand a handoff to read the full text. Work keeps the assignment and review records. General shows one completion card for the sprint. Open **Sprint report** to see the evidence and limitations.
+
 ## Workforce Server 2.25.4
 
 Chat shows one **Working** line per active reply. Expand **Work details** to inspect the saved steps. Updates from the same reply have a paragraph gap. When someone else speaks, their message stays between the earlier and later updates, including after reopening chat.

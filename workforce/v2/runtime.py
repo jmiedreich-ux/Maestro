@@ -212,6 +212,16 @@ def transition(s, op, d, library=None):
         model.validate_host(dict(a["control"], seen=time.time(), **d.get("capabilities", {})), route)
     docs = agent_files.context(s, aid, p["id"] if p else "")
     info = dict(session_material(s, a, p, route, docs, library=library), host_id=host_id)
+    if p:
+        info["instructions"] += (
+            "\nIn project chat, speak directly to the person you are answering. Use plain language. "
+            "Give the result first, usually in one or two short sentences. If something is wrong, "
+            "say what it affects, who is handling it and what happens next. Ask one clear question "
+            "only when a decision is needed. Keep evidence, identifiers, paths and detailed checks "
+            "in the work report unless asked for them. Do not repeat the assignment, issue text or "
+            "review request. Skip routine narration and repeated confirmations. "
+            "When reporting, start the summary with a short paragraph suitable for the conversation. "
+            "Put technical details after a blank line.")
     if restoring:
         return info
     routing.progress(msg,aid,"delivering")
@@ -796,7 +806,14 @@ class Runtime:
             if rooms:
                 self.subscribers[pid, key] = (token, set(rooms))
                 for room in rooms:
-                    for e in await self.store.replay(room, after):
+                    # A session absent from the latest page can replay its entire
+                    # history. Old turns belong only to their saved messages.
+                    replay = await self.store.replay(room, after)
+                    finished = {(e["session"],e["turn"]) for e in replay
+                                if e["type"] in ("turn.completed","turn.failed","turn.stopped")}
+                    for e in replay:
+                        if (e["session"],e["turn"]) in finished:
+                            e["historical"] = True
                         await self.push(pid, key, [e])
                     meta = [dict(e, data=dict(e["data"], replace=True))
                             for e in (*self.active.values(), *self.states.values()) if e["room"] == room]

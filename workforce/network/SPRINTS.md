@@ -1,5 +1,11 @@
 # Maestro V2 sprint delivery
 
+## Workforce Server 2.25.5
+
+[Project chat and sprint summaries](OPERATIONS.md#workforce-server-2255) keep assignment copies out of the main conversation and move shared session controls into the menu. Reconnecting no longer presents completed turns as live replies. The Windows Runtime and Desktop Companion are unchanged.
+
+Isolated desktop and phone browser checks covered the latest-message shortcut, session controls, saved history and the sprint report. Replaying a completed sprint checked that a second delivery adds no duplicate card.
+
 ## Workforce Server 2.25.4
 
 [Team replies and sign-off](OPERATIONS.md#workforce-server-2254) keep progress in chronological order across agents and group the steps of each reply. A signed completion in General closes automatically. The Windows Runtime and Desktop Companion are unchanged.

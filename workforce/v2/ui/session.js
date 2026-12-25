@@ -261,6 +261,7 @@ window.maestroSession = (() => {
     const v=current?.sessions.get(event.target.closest("[data-session-agent]")?.dataset.sessionAgent);
     if(!action||!v?.session||button.dataset.turn&&button.dataset.turn!==v.activeTurn)return;
     const session=v.session;
+    if(button.closest("#session-list"))modal.close();
     event.target.closest("details")?.removeAttribute("open");
     if(action==="new"||action==="terminal"){
       const reset=action==="new";
@@ -552,17 +553,22 @@ window.maestroSession = (() => {
     btn.setAttribute("aria-label","Stop "+session.agent.name+"’s current reply");
     btn.disabled=!!session.sending;
   }
+  function showSessions(){
+    if(!current?.shared)return;
+    show("Agent sessions",'<div id="session-list"></div>',"");
+    status(current);
+  }
   function status(view) {
-    const target=document.querySelector("#tc-thread .v2-sessions");
-    if(!target||view!==current)return;
+    if(view!==current)return;
     composerStop(view);
+    const target=view.shared?modal.querySelector("#session-list"):document.querySelector("#tc-thread .v2-sessions");
+    if(!target||view.shared&&!modal.open)return;
     const live=[],idle=[];
     for(const session of view.sessions.values()){
       const active=!!session.limit||!view.shared||!["Asleep","Idle"].includes(session.state);
       (active?live:idle).push(statusRow(session));
     }
-    const more=idle.length?'<details data-stable="other-sessions"><summary>'+(live.length?"Other sessions":"Agent sessions")+' · '+idle.length+'</summary>'+idle.join("")+'</details>':"";
-    const html=live.join("")+more;
+    const html=live.join("")+idle.join("")||(view.shared?"<p>No agent sessions yet.</p>":"");
     if(view.statusTarget===target&&view.lastStatus===html)return;
     view.statusTarget=target;
     view.lastStatus=html;
@@ -616,6 +622,11 @@ window.maestroSession = (() => {
       const turn = v.turns.get(key);
       if (!turn) continue;
       let node = v.nodes.get(key);
+      if(turn.historical&&!node?.closest("[data-msg]")){
+        node?.closest("article.v2-running")?.remove();
+        v.nodes.delete(key);
+        continue;
+      }
       if(turn.limited&&turn.done&&!turn.items.size){
         turn.live=false;
         node?.closest("article.v2-running")?.remove();
@@ -689,7 +700,7 @@ window.maestroSession = (() => {
           }
           if(type==="session.state")Object.assign(session,{state:d.state,reason:d.reason});
           if(type==="usage.updated")session.usage=d;
-          if(type==="turn.started"){
+          if(type==="turn.started"&&!e.historical){
             Object.assign(session,{activeTurn:t,model:d.model,effort:d.effort,permission:d.permission,state:"Working"});
             if(!d.steered)session.started=e.at*1000;
           }
@@ -707,7 +718,8 @@ window.maestroSession = (() => {
           if(id)(turn.steers??=new Map()).set(seq,id);
         }else turn.startedAt=e.at;
       }
-      if (!earlier && seq>high && v.initialized && !turn.done) turn.live=true;
+      if(e.historical){turn.historical=true;turn.live=false;}
+      if (!earlier && seq>high && v.initialized && !turn.done&&!turn.historical) turn.live=true;
       v.dirty.add(key);
       const old=items.get(id);
       if (type==="item.started") {
@@ -732,7 +744,7 @@ window.maestroSession = (() => {
         turn.done=true;
         turn.endedAt=e.at;
         turn.limited=!!warning;
-        if (!earlier && type!=="turn.completed") turn.live=true;
+        if (!earlier && type!=="turn.completed"&&!turn.historical) turn.live=true;
         if (type!=="turn.completed"&&!warning) {
           const reason=type==="turn.stopped"?"Stopped":d.error?.message||d.error||"Turn failed";
           items.set("end",{id:"end",seq,finish:e.at,data:{kind:"notice",text:reason},done:true});
@@ -836,8 +848,7 @@ window.maestroSession = (() => {
     const target=document.querySelector("#tc-thread");
     if(!target.querySelector(".v2-sessions"))target.insertAdjacentHTML("beforeend",'<div class="v2-sessions"></div><div class="v2-pending"></div>');
     const sessions=target.querySelector(".v2-sessions");
-    sessions.style.maxHeight=shared?"32dvh":"";
-    sessions.style.overflowY=shared?"auto":"";
+    sessions.hidden=shared;
     paintRequests();
 
 
@@ -871,5 +882,5 @@ window.maestroSession = (() => {
   window.addEventListener("pageshow",()=>{
     if (current?.socket?.readyState===WebSocket.CLOSED) {clearTimeout(current.retry); subscribe(current);}
   });
-  return {roomStatus,modelButton,attach,close,preserve,refresh,requests,count:()=>pending.length,clear(){close();revision++;pending=[];}};
+  return {roomStatus,modelButton,showSessions,attach,close,preserve,refresh,requests,count:()=>pending.length,clear(){close();revision++;pending=[];}};
 })();

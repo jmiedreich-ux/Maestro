@@ -21,43 +21,36 @@ def publish(s, cohort, receipt):
     url=""
     if published and re.fullmatch(r"[\w.-]+/[\w.-]+",repo):
         url="https://github.com/"+repo + "/commit/"+commit
-    default=c.project_room(pid)
-    grouped={}
-    for x in cohort:
-        room=x.get("room") or default
-        if room!=default and topics.index(s).get(room,{}).get("project")!=pid:
-            room=default
-        grouped.setdefault(room,[]).append(x)
-    for room,items in grouped.items():
-        rows=c.book(s)["rooms"].setdefault(room,[])
-        if any(m.get("completion",{}).get("id")==sid for m in rows):
-            continue
-        topic=topics.index(s).get(room)
-        lead=project["lead"]
-        title=topics.display_title(topic) if topic else topics.title(items[0]["task"]) if len(items)==1 else project["name"]
-        approvals=[s["jobs"].get(x.get("leader_signoff"),{}) for x in items]
-        signed=all(j.get("agent")==lead and j.get("state")=="done" for j in approvals)
-        contributors=list(dict.fromkeys(topics.label(s,j["agent"]) for x in items for i in x["jobs"]
-                    if (j:=s["jobs"][i])["state"]=="done" and j["agent"]!=lead))
-        notes=list(dict.fromkeys(str(n)[:350] for x in items for n in x.get("limitations",[]) if n))
-        summaries=[]
-        for x in items:
-            if x.get("outcome"):
-                summaries.append(x["outcome"])
-            if x.get("deferred_note") and x["deferred_note"] not in notes:
-                notes.append(x["deferred_note"])
-        summary=" ".join(summaries)[:600] or ("I approved the completed work." if signed else "The sprint is complete.")
-        delivery=(("Merged and published" if publication.get("merged") else "Published to GitHub")
-                  if published else "Integrated locally" if commit else "Review complete")
-        card=dict(id=sid,number=number,title=title,summary=summary,delivery=delivery,url=url,
-                  branch=branch.removeprefix("refs/heads/"),commit=commit,signed=signed,
-                  team=contributors,notes=notes,at=entry["at"],closed=signed and not topic)
-        text=f"Sprint {number} completed · {title}. {summary} {delivery}. "+("Deferred or limited: "+" ".join(notes) if notes else "")
-        post=c.append(s,room,lead,text[:3000])
-        post.update(completion=card,assignment=items[0]["id"],attention=False,mention=False,resolved=signed)
-        if topic:
-            topic.update(version=topic["version"]+1,state="Active")
-        entry.setdefault("cards",{})[room]=post["id"]
+    # The board owns the sprint. Assignment rooms retain their own history.
+    room=c.project_room(pid)
+    rows=c.book(s)["rooms"].setdefault(room,[])
+    if entry.get("cards") or any(m.get("completion",{}).get("id")==sid for m in rows):
+        return
+    lead=project["lead"]
+    plans=[x for x in s["_operations"]["plans"].values() if x["project"]==pid]
+    completed=[x for x in plans if x.get("sprint")==sid or x.get("completed_sprint")==sid]
+    if not completed or any(x["state"]!="Completed" for x in completed):
+        return
+    approvals=[s["jobs"].get(x.get("leader_signoff"),{}) for x in completed]
+    signed=all(j.get("agent")==lead and j.get("state")=="done" for j in approvals)
+    deferred=sum(any(h.get("sprint")==sid for h in x.get("deferrals",[]))
+                 for x in plans if x not in completed)
+    contributors=list(dict.fromkeys(topics.label(s,j["agent"]) for x in completed for i in x["jobs"]
+                      if (j:=s["jobs"].get(i)) and j["state"]=="done" and j["agent"]!=lead))
+    count=len(completed)
+    summary=f"{count} assignment{'s' if count!=1 else ''} completed."
+    if deferred:
+        summary+=f" {deferred} deferred."
+    if entry.get("limitations") or entry.get("disposition")=="LIMITED":
+        summary+=" See the sprint report for remaining limitations."
+    delivery=(("Merged and published" if publication.get("merged") else "Published to GitHub")
+              if published else "Integrated locally" if commit else "Review complete")
+    card=dict(id=sid,number=number,title=project["name"],summary=summary,delivery=delivery,url=url,
+              branch=branch.removeprefix("refs/heads/"),commit=commit,signed=signed,
+              team=contributors,notes=[],at=entry["at"],closed=True,sprint_summary=True)
+    post=c.append(s,room,lead,f"Sprint {number} completed. {summary} {delivery}.")
+    post.update(completion=card,attention=False,mention=False,resolved=True)
+    entry["cards"]={room:post["id"]}
 
 
 def acknowledge(s,room,mid):
