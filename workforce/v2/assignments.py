@@ -22,10 +22,6 @@ def _project(s, project, room, actor, tool=None, args=None):
         check(tool in ("list_work", "schedule", "schedule_many"),
               "Use a project channel for this action.")
         _validate(tool, args)
-        if tool != "list_work":
-            items = args["items"] if tool == "schedule_many" else [args]
-            check(all(item["when"] == "backlog" for item in items),
-                  "Only backlog items can be scheduled in a direct chat.")
     else:
         check(kind == "channel", "Use this tool in a project conversation.")
     if actor not in ("reviewer", "librarian", "dee"):
@@ -249,7 +245,11 @@ def _schedule(s, p, room, actor, tool, args, owner_message):
         origin = job.get("room") or conversations.project_room(p["id"])
         dispatch.append(dict(_dispatch(actor, f"Assignment {job['assignment']}\n{job['task']}", key),
                              room=origin))
-    return dict(assignment=receipt["assignment"], receipt=receipt, dispatch=dispatch)
+    result = dict(assignment=receipt["assignment"], receipt=receipt, dispatch=dispatch)
+    if room.startswith("dm.") and request["op"] == "begin":
+        result["execution_room"] = conversations.project_room(p["id"])
+        result["handoff"] = "Continue assignment, review and delivery in General. Do not start a second copy."
+    return result
 
 
 def _schedule_many(s, p, room, actor, args, owner):

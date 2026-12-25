@@ -256,9 +256,10 @@ window.maestroSession = (() => {
       catch {toast("Select the command and copy it manually.");}
       return;
     }
-    const action=event.target.closest("[data-v2-control]")?.dataset.v2Control;
+    const button=event.target.closest("[data-v2-control]");
+    const action=button?.dataset.v2Control;
     const v=current?.sessions.get(event.target.closest("[data-session-agent]")?.dataset.sessionAgent);
-    if(!action||!v?.session)return;
+    if(!action||!v?.session||button.dataset.turn&&button.dataset.turn!==v.activeTurn)return;
     const session=v.session;
     event.target.closest("details")?.removeAttribute("open");
     if(action==="new"||action==="terminal"){
@@ -335,15 +336,25 @@ window.maestroSession = (() => {
       '</details>';
   }
 
-  function markup(v, turn, posted) {
+  function markup(v, turn, posted, segments=null) {
     const list = Array.from(turn.items.values()).sort((a,b) => a.seq-b.seq);
     const final = posted && list.findLast(it=>it.data.kind==="text" && it.done);
     let previous=turn.startedAt;
-    return list.filter(it=>it!==final).map(it=>{
-      const html=row(v,turn,it,previous);
+    // A steer extends the same provider turn. Keep progress before the
+    // corresponding owner message, even after the final reply is saved.
+    const cuts=segments?Array.from(turn.steers||[]).sort(([a],[b])=>a-b):[];
+    let index=0,html="";
+    for(const it of list){
+      if(it===final)continue;
+      while(index<cuts.length&&cuts[index][0]<=it.seq){
+        const [seq,id]=cuts[index++];
+        if(segments(id,seq,html))html="";
+      }
+      html+=row(v,turn,it,previous);
       if(it.finish!=null)previous=it.finish;
-      return html;
-    }).join("");
+    }
+    for(const [seq,id] of cuts.slice(index))if(segments(id,seq,html))html="";
+    return html;
   }
 
   const participant=id=>state.agents?.[id]||state.specialists?.find(a=>a.id===id)||{id,name:id||"Agent"};
@@ -422,9 +433,28 @@ window.maestroSession = (() => {
     box.addEventListener("close",()=>window.removeEventListener("hashchange",dismiss),{once:true});
   });
 
+  function composerStop(view){
+    const row=document.querySelector("#tc-form > .row");
+    if(!row)return;
+    const active=[...view.sessions.values()].filter(x=>x.activeTurn);
+    const session=active.length===1?active[0]:null;
+    let btn=row.querySelector("[data-v2-control=stop]");
+    if(!session){btn?.remove();return;}
+    if(!btn){
+      btn=document.createElement("button");
+      btn.type="button";btn.dataset.v2Control="stop";btn.className="v2-stop";
+      btn.innerHTML='<span aria-hidden="true"></span>Stop';
+      row.prepend(btn);
+    }
+    btn.dataset.sessionAgent=session.agent.id;
+    btn.dataset.turn=session.activeTurn;
+    btn.setAttribute("aria-label","Stop "+session.agent.name+"’s current reply");
+    btn.disabled=!!session.sending;
+  }
   function status(view) {
     const target=document.querySelector("#tc-thread .v2-sessions");
     if(!target||view!==current)return;
+    composerStop(view);
     const live=[],idle=[];
     for(const session of view.sessions.values()){
       const active=!!session.limit||!view.shared||!["Asleep","Idle"].includes(session.state);
@@ -451,7 +481,7 @@ window.maestroSession = (() => {
     const used = v.usage?.context_used, size = v.usage?.context_size;
     const line = [policy, size && used!=null ? Math.round(used/size*100)+"% context" : ""].filter(Boolean);
     const picker=modelButton(v.room,opts);
-    const busy = ["Working","Waiting on owner"].includes(v.state);
+    const busy = !!v.activeTurn||["Working","Waiting on owner"].includes(v.state);
     const area=document.querySelector("#tc-form textarea");
     if(area&&!v.view.shared){
       if(busy&&!area.dataset.v2Original){area.dataset.v2Original=area.placeholder;area.placeholder=(qwen?"Queue for ":claude?"Message ":"Steer ")+opts.name+"…";}
@@ -467,7 +497,7 @@ window.maestroSession = (() => {
       '<span>'+(v.view.shared?'<b>'+escape(opts.name)+'</b> ':"")+(v.view.shared?picker:"")+'</span><span>'+escape(progress)+'</span>'+
       (busy&&v.view.shared&&!claude&&area?control(v,"steer","Steer",!v.activeTurn):"")+
       (busy&&claude&&area?control(v,"interrupt","Send now",!v.activeTurn):"")+
-      (busy?control(v,"stop","Stop",!v.activeTurn):"")+menu+
+      (busy&&(!area||v.view.shared&&Array.from(v.view.sessions.values()).filter(x=>x.activeTurn).length>1)?control(v,"stop","Stop",!v.activeTurn):"")+menu+
       (broken?'<div class="v2-actions">'+(canCompact?control(v,"compact","Shorten session history"):control(v,"retry","Reconnect"))+control(v,"new","New session")+'</div>':"")+
       (v.limit?'<small role="status" class="v2-limit">'+escape(v.limit)+'</small>':"")+
       (v.reason&&!usageWarning(v.reason)?'<small>'+escape(v.reason)+'</small>':"")+'</div>';
@@ -517,7 +547,29 @@ window.maestroSession = (() => {
       if (node) {
         const posted=!!node.closest("[data-msg]");
         if(posted) turn.live=false;
-        const html=markup(v,turn,posted);
+        const container=node.closest("#tc-log,#tc-branch-log");
+        const html=markup(v,turn,posted,(id,seq,content)=>{
+          const anchor=container?.querySelector('article[data-msg="'+CSS.escape(id)+'"]');
+          if(!anchor)return false;
+          const stable="progress-"+key+"-"+seq;
+          let part=container.querySelector('[data-stable="'+CSS.escape(stable)+'"]');
+          if(!content){part?.remove();return true;}
+          if(!part){
+            part=document.createElement("article");
+            part.className="tc-msg from-agent v2-progress";
+            part.dataset.stable=stable;
+            part.dataset.color=window.talk.speakerColor(turn.agent);
+            part.innerHTML='<div class="grow"><div class="message-bubble">'+
+              window.talk.agentByline(turn.agent,turn.startedAt||turn.at)+
+              '<div class="v2-items" data-v2-segment="'+escape(key)+'"></div></div></div>';
+          }
+          if(part.nextElementSibling!==anchor)anchor.before(part);
+          const slot=part.querySelector(".v2-items");
+          if(slot.lastMarkup!==content){window.livePatch(slot,content);slot.lastMarkup=content;}
+          return true;
+        });
+        const running=node.closest("article.v2-running");
+        if(running)running.hidden=!!turn.steers?.size&&!html;
         if(node.lastMarkup!==html){
           window.livePatch(node,html);
           node.lastMarkup=html;
@@ -582,7 +634,13 @@ window.maestroSession = (() => {
       if(!t)continue;
       if (!v.turns.has(key)) v.turns.set(key,{key,session:s,id:t,agent,at:e.at,items:new Map(),live:false});
       const turn=v.turns.get(key), items=turn.items;
-      if (type==="turn.started"){turn.messages=d.message_ids;turn.startedAt=e.at;}
+      if(type==="turn.started"){
+        if(seq>=(turn.lastStart||0)){turn.messages=d.message_ids;turn.lastStart=seq;}
+        if(d.steered){
+          const id=d.message_ids?.at(-1);
+          if(id)(turn.steers??=new Map()).set(seq,id);
+        }else turn.startedAt=e.at;
+      }
       if (!earlier && seq>high && v.initialized && !turn.done) turn.live=true;
       v.dirty.add(key);
       const old=items.get(id);
@@ -725,7 +783,8 @@ window.maestroSession = (() => {
     const btn=event.target.closest("[data-v2-output]");
     const v=current;
     if (!btn || !v) return;
-    const key=btn.closest("[data-v2-key]").dataset.v2Key;
+    const parent=btn.closest("[data-v2-key],[data-v2-segment]")?.dataset;
+    const key=parent?.v2Key||parent?.v2Segment;
     const turn=v.turns.get(key),it=turn?.items.get(btn.dataset.v2Output);
     if (!it) return;
     btn.disabled=true;

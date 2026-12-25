@@ -1,5 +1,9 @@
 # Maestro V2 sprint delivery
 
+## Workforce Server 2.25.1
+
+[Chat and Work](OPERATIONS.md#workforce-server-2251) now keep interruptions in order, put Stop beside the composer for a single active reply and show one tooltip per Work control. Project Leaders can schedule immediate work from their project direct chat. The team receives the assignment in General.
+
 ## Workforce Server 2.25.0
 
 [AI Providers](OPERATIONS.md#workforce-server-2250) groups affected agents by account and machine. Reconnect Claude or Codex from the phone, check local Qwen services and optionally select a backup model for new chats. Windows Runtime and Desktop Companion 0.10.0 handle sign-in on the paired computer.

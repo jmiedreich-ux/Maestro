@@ -132,7 +132,7 @@ def settle_sprint(trial, p, x, previous):
 
 
 def leader_direct(s, p, room, actor):
-    """Only the current project Leader's own scoped DM can carry backlog requests."""
+    """Only the current project Leader's own scoped DM can schedule project work."""
     agent = s["agents"].get(actor, {})
     return bool(
         p and p["id"] != "all" and room == f"dm.{p['id']}.{actor}"
@@ -150,15 +150,16 @@ def apply(s, p, r, m, actor, request):
         and set(request) <= {"op", "assignment", "objective", "when", "close"},
         "Invalid project operation.",
     )
-    direct_backlog = (
+    direct_schedule = (
         leader_direct(s, p, r, actor)
-        and request.get("op") == "schedule" and request.get("when") == "Backlog"
+        and (request.get("op") == "begin" or
+             (request.get("op") == "schedule" and request.get("when") in ("Next sprint", "Backlog")))
         and not request.get("close") and not m.get("informational") and not m.get("catchup")
         and m in s["_talk"]["rooms"].get(r, [])
     )
     check(
         p
-        and (direct_backlog or r.startswith("channel." + p["id"] + "."))
+        and (direct_schedule or r.startswith("channel." + p["id"] + "."))
         and actor == p["lead"]
         and m["author"] == "captain"
         and (m["target"] == actor or actor in m.get("deliveries",{}))
@@ -231,7 +232,12 @@ def apply(s, p, r, m, actor, request):
             x["origin_room"] = r
             result = "Saved to " + when + "."
         else:
-            x = g.chat_plan(trial, p, r, task, "Now")
+            from . import conversations
+            # Team tools require a project channel. Only the work objective crosses over.
+            target = conversations.project_room(p["id"]) if direct_schedule else r
+            x = g.chat_plan(trial, p, target, task, "Now")
+            if direct_schedule:
+                x["origin_room"] = r
             result = "Started."
     elif op in ("resume", "relay"):
         check(

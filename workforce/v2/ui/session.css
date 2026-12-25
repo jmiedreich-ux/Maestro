@@ -46,3 +46,16 @@
  .v2-request input,.v2-request select,.v2-request textarea {font-size:16px}
  #tc-log .v2-items {max-width:calc(100vw - 80px)}
 }
+#tc-form .row button.v2-stop {
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  min-height:36px;min-width:72px;width:auto;padding:0 12px;border-radius:18px;
+  background:var(--mc-panel);color:var(--ink);border:1px solid var(--border);
+  font-size:14px;font-weight:600;white-space:nowrap
+}
+#tc-form button.v2-stop span{width:10px;height:10px;background:currentColor;border-radius:2px}
+#tc-form button.v2-stop:hover{border-color:var(--ink)}
+@media(max-width:800px){
+  html.mc-active #tc-form:has(.v2-stop){grid-template-columns:44px minmax(0,1fr) auto 44px}
+  html.mc-active #tc-form .row button.v2-stop{grid-column:3;min-height:44px}
+  html.mc-active #tc-form:has(.v2-stop) .primary{grid-column:4}
+}

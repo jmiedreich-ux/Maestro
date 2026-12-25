@@ -105,9 +105,9 @@ async def exercise(source, root):
         refused("schedule_many", batch, ids=[owner["id"]])
         refused("schedule_many", batch, project=other, room=f"dm.{other}.{aid}")
         refused("start_sprint", {})
-        refused("schedule", dict(batch["items"][0], when="now"))
+        refused("schedule", dict(batch["items"][0], when="now"), ids=[])
         mixed = batch["items"][:-1] + [dict(batch["items"][-1], when="now")]
-        refused("schedule_many", dict(items=mixed))
+        refused("schedule_many", dict(items=mixed), ids=[owner["id"]])
         assert snapshot()["_operations"]["plans"] == plans
         print("PASS project-only listing, unscoped, non-Leader, cross-project, owner and execution checks")
 
@@ -122,7 +122,13 @@ async def exercise(source, root):
         added = set(state["_operations"]["plans"]) - set(plans)
         for key, item in zip(keys, batch["items"]):
             x = state["_operations"]["plans"][key]
-            assert x["project"] == pid and x["origin_room"] == room and not x["room"]
+            assert x["project"] == pid
+            if key in plans:
+                # The owner may have moved a previously saved item since the request.
+                # Replaying its receipt must preserve that later decision.
+                assert x == plans[key] and rows[key]["state"] == plans[key]["state"]
+                continue
+            assert x["origin_room"] == room and not x["room"]
             assert rows[key]["task"] == item["objective"] and rows[key]["state"] == "Backlog"
             assert not rows[key]["sprint"] and not rows[key]["jobs"]
         assert added <= set(keys)
@@ -139,6 +145,36 @@ async def exercise(source, root):
         assert {k: len(v) for k, v in final["_talk"]["rooms"].items()} == {
             k: len(v) for k, v in messages.items()}
         print("PASS project channel list and scheduling, unchanged sprints, jobs and message counts")
+        # Replay an actual start request, if retained, using only owner inputs that
+        # existed at call time. Later steering messages may share the same turn.
+        with read_only(source / "v2.db") as db:
+            starts = db.execute("""
+                SELECT t.arguments,u.messages,t.at FROM tool_calls t
+                JOIN turns u ON u.session=t.session AND u.started<=t.at AND u.ended>=t.at
+                WHERE t.session=? AND t.tool='schedule' ORDER BY t.at DESC
+            """, (record["id"],))
+            for raw, inputs, at in starts:
+                args = json.loads(raw)
+                if args.get("when") != "now":
+                    continue
+                inputs = json.loads(inputs)
+                prior = [m["id"] for m in messages[room] if m["id"] in inputs and m["at"] <= at]
+                if not prior:
+                    continue
+                result = call("schedule", args, ids=prior)
+                key = result["assignment"]
+                assert result["execution_room"] == channel
+                assert call("schedule", args, ids=prior) == result
+                started = snapshot()
+                plan = started["_operations"]["plans"][key]
+                assert plan["room"] == channel and plan["origin_room"] == room
+                assert plan["project"] == pid and plan["task"] == args["objective"]
+                posted = started["_talk"]["rooms"][channel][len(messages[channel]):]
+                handoffs = [m for m in posted if m.get("job") in plan["jobs"]]
+                assert len(handoffs) == 1 and handoffs[0]["fabric_to"] == aid
+                assert handoffs[0]["text"] == f"Assignment {key}\n{args['objective']}"
+                print("PASS recorded immediate work, project handoff and retry")
+                break
     finally:
         await rt.close()
         hub.close()

@@ -1,5 +1,11 @@
 # Workforce Server operations
 
+## Workforce Server 2.25.1
+
+Choose **Stop** beside Send to interrupt a running reply. When several agents are responding, use Stop beside the individual agent. Typing a follow-up sends guidance to the agent. Earlier progress stays above the follow-up.
+
+In a project's private Leader chat, ask to start now, schedule for the next sprint or add work to the backlog. Immediate work sends the objective to General where the team can coordinate review and delivery. Private chat history stays private. Scheduling does not grant source or publication access. Existing project settings still apply.
+
 ## Workforce Server 2.25.0
 
 Open **More → Machines → AI Providers** in a signed-in, private Maestro session. Check the machine name. The AI Box and Windows use separate accounts, even when they use the same provider. A Windows desktop session must be signed in with its paired 0.10.0 or later companion connected. The phone can be elsewhere.

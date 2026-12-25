@@ -436,8 +436,10 @@ window.workspaceUX = (() => {
     const target=e.target.closest?.("button,summary,a,[role=button]");
     if(!target||target===anchor)return;
     hideTip();
-    const label=target.getAttribute("aria-label")||target.title;
-    if(!label||target.textContent.trim().length>3&&!target.title)return;
+    // Use a single tooltip owner. The browser handles native titles.
+    if(target.title)return;
+    const label=target.dataset.uxTip||target.getAttribute("aria-label");
+    if(!label||target.textContent.trim().length>3&&!target.dataset.uxTip)return;
     anchor=target;
     timer=setTimeout(()=>{
       if(!target.isConnected)return;

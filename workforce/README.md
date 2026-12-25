@@ -1,4 +1,4 @@
-# Maestro Workforce Server 2.25.0
+# Maestro Workforce Server 2.25.1
 
 [Reconnect AI providers from your phone](network/OPERATIONS.md#workforce-server-2250) in **More → Machines → AI Providers**.
 
@@ -30,7 +30,7 @@ A setting lives with its owner. Choose **Settings** for the workspace, open a pr
 
 ## Work and project conversations
 
-In a project’s direct chat with the Leader, ask to list project work or add one or several items to Backlog. This saves the objectives in project Work without starting a sprint. Use a project channel for execution and reviews.
+In a project's [direct chat with its Leader](network/OPERATIONS.md#workforce-server-2251), list work, start an assignment now or save items for the next sprint or backlog. Starting now sends the objective to General for execution and review. Queued items do not start a sprint.
 
 In **General**, choose [AI Topics](network/COMMUNICATIONS.md#reading-general) to read related messages together. Resolved discussions fold into short summaries and move to **History** after 48 quiet hours. Discussions you follow and decisions that need you stay visible.
 

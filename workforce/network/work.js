@@ -204,7 +204,7 @@ window.workDesk=(()=>{
     return out;
   }
   const ctl=(act,label,key="",cls="")=>'<button type="button" class="'+cls+'" data-list-action="'+act+'" data-key="'+esc(key)+'">'+esc(label)+'</button>';
-  const pop=(name,face,html,id)=>'<details class="ux-tools work-menu" data-stable="menu-'+esc(id)+'"><summary aria-label="'+esc(name)+'" title="'+esc(name)+'">'+face+'</summary><div class="ux-fly">'+html+'</div></details>';
+  const pop=(name,face,html,id)=>'<details class="ux-tools work-menu" data-stable="menu-'+esc(id)+'"><summary aria-label="'+esc(name)+'" data-ux-tip="'+esc(name)+'">'+face+'</summary><div class="ux-fly">'+html+'</div></details>';
   function rowMenu(p,r){
     const {x,i,key,tab}=r;
     let html=link(r.href,"Open","");
@@ -231,7 +231,7 @@ window.workDesk=(()=>{
     const short=words.slice(0,7).join(" ")+(words.length>7||/…$|\.{3}$/.test(subject)?"…":"");
     const time=at?new Date(at).toLocaleDateString(undefined,{month:"short",day:"numeric"}):"—";
     const pick=v.selecting&&bulkEligible(r)?'<input type="checkbox" data-work-pick="'+esc(key)+'" aria-label="Select '+esc(r.issueView?title:short)+'" '+(v.picks.has(key)?"checked":"")+'>':"";
-    return workspaceUX.listRow({key,title:'<div>'+pick+'<a title="'+esc(full)+'" href="'+esc(r.href)+'">'+esc(r.issueView?title:short)+'</a></div>'+(warn?workspaceUX.warning(warn):""),
+    return workspaceUX.listRow({key,title:'<div>'+pick+'<a aria-label="'+esc(full)+'" data-ux-tip="'+esc(full)+'" href="'+esc(r.href)+'">'+esc(r.issueView?title:short)+'</a></div>'+(warn?workspaceUX.warning(warn):""),
       source:tag,status:workspaceUX.statusPill(label,tone),owner,date:time,action:rowMenu(p,r)});
   }
   function table(p,items,v,key){
@@ -280,7 +280,7 @@ window.workDesk=(()=>{
     const count=k=>githubDesk.repoOf(p)&&(f.status==="failed"||k==="history"&&f.closedStatus==="failed")?"?":all.filter(r=>r.tab===k&&!r.earlier).length;
     const issues=issueView(tab),linked=githubDesk.repoOf(p);
     const total=f.status==="failed"?"?":f.at?f.items.length:"…";
-    const issueLink=linked?'<a href="'+path(p.id,"issues")+'" '+(issues?'aria-current="page"':'')+' title="Open issues across all stages">Issues<span>'+total+'</span></a>':"";
+    const issueLink=linked?'<a href="'+path(p.id,"issues")+'" '+(issues?'aria-current="page"':'')+' data-ux-tip="Open issues across all stages">Issues<span>'+total+'</span></a>':"";
     const tabs=Object.entries(stages).map(([k,name])=>'<a href="'+path(p.id,k)+'" '+(k===tab?'aria-current="page"':'')+'>'+name+'<span>'+count(k)+'</span></a>').join("")+issueLink;
     const sources=issues?workspaceUX.switcher("Issue state",[["issues","Open"],["closed","Closed"]],tab,"data-issue-state"):workspaceUX.switcher("Source",[["all","All sources"],["issue","Issues here"],["chat","From chat"]],v.source,"data-source");
     const add=can?pop("Add","Add "+ico("chevron-right"),ctl("create","Work item")+(githubDesk.repoOf(p)?ctl("issue","Issue"):""),"add"):"";
