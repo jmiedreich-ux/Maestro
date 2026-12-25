@@ -638,6 +638,14 @@
 .tc-shell .tc-working{font:400 13px/1.5 "Segoe UI",system-ui,sans-serif}
 .tc-shell .from-owner .tc-working{margin-top:12px}
 .tc-working[hidden]{display:none}
+.tc-shell article.v2-progress[hidden]{display:none!important}
+.tc-shell .v2-items .tc-work-note{margin:0 0 8px;white-space:pre-wrap}
+.tc-shell .v2-items .tc-thought>div{white-space:normal}
+.tc-shell .v2-items:has(>.v2-text,>.chat-list){margin-bottom:12px}
+.tc-shell .v2-items>.v2-text+.v2-text{margin-top:12px}
+.tc-shell .v2-items>.v2-text+.tc-thought{margin-top:8px}
+.tc-shell .v2-items>.tc-thought>summary.tc-working{width:auto}
+html.ux-hide-tools .tc-shell .v2-items .tc-thought:not(:has(.tc-working,.tc-work-note,.v2-mark,.v2-step:not(:is([data-kind=command],[data-kind=tool],[data-kind=search],[data-kind=subagent])))){display:none}
 .tc-working>span{display:inline-block;width:4px;height:4px;margin-left:2px;border-radius:50%;
   background:currentColor;box-shadow:6px 0 currentColor,12px 0 currentColor}
 @media(prefers-reduced-motion:no-preference){

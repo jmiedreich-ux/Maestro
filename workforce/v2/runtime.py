@@ -108,23 +108,37 @@ def transition(s, op, d, library=None):
     if op == "v2_post":
         if any(v.get("turn_id") == d["turn"] and v.get("session_id") == d["session"] for v in rows):
             return
-        row = c.append(s, room, d["agent_id"], d["text"])
-        row.update(turn_id=d["turn"], session_id=d["session"], mention=True)
-        for msg in rows:
-            if msg["id"] in d["message_ids"]:
+        sources = [m for m in rows if m["id"] in d["message_ids"]]
+        # A report, returned answer or completion card already speaks for this
+        # turn. Don't turn its closing narration into another request to reply.
+        # Never consume a Captain message or a later interruption this way.
+        published = next((m for m in reversed(rows)
+                          if m.get("response_turn")==[d["session"],d["turn"]]
+                          and m["author"]==d["agent_id"]
+                          and set(m["response_to"])==set(d["message_ids"])),None)
+        if (published and len(sources)==1 and sources[0]["author"]!="captain"
+                and (published.get("completion") or published.get("report_status")
+                     or not sources[0].get("job"))):
+            for msg in sources:
                 routing.progress(msg,d["agent_id"],"answered")
-                if msg.get("reply_requested") and msg["author"] not in ("captain",d["agent_id"]):
-                    routing.queue(row,[msg["author"]],"teammate")
-                    row["reply_requested"]=False
-                if p and msg.get("job") and d["agent_id"]!=p["lead"]:
-                    job=s["jobs"].get(msg["job"],{})
-                    review=s.get("_operations",{}).get("plans",{}).get(msg["job"],{}).get("session_review",{})
-                    if ((job.get("state")=="running" and job["agent"]==d["agent_id"]
-                         and not any(r["at"]>=msg["at"] for r in job.get("reports",[])))
-                        or (d["agent_id"]=="reviewer" and review.get("pending") and review["at"]<=msg["at"])):
-                        routing.queue(row,[p["lead"]],"teammate")
-                        row.update(reply_requested=False,unreported=msg["job"])
-                row.update(reply_to=msg["id"], parent=msg["parent"])
+            published.update(turn_id=d["turn"],session_id=d["session"],turn_note=d["text"])
+            return
+        row = c.append(s, room, d["agent_id"], d["text"])
+        row.update(turn_id=d["turn"], session_id=d["session"])
+        for msg in sources:
+            routing.progress(msg,d["agent_id"],"answered")
+            if msg.get("reply_requested") and msg["author"] not in ("captain",d["agent_id"]):
+                routing.queue(row,[msg["author"]],"teammate")
+                row["reply_requested"]=False
+            if p and msg.get("job") and d["agent_id"]!=p["lead"]:
+                job=s["jobs"].get(msg["job"],{})
+                review=s.get("_operations",{}).get("plans",{}).get(msg["job"],{}).get("session_review",{})
+                if ((job.get("state")=="running" and job["agent"]==d["agent_id"]
+                     and not any(r["at"]>=msg["at"] for r in job.get("reports",[])))
+                    or (d["agent_id"]=="reviewer" and review.get("pending") and review["at"]<=msg["at"])):
+                    routing.queue(row,[p["lead"]],"teammate")
+                    row.update(reply_requested=False,unreported=msg["job"])
+            row.update(reply_to=msg["id"], parent=msg["parent"])
         return
     if op == "v2_status":
         for msg in rows:
@@ -156,6 +170,11 @@ def transition(s, op, d, library=None):
     a = routing.participant(s,aid)
     if not aid or (not restoring and msg.get("deliveries",{msg.get("target"):msg.get("status")}).get(aid)!="waiting"):
         return
+    if msg and p and msg.get("report_status")=="done" and aid==p["lead"]:
+        plan=s["_operations"]["plans"].get(msg["assignment"],{})
+        if plan.get("project")==p["id"] and plan.get("state")=="Completed" and plan.get("leader_signoff"):
+            routing.progress(msg,aid,"answered")
+            return
     if aid not in routing.roster(s,room)[1] or not available(a):
         if msg:
             routing.progress(msg,aid,"failed","This participant is unavailable in live chat.")
@@ -204,6 +223,10 @@ def transition(s, op, d, library=None):
         text = ("Architecture question only. Inspect evidence and reply without changing files, scheduling, sending messages or taking action. Cite paths, revisions and uncertainty.\n"+text)
     if trigger != "owner":
         text = labelled("Maestro" if msg.get("system") else topics.label(s,msg["author"]),msg["at"],text)
+        text += ("\nTeam communication: report already delivers the result to the Leader. "
+                 "Do not send it twice or acknowledge routine confirmations. "
+                 "Use send_message with expect_reply=true for a question or action, false for information. "
+                 "Use ask_owner only for a decision the Captain must make. Leader sign-off needs no acknowledgment.")
     # Side threads share the room session. Carry the references even when
     # unrelated turns have intervened or a remote session starts fresh.
     if trigger == "owner" and msg.get("parent"):

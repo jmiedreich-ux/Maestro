@@ -1005,7 +1005,7 @@ window.talk = (() => {
     }
     if(!loaded||paused||log.hasAttribute("aria-busy"))return;
     const top=log.getBoundingClientRect().top;
-    const rows=[...log.querySelectorAll("[data-msg],.v2-running[data-stable],.team-fold:not([open])>summary")];
+    const rows=[...log.querySelectorAll("[data-msg],.v2-running[data-stable],.v2-progress:not([hidden]),.team-fold:not([open])>summary")];
     const first=rows.find(x=>x.getClientRects().length&&x.getBoundingClientRect().bottom>top);
     if(first)positions.set(key(),{stable:first.dataset.stable,id:first.dataset.msg||first.parentElement.querySelector("[data-msg]")?.dataset.msg,
       y:first.getBoundingClientRect().top-top,bottom:log.classList.contains("follow-latest")||log.scrollHeight-log.scrollTop-log.clientHeight<4,
@@ -1252,7 +1252,7 @@ window.talk = (() => {
     return blocks.join("");
   }
   function thinking(){
-    return '<div class="tc-working" role="status">Thinking<span aria-hidden="true"></span></div>';
+    return '<div class="tc-working" role="status">Working<span aria-hidden="true"></span></div>';
   }
   function working(m,last){
     if(m!==last||m.author!=="captain"||m.error||
@@ -1486,10 +1486,11 @@ window.talk = (() => {
     return '<div class="tc-author">'+face+'<b>'+esc(agentName(id))+'</b>'+actions+'</div>';
   }
   function completionCard(m){
-    const v=m.completion,close=topicAt(room)?"Close conversation":"Acknowledge";
+    const v=m.completion,topic=topicAt(room);
     const team=v.team.map(esc).join(" · ");
     const link=v.url?'<a href="'+esc(v.url)+'" target="_blank" rel="noopener noreferrer">View changes ↗</a>':"";
     return '<article class="done-card" data-msg="'+esc(m.id)+'" aria-label="Sprint completed">'+
+      (m.turn_id?'<div class="v2-items" data-v2-key="'+esc(m.session_id+":"+m.turn_id)+'"></div>':"")+
       '<div class="done-top"><span aria-hidden="true">✓</span><b>Sprint '+v.number+' completed</b><time>'+esc(day(v.at))+'</time></div>'+
       '<h3>'+esc(v.title)+'</h3><p>'+esc(v.summary)+'</p>'+
       (v.notes.length?'<section><b>Deferred or unverified</b><p>'+esc(v.notes.join(" "))+'</p></section>':"")+
@@ -1497,7 +1498,7 @@ window.talk = (() => {
       (v.signed?'<div>Approved by <strong>'+esc(agentName(m.author))+'</strong></div>':"")+
       '<div>'+esc(v.delivery)+(v.commit?" · "+esc(v.commit.slice(0,7)):"")+'</div></div>'+
       '<div class="done-links">'+link+'<button data-talk="outcomeReport" data-value="'+esc(m.id)+'">Sprint report</button></div>'+
-      (v.closed?'<small>✓ Closed</small>':action("closeOutcome",close,m.id,"done-close"))+'</article>';
+      (topic&&!v.closed? action("closeOutcome","Close conversation",m.id,"done-close"):"")+'</article>';
   }
   // A branch uses the room's existing parent link and has its own draft.
   const branchId=()=>wide()&&!thread?shelf?.branches?.[room]||"":"";

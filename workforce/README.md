@@ -1,4 +1,6 @@
-# Maestro Workforce Server 2.25.3
+# Maestro Workforce Server 2.25.4
+
+[Project chat and sign-off](network/OPERATIONS.md#workforce-server-2254) keep team updates in time order and show the result without a second approval.
 
 [Reconnect AI providers from your phone](network/OPERATIONS.md#workforce-server-2250) in **More → Machines → AI Providers**.
 

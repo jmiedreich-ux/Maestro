@@ -1,5 +1,11 @@
 # Workforce Server operations
 
+## Workforce Server 2.25.4
+
+Chat shows one **Working** line per active reply. Expand **Work details** to inspect the saved steps. Updates from the same reply have a paragraph gap. When someone else speaks, their message stays between the earlier and later updates, including after reopening chat.
+
+A report delivers the result to the Leader. A return message to the sender is informational by default. Set `expect_reply` to true for a new question or action. The Leader’s signed completion closes the work in General. The sprint report remains available. Closing a separate topic is optional and independent of acceptance. Use **Needs you** for open decisions.
+
 ## Workforce Server 2.25.3
 
 Install the paired 0.10.1 update from Machines while the Windows desktop is signed in. Wait for the service and companion to check in. Verify that project workspaces still report revisions and that background checks and Claude sessions no longer open terminal windows. User-initiated terminal sessions remain interactive.

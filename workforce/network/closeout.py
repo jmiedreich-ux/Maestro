@@ -51,10 +51,10 @@ def publish(s, cohort, receipt):
                   if published else "Integrated locally" if commit else "Review complete")
         card=dict(id=sid,number=number,title=title,summary=summary,delivery=delivery,url=url,
                   branch=branch.removeprefix("refs/heads/"),commit=commit,signed=signed,
-                  team=contributors,notes=notes,at=entry["at"],closed=False)
+                  team=contributors,notes=notes,at=entry["at"],closed=signed and not topic)
         text=f"Sprint {number} completed · {title}. {summary} {delivery}. "+("Deferred or limited: "+" ".join(notes) if notes else "")
         post=c.append(s,room,lead,text[:3000])
-        post.update(completion=card,assignment=items[0]["id"],attention=False,mention=False)
+        post.update(completion=card,assignment=items[0]["id"],attention=False,mention=False,resolved=signed)
         if topic:
             topic.update(version=topic["version"]+1,state="Active")
         entry.setdefault("cards",{})[room]=post["id"]

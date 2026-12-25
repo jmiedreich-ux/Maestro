@@ -272,25 +272,21 @@ window.maestroSession = (() => {
   });
 
   const isThought=d=>d.kind==="thinking"||d.item?.type==="reasoning"||d.title==="reasoning";
-  function thoughtRow(turn,it,key,previous){
-    const data=it.data,obj=data.item||{};
-    if(!it.done&&!turn.done)return window.talk.thinking();
-    // Old journals retain completions but omit starts. Only estimate from
-    // a boundary in the same turn, never from an unrelated message.
-    const exact=data.ms??obj.durationMs??(it.start!=null&&it.finish!=null?(it.finish-it.start)*1000:null);
-    const estimate=exact==null&&previous!=null&&it.finish>previous;
-    const ms=estimate?(it.finish-previous)*1000:exact;
-    const elapsed=ms==null||ms<0?"":ms<1000?"under 1s":Math.round(ms/1000)+"s";
-    const title=elapsed?"Thought for "+(estimate&&ms>=1000?"about ":"")+elapsed:"Thinking summary";
-    const summary=(Array.isArray(obj.summary)?obj.summary.join("\n"):obj.summary)||data.text;
-    const note=summary||"No thinking summary was saved for this step.";
-    const timing=estimate?"Time estimated from the previous update in this reply.":"";
-    return '<details class="tc-thought" data-stable="'+escape(key)+'"><summary>'+
+  // One disclosure per response, regardless of the number of internal steps.
+  function activity(turn,steps,note){
+    const running=!turn.done;
+    if(!steps&&!note&&!running)return "";
+    const title=running?'Working<span aria-hidden="true"></span>':"Work details";
+    const elapsed=turn.endedAt-turn.startedAt;
+    const time=elapsed>0?" · "+seconds(elapsed*1000):"";
+    return '<details class="tc-thought" data-stable="work-'+escape(turn.key)+'">'+
+      '<summary'+(running?' class="tc-working"':'')+'>'+
       '<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>'+
-      title+'</summary><div>'+escape(note)+(timing?'<small>'+timing+'</small>':"")+'</div></details>';
+      title+time+'</summary><div>'+(steps||(!note?"Work in progress…":""))+
+      (note?'<p class="tc-work-note">'+escape(note)+'</p>':"")+'</div></details>';
   }
 
-  function row(v, turn, it, previous) {
+  function row(v, turn, it) {
     const data = it.data, obj = data.item || {};
     const kind = data.kind;
     if (kind === "text") return window.talk.agentText(obj.text ?? data.text ?? "",true);
@@ -298,7 +294,6 @@ window.maestroSession = (() => {
     if (kind === "notice") return '<p class="v2-notice">'+escape(data.text)+'</p>';
     if (obj.type === "userMessage" || obj.type === "contextCompaction") return "";
     const key = turn.key + ":" + it.id;
-    if(isThought(data))return thoughtRow(turn,it,key,previous);
     let title = data.title || obj.type || kind;
     let body = "", result = "", more = false;
     if (kind === "command") {
@@ -318,9 +313,6 @@ window.maestroSession = (() => {
       title = "Changes";
       result = "+" + data.added + " −" + data.removed;
       body = data.diff;
-    } else if (kind === "thinking" || obj.type === "reasoning") {
-      title = "Thinking";
-      body = obj.summary?.join("\n") || data.text || "";
     } else if (kind === "tool" || kind === "search" || kind === "subagent") {
       title = obj.tool || obj.query || title;
       result = obj.status;
@@ -336,26 +328,135 @@ window.maestroSession = (() => {
       '</details>';
   }
 
-  function markup(v, turn, posted, segments=null) {
-    const list = Array.from(turn.items.values()).sort((a,b) => a.seq-b.seq);
-    const final = posted && list.findLast(it=>it.data.kind==="text" && it.done);
-    let previous=turn.startedAt;
-    // A steer extends the same provider turn. Keep progress before the
-    // corresponding owner message, even after the final reply is saved.
-    const cuts=segments?Array.from(turn.steers||[]).sort(([a],[b])=>a-b):[];
-    let index=0,html="";
-    for(const it of list){
+  // Merge public updates with saved messages by event time. Turn sequence
+  // numbers only have meaning within a session. Never move a saved message.
+  function collect(v,turn,node,events){
+    const article=node.closest("article"),posted=!!article.dataset.msg;
+    const items=Array.from(turn.items.values()).sort((a,b)=>a.seq-b.seq);
+    if(posted)turn.live=false;
+    const final=posted&&turn.done&&items.findLast(it=>it.data.kind==="text"&&it.done);
+    const cuts=Array.from(turn.steers||[]).sort(([a],[b])=>a-b);
+    const message=v.messages.get(article.dataset.msg);
+    let steps="",last=turn.startedAt||turn.at;
+    for(const it of items){
       if(it===final)continue;
-      while(index<cuts.length&&cuts[index][0]<=it.seq){
-        const [seq,id]=cuts[index++];
-        if(segments(id,seq,html))html="";
+      const data=it.data;
+      if(isThought(data)){
+        const summary=data.item?.summary;
+        const text=(Array.isArray(summary)?summary.map(s=>s.text??s).join("\n"):summary)||data.text;
+        if(it.done&&text)steps+='<p class="tc-work-note">'+escape(text)+'</p>';
+        continue;
       }
-      html+=row(v,turn,it,previous);
-      if(it.finish!=null)previous=it.finish;
+      const html=row(v,turn,it);
+      if(!html)continue;
+      if(!["text","notice","compacted"].includes(data.kind)){
+        steps+=html;
+        continue;
+      }
+      let at=it.finish??it.start??last;
+      // A steer can arrive between a streamed item's start and completion.
+      for(const [seq,id] of cuts){
+        const boundary=v.messages.get(id)?.at;
+        if(!boundary)continue;
+        if(it.seq<seq){at=Math.min(at,boundary-0.000001);break;}
+        at=Math.max(at,boundary);
+      }
+      last=Math.max(last,at);
+      events.push({at:message?Math.min(at,message.at):at,turn,node,html,seq:it.seq});
     }
-    for(const [seq,id] of cuts.slice(index))if(segments(id,seq,html))html="";
-    return html;
+    const note=message?.turn_note;
+    const details=activity(turn,steps,note&&note!==message.text?note:"");
+    events.push({at:message?.at??last,turn,node,article,details,seq:Infinity});
   }
+
+  function paint(node,html,v){
+    if(node.lastMarkup!==html){
+      window.livePatch(node,html);
+      node.lastMarkup=html;
+    }
+    if(v.expanded)for(const fold of node.querySelectorAll("details[data-stable]")){
+      if(!v.expanded.has(fold.dataset.stable))continue;
+      fold.open=true;
+      const output=fold.querySelector("pre");
+      if(output)output.scrollTop=v.expanded.get(fold.dataset.stable);
+    }
+  }
+
+  function timeline(v,log){
+    const events=[],old=new Map();
+    for(const article of log.querySelectorAll("article[data-msg],article.v2-running,article.v2-progress")){
+      if(article.classList.contains("v2-progress")){
+        old.set(article.dataset.stable,article);
+        continue;
+      }
+      const node=article.querySelector(".v2-items[data-v2-key]");
+      const turn=node&&v.turns.get(node.dataset.v2Key);
+      if(turn){
+        if(v.dirty.has(turn.key)||!turn.rendered||turn.rendered.node!==node||
+           turn.rendered.id!==article.dataset.msg){
+          const entries=[];
+          collect(v,turn,node,entries);
+          turn.rendered={node,id:article.dataset.msg,entries};
+        }
+        events.push(...turn.rendered.entries);
+      }else if(article.dataset.msg){
+        events.push({article,at:v.messages.get(article.dataset.msg)?.at??0});
+      }
+    }
+    events.sort((a,b)=>a.at-b.at);
+    // Walk backwards from the next message. Adjacent paragraphs by the same
+    // agent stay together. A different speaker splits the update at that point.
+    let next=null;
+    for(let i=events.length-1;i>=0;){
+      const end=events[i--],{article,turn,node}=end;
+      if(!turn){next=article;continue;}
+      let html=end.html||"",first=end;
+      while(i>=0&&events[i].turn===turn&&!events[i].article){
+        first=events[i--];
+        html=first.html+html;
+      }
+      if(article){
+        paint(node,turn.done?end.details+html:html+end.details,v);
+        if(!article.dataset.msg){
+          if(next)placeBefore(log,article,next);
+          else if(article!==log.lastElementChild)log.append(article);
+        }
+        next=article;
+        continue;
+      }
+      if(!next)continue;
+      const key="progress-"+turn.key+"-"+first.seq;
+      let part=old.get(key);
+      old.delete(key);
+      if(!part){
+        part=document.createElement("article");
+        part.className="tc-msg from-agent v2-progress";
+        part.dataset.stable=key;
+        part.dataset.color=window.talk.speakerColor(turn.agent);
+        part.innerHTML='<div class="grow"><div class="message-bubble">'+
+          window.talk.agentByline(turn.agent,first.at)+
+          '<div class="v2-items" data-v2-segment="'+escape(turn.key)+'"></div></div></div>';
+      }
+      const fold=node.closest(".team-fold");
+      part.hidden=!!fold&&!fold.open;
+      part.sourceFold=fold;
+      placeBefore(log,part,next);
+      paint(part.querySelector(".v2-items"),html,v);
+      next=part;
+    }
+    for(const part of old.values())part.remove();
+  }
+
+  function placeBefore(log,part,next){
+    const anchor=next.closest(".team-fold")||next;
+    if(anchor.parentElement===log&&part.nextElementSibling!==anchor)anchor.before(part);
+  }
+  document.addEventListener("toggle",e=>{
+    if(!e.target.matches?.(".team-fold"))return;
+    for(const part of e.target.parentElement?.querySelectorAll(".v2-progress")||[]){
+      if(part.sourceFold===e.target)part.hidden=!e.target.open;
+    }
+  },true);
 
   const participant=id=>state.agents?.[id]||state.specialists?.find(a=>a.id===id)||{id,name:id||"Agent"};
   // Conversation choices never edit the agent profile or an assignment override.
@@ -515,7 +616,7 @@ window.maestroSession = (() => {
       const turn = v.turns.get(key);
       if (!turn) continue;
       let node = v.nodes.get(key);
-      if(turn.limited&&turn.done&&!markup(v,turn,false)){
+      if(turn.limited&&turn.done&&!turn.items.size){
         turn.live=false;
         node?.closest("article.v2-running")?.remove();
         v.nodes.delete(key);
@@ -544,49 +645,14 @@ window.maestroSession = (() => {
         (intoSide?side:log).append(article);
         v.nodes.set(key,node);
       }
-      if (node) {
-        const posted=!!node.closest("[data-msg]");
-        if(posted) turn.live=false;
-        const container=node.closest("#tc-log,#tc-branch-log");
-        const html=markup(v,turn,posted,(id,seq,content)=>{
-          const anchor=container?.querySelector('article[data-msg="'+CSS.escape(id)+'"]');
-          if(!anchor)return false;
-          const stable="progress-"+key+"-"+seq;
-          let part=container.querySelector('[data-stable="'+CSS.escape(stable)+'"]');
-          if(!content){part?.remove();return true;}
-          if(!part){
-            part=document.createElement("article");
-            part.className="tc-msg from-agent v2-progress";
-            part.dataset.stable=stable;
-            part.dataset.color=window.talk.speakerColor(turn.agent);
-            part.innerHTML='<div class="grow"><div class="message-bubble">'+
-              window.talk.agentByline(turn.agent,turn.startedAt||turn.at)+
-              '<div class="v2-items" data-v2-segment="'+escape(key)+'"></div></div></div>';
-          }
-          if(part.nextElementSibling!==anchor)anchor.before(part);
-          const slot=part.querySelector(".v2-items");
-          if(slot.lastMarkup!==content){window.livePatch(slot,content);slot.lastMarkup=content;}
-          return true;
-        });
-        const running=node.closest("article.v2-running");
-        if(running)running.hidden=!!turn.steers?.size&&!html;
-        if(node.lastMarkup!==html){
-          window.livePatch(node,html);
-          node.lastMarkup=html;
-        }
-        if(v.expanded) for(const fold of node.querySelectorAll("details[data-stable]")){
-          if(!v.expanded.has(fold.dataset.stable)) continue;
-          fold.open=true;
-          const output=fold.querySelector("pre");
-          if(output) output.scrollTop=v.expanded.get(fold.dataset.stable);
-        }
-      }
     }
+    timeline(v,log);
+    if(side)timeline(v,side);
     // A started turn can spend time using tools before any reply is visible.
     for(const label of document.querySelectorAll(".tc-shell .from-owner .tc-working")){
       const id=label.closest("[data-msg]").dataset.msg;
       label.hidden=Array.from(v.turns.values()).some(turn=>turn.messages?.includes(id)&&
-        (turn.done||Array.from(turn.items.values()).some(item=>!item.done&&isThought(item.data)||item.data.kind==="text"&&(item.data.text||item.data.item?.text))));
+        (turn.done||v.nodes.get(turn.key)?.isConnected));
     }
     v.expanded=null;
     v.dirty.clear();
@@ -652,7 +718,7 @@ window.maestroSession = (() => {
         if (!old?.done) items.set(id,{id,seq:old?.seq||seq,data:d,done:true,start:old?.start,finish:e.at});
       } else if (["output.delta","text.delta","thinking.delta"].includes(type)) {
         if (old?.done || turn.done) continue;
-        const it=old||{id,seq,data:{}};
+        const it=old||{id,seq,start:e.at,data:{}};
         it.data.kind=type==="output.delta"?"command":type==="text.delta"?"text":"thinking";
         if (type==="output.delta") it.output=((it.output||"")+d.text).slice(-65536);
         else it.data.text=d.replace?d.text:(it.data.text||"")+d.text;
@@ -661,14 +727,15 @@ window.maestroSession = (() => {
         const kind=type.split(".")[0];
         if (!items.has(kind)||items.get(kind).seq<seq) items.set(kind,{id:kind,seq,data:{...d,kind},done:true});
       } else if (type==="notice" && d.text) {
-        if(!warning)items.set("note-"+seq,{id:"note-"+seq,seq,data:{kind:"notice",text:d.text},done:true});
+        if(!warning)items.set("note-"+seq,{id:"note-"+seq,seq,finish:e.at,data:{kind:"notice",text:d.text},done:true});
       } else if (end.has(type)) {
         turn.done=true;
+        turn.endedAt=e.at;
         turn.limited=!!warning;
         if (!earlier && type!=="turn.completed") turn.live=true;
         if (type!=="turn.completed"&&!warning) {
           const reason=type==="turn.stopped"?"Stopped":d.error?.message||d.error||"Turn failed";
-          items.set("end",{id:"end",seq,data:{kind:"notice",text:reason},done:true});
+          items.set("end",{id:"end",seq,finish:e.at,data:{kind:"notice",text:reason},done:true});
         }
       }
     }
@@ -753,6 +820,7 @@ window.maestroSession = (() => {
     }
     const v=current;
     v.log=log;
+    v.messages=new Map(messages.map(m=>[m.id,m]));
     v.parents=new Map(messages.filter(m=>m.parent).map(m=>[m.id,m.parent]));
     for(const [id,alert] of Object.entries(limits)){
       if(!v.sessions.has(id))v.sessions.set(id,{agent:participant(id),view:v,room,state:"",at:0});

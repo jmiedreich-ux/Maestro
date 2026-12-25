@@ -1,5 +1,11 @@
 # Maestro V2 sprint delivery
 
+## Workforce Server 2.25.4
+
+[Team replies and sign-off](OPERATIONS.md#workforce-server-2254) keep progress in chronological order across agents and group the steps of each reply. A signed completion in General closes automatically. The Windows Runtime and Desktop Companion are unchanged.
+
+Isolated browser checks replayed overlapping agent updates at desktop and phone widths, including earlier history. The handoff replay checked delivery to the Leader, duplicate prevention, automatic closure and a genuine decision alert.
+
 ## Workforce Server 2.25.3
 
 [Windows Runtime and Desktop Companion 0.10.1](OPERATIONS.md#workforce-server-2253) prevent console windows from appearing during background Git checks and Claude session starts and resumes.

@@ -249,7 +249,8 @@ class Store:
 
     @staticmethod
     def page_cursor(event):
-        key = event["session"].encode() + event["seq"].to_bytes(8, "big")
+        # Keep the time even when the source is a replaceable usage/plan entry.
+        key = encode([event["at"], event["session"], event["seq"]]).encode()
         return base64.urlsafe_b64encode(key).decode("ascii")
 
     async def page(self, room, before=None, limit=50, session=None):
@@ -263,18 +264,28 @@ class Store:
                 # The item may already have been replaced by a later plan, diff or usage event.
                 try:
                     key = base64.b64decode(before, altchars=b"-_", validate=True)
-                    sid = key[:-8].decode()
-                    seq = int.from_bytes(key[-8:], "big")
+                    if key.startswith(b"["):
+                        at, sid, seq = json.loads(key)
+                    else:  # An open tab may still have a session/sequence cursor.
+                        sid, seq = key[:-8].decode(), int.from_bytes(key[-8:], "big")
+                        at = None
+                    if not isinstance(sid,str) or type(seq) is not int or not 0 < seq < 2**63:
+                        raise ValueError
                 except (ValueError, TypeError):
                     raise ValueError("Invalid history cursor") from None
-                anchor = db.execute("SELECT opened FROM sessions WHERE room=? AND id=?",
-                                    (room, sid)).fetchone()
-                if not anchor or (session is not None and sid != session) or not 0 < seq < 2**63:
+                anchor = db.execute("SELECT s.opened,i.at FROM sessions s LEFT JOIN items i "
+                                    "ON i.session=s.id AND i.seq=? WHERE s.room=? AND s.id=?",
+                                    (seq,room,sid)).fetchone()
+                if not anchor or (session is not None and sid != session):
                     raise ValueError("Invalid history cursor")
-                clauses.append("(s.opened,i.session,i.seq) < (?,?,?)")
-                args.extend((anchor["opened"], sid, seq))
+                if at is None:
+                    at = anchor["at"] or anchor["opened"]
+                if type(at) not in (float,int) or not 0 <= at < 2**63:
+                    raise ValueError("Invalid history cursor")
+                clauses.append("(i.at,i.session,i.seq) < (?,?,?)")
+                args.extend((at, sid, seq))
             sql = ("SELECT i.*,s.room,s.agent FROM items i JOIN sessions s ON i.session=s.id WHERE "
-                   + " AND ".join(clauses) + " ORDER BY s.opened DESC,i.session DESC,i.seq DESC LIMIT ?")
+                   + " AND ".join(clauses) + " ORDER BY i.at DESC,i.session DESC,i.seq DESC LIMIT ?")
             rows = db.execute(sql, (*args, int(limit))).fetchall()
             return [unpack(row) for row in reversed(rows)]
         if int(limit) < 1:

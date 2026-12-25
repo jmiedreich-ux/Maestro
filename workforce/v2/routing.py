@@ -113,8 +113,15 @@ def tool(s, library, d):
     if op=="send_message":
         matches=[i for i in members if args["to"].casefold() in (i.casefold(),topics.label(s,i).casefold())]
         check(len(matches)==1,"Choose one teammate in this conversation.")
-        msg=dispatch(s,room,aid,matches[0],args["text"],note=not args.get("expect_reply",True),return_reply=True)
-        return dict(message=msg["id"])
+        # A return message is an answer, unless it explicitly asks a new question.
+        # Keep the existing delivery default for first contact.
+        target=matches[0]
+        answering=any(m["id"] in d["ids"] and m["author"]==target for m in rows)
+        expect=args.get("expect_reply",not answering)
+        msg=dispatch(s,room,aid,target,args["text"],note=not expect,return_reply=True)
+        if answering and not expect:
+            record_response(msg,d)
+        return dict(message=msg["id"],reply_requested=expect)
     if op in ("architecture_lookup","component_owner","propose_design"):
         from network import architecture
         return architecture.tool(library,s,p,aid,op,args)
@@ -148,5 +155,21 @@ def tool(s, library, d):
         check(owner, "Scheduling requires an owner message in this turn.")
     result=assignments.apply(s,p,room,aid,op,args,owner)
     for item in result.pop("dispatch",[]):
-        dispatch(s,item.get("room") or room,aid,item["agent"],item["text"],item.get("job",""))
+        msg=dispatch(s,item.get("room") or room,aid,item["agent"],item["text"],item.get("job",""))
+        if op=="report":
+            msg.update(assignment=result["assignment"],report_status=args["status"])
+            record_response(msg,d)
+    if op=="sign_off" and result["state"]=="Completed":
+        plan=s["_operations"]["plans"][result["assignment"]]
+        card=next((m for m in reversed(rows) if m.get("completion",{}).get("id")==plan["sprint"]
+                   and m["author"]==aid),None)
+        if card:
+            record_response(card,d)
     return result
+
+
+def record_response(msg,d):
+    """Correlate a published handoff with its own CLI turn, including after reconnect."""
+    if d.get("turn") and d.get("session"):
+        msg["response_turn"]=[d["session"],d["turn"]]
+        msg["response_to"]=list(d["ids"])
