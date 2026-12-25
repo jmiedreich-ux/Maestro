@@ -44,7 +44,7 @@ def signature(t):
 
 
 def available(s, x, t, offered=False):
-    if not t or x["paths"] or t.get("paths") or not t.get("batch"):
+    if not t or not t.get("batch"):
         return False
     p = s["projects"][x["project"]]
     return (

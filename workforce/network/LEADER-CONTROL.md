@@ -10,7 +10,7 @@ The Captain sets the objective and authorizes the scope. The Leader owns the eng
 | --- | --- | --- |
 | Intake and planning | Captain and Leader | Resolve the current room and membership. A private project request can read work, queue multiple items, edit planned work or start a sprint. A private chat without a project cannot acquire one by guessing. Shared execution continues in the project. |
 | Kickoff | Leader | Send one scope handoff. Opening nine items creates zero implementation jobs. Historical assignment caps have no role in the handoff. |
-| Delegation | Leader | Record the chosen worker, job, conversation and permitted paths. Independent workers can run together. Check host availability, same-agent conflicts and source overlap. |
+| Delegation | Leader | Choose the worker and task. Each session uses a separate checkout. Teammates can edit the same file. The Leader directs integration and resolves Git conflicts. |
 | Communication | Sender | Carry a question and its reply in the same thread. A requested answer goes back once. One announcement can name multiple recipients. Informational messages remain available as context without waking each person. |
 | Reporting | Worker or reviewer | Bind evidence to the actual assignment and room. A partial report ends the attempt, leaving the assignment open. An ended turn without a report releases the worker slot and retains the record for follow-up. |
 | Review and correction | Leader | Return findings to the Leader. The server cannot accept a result from a status label, text excerpt or a host disconnect. A review that ends without a report can be requested again. |

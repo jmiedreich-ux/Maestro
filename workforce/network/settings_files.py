@@ -26,7 +26,7 @@ The JSON block below controls the next request. Edit the values or use the contr
 - **assignments_per_project** is a legacy scheduler setting. Session workers can take separate assignments in parallel. Each agent has one working directory per project.
 - **automatic_ownership** belongs to the previous scheduler. The Leader decides ownership.
 - **review_seconds** sets the timeout for independent specialist reviews and skill tests. It does not limit live conversations.
-- Project source grants, approved model lists and machine settings still apply. Open the current settings report to see their values.
+- Project read-only settings, approved model lists and machine settings still apply. Open the current settings report to see their values.
 
 """
 

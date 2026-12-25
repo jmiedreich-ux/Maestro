@@ -1,4 +1,6 @@
-# Maestro Workforce Server 2.27.0
+# Maestro Workforce Server 2.28.0
+
+[Source and merges](network/OPERATIONS.md#workforce-server-2280) describes how agents use separate checkouts and the Leader integrates their work.
 
 [Tool access](network/OPERATIONS.md#workforce-server-2270) uses the same application catalog on the console and agent hosts. Set workspace defaults, then adjust an agent or a project.
 

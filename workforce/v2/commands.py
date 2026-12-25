@@ -130,7 +130,10 @@ def invoke(s, p, room, aid, op, args, owner):
           policy.decision(s,p,aid,op)[1]!="Default"), "Choose work in this conversation.")
     return dict(assignment=x["id"],objective=x["task"],state=x["state"],sprint=x["sprint"],
                 review=x.get("session_review"), limitations=x.get("limitations",[]),
-                jobs=[{k:j.get(k) for k in ("id","agent","state","reports","result","paths")}
+                conflicts=x.get("merge_conflict", []),
+                jobs=[dict({k:j.get(k) for k in ("id","agent","state","reports","result","paths")},
+                           commit=(j.get("artifact") or {}).get("commit"),
+                           files=(j.get("artifact") or {}).get("files", []))
                       for j in leader_session.jobs(s,x)])
 
 

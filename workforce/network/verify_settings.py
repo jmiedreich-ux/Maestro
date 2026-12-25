@@ -48,10 +48,8 @@ def check_project(state, p, source):
     preview = settings_preview(state, aid, pid)
     assert all(preview[key] == value for key, value in session.items())
     if preview["repo"]:
-        paths = ", ".join(preview["delivery_paths"]) or "none"
-        assert session["instructions"].endswith("Approved delivery paths: " + paths)
-    if preview["readonly"]:
-        assert not preview["delivery_paths"]
+        assert "Approved delivery paths" not in session["instructions"]
+        assert ("This project is read-only." if preview["readonly"] else "Work in your own checkout.") in session["instructions"]
     assert preview["mission"] == mission.load()
     assert session["instructions"].startswith(preview["mission"]["text"])
     assert preview["standards"] == standards.preview(state, pid, aid)

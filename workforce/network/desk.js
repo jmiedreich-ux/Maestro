@@ -559,9 +559,9 @@ window.settingsDesk=(()=>{
     const {p}=c,locked=state.operations.system?.read_only_projects.includes(p.id);
     return intro("Source access","Read the team’s instructions and the technical controls together. Both apply to this project.",p.name)+
       detail("Team instructions",p.rules||"No additional instructions.",true)+link(pURL(p,"instructions"),"Open team instructions")+
-      row("Read-only project",locked?"The server restricts source changes in this project.":"This switch adds no restriction. Written instructions, machine permissions and assigned paths still apply.",
+      row("Read-only project",locked?"The server restricts source changes in this project.":"Each agent works in a separate checkout. The Leader handles merges, including edits to the same file.",
         value(locked?"On":"Off","Project only")+(p.status!=="archived"?'<button type="button" class="link" data-pref="access" data-key="'+esc(p.id)+'">Change</button>':""))+
-      row("Source verification","The workspace sets file limits and verification checks.",link(wURL("source"),"Source checks"));
+      row("Source verification","See how the workspace checks integrated changes.",link(wURL("source"),"Source checks"));
   }
   function machineInfo(a,actual){
     const h=hostFor(a),tool=actual?.runtime||network.agentCLI(a);
@@ -603,10 +603,9 @@ window.settingsDesk=(()=>{
       (r.architecture?detail("Project architecture · source evidence",r.architecture):"")+
       (hasChat?'<details class="ms-detail"><summary>Exact introduction for a new conversation</summary><pre>'+esc(r.instructions)+'</pre></details>':"")+
       row("Saved model",[r.runtime,workspaceUX.model(r.model)||"No explicit model",r.effort&&r.effort+" effort"].filter(Boolean).join(" · "),link(aURL(a,"model",p),"Model & tools"))+
-      (r.repo?row("Assigned delivery paths",r.delivery_paths?.length?r.delivery_paths.join("\n")+"\nThese paths apply only to the assigned work.":
-        "No paths are approved for delivery in this conversation.",link(pURL(p,"access"),"Source access")):"")+
+      (r.repo?row("Project repository",r.repo,link(pURL(p,"access"),"Source access")):"")+
       jobs.map(j=>row("Temporary assignment model",[j.temporary.runtime,workspaceUX.model(j.temporary.model),j.temporary.level].filter(Boolean).join(" · "),"")).join("")+
-      (p?row("Project read-only switch",r.readonly?"On · Restricts source changes.":"Off · This alone does not authorize changes.",link(pURL(p,"access"),"Source access")):"")+
+      (p?row("Project read-only switch",r.readonly?"On · Restricts source changes.":"Off · Agents coordinate changes with the Leader.",link(pURL(p,"access"),"Source access")):"")+
       machineInfo(a,r)+row("Other guidance","Specialist reviews and writing help can read additional sources. The standard introduction does not include every handbook or skill.",
         link(wURL("guidance"),"Handbook"))+button("reload","Refresh saved setup");
   }

@@ -36,7 +36,7 @@ def capture(receipt, grant, branch, summary, checks, job):
         git.git(cache,"-c","fetch.fsckObjects=true","fetch","--no-tags","--no-write-fetch-head",path,ref)
         git.git(cache,"merge-base","--is-ancestor",base,tip)
         with git.checkout(cache,tip) as root:
-            return tip,git.session_artifact(root,repo,branch,grant["paths"],summary,list(checks),job)
+            return tip,git.session_artifact(root,repo,branch,summary,list(checks),job)
 
 
 class Remote:
@@ -148,6 +148,8 @@ class Remote:
         if op=="source" and info["repo"]:
             from network import delivery
             _,base,branch=await asyncio.to_thread(delivery.setup,info["repo"])
+            if d.get("known")==base and d.get("ref")=="refs/remotes/origin/"+branch:
+                return dict(current=True,branch=branch,base=base)
             source=await asyncio.to_thread(delivery.export_bundle,info["repo"],base)
             if (await self.info(peer,sid))[1]["repo"]!=info["repo"]:
                 raise PermissionError

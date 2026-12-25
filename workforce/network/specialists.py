@@ -335,7 +335,7 @@ def completed(s, j):
             + "\nReported result: "
             + j["result"][:1350]
         )
-        development = bool(j.get("paths") or j.get("artifact") or j.get("checkpoint_artifact"))
+        development = bool(j.get("artifact") or j.get("checkpoint_artifact"))
         for aid, kind in (
             ("librarian", "Assignment knowledge"),
             ("reviewer", "Assignment fidelity"),

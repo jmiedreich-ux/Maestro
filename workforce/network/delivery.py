@@ -12,27 +12,16 @@ ROOT = Path.home() / ".local/share/maestro-delivery"
 def safe(name):
     check(
         isinstance(name, str)
-        and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9 _./+-]{0,215}", name)
-        and str(PurePosixPath(name)) == name
-        and all(
-            v and v[0] != "." and not v.endswith((".", " ")) for v in name.split("/")
-        )
-        and not source_review.SENSITIVE.search(name)
+        and name and not PurePosixPath(name).is_absolute()
+        and str(PurePosixPath(name)) == name and "\\" not in name and "\0" not in name
+        and all(v not in (".", "..", ".git") for v in name.casefold().split("/"))
         and not re.search(
-            "(?i)(credential|password|private.key|signing.key|secret|\\.env|\\.pem|\\.pfx)",
+            r"(?i)(?:^|/)(?:\.env(?:\.|$)|\.ssh/|\.aws/|\.git-credentials|\.netrc|\.npmrc|auth\.json|id_(?:rsa|ed25519)|credentials?(?:\.|/|$)|secrets?(?:\.|/|$))|(?:credential|password|secret|private.key|signing.key|\.(?:pem|pfx|p12)$)",
             name,
         ),
         "Unsafe or sensitive path.",
     )
     return name
-
-
-def validate_paths(paths):
-    check(
-        isinstance(paths, list),
-        "Select file paths or directories.",
-    )
-    return list(dict.fromkeys(safe(p) for p in paths))
 
 
 def git(path, *args, data=None):
@@ -132,7 +121,7 @@ def export_bundle(repository, revision):
 
 
 def _changed(root, *revisions):
-    # A rename consumes both the deleted and added path grants.
+    # Keep both sides of renames in the review evidence.
     names = git(root, "diff", "--no-renames", "--name-only", "-z", *revisions, "--")
     return names.rstrip("\0").split("\0") if names else []
 
@@ -147,10 +136,9 @@ def _clean_tip(root):
     return tip
 
 
-def session_artifact(root, repo, branch, paths, summary, checks, job):
+def session_artifact(root, repo, branch, summary, checks, job):
     """Pin the committed session tree as a single delivery commit without changing HEAD."""
     root = Path(root).resolve()
-    allowed = validate_paths(paths)
     check(isinstance(summary, str) and summary.strip() and "\0" not in summary,
           "Provide a delivery summary.")
     check(isinstance(checks, list) and all(isinstance(c, str) for c in checks),
@@ -168,8 +156,6 @@ def session_artifact(root, repo, branch, paths, summary, checks, job):
         check(files, "No committed changes to deliver.")
         for name in files:
             safe(name)
-            check(any(name == path or name.startswith(path + "/") for path in allowed),
-                  "File outside granted paths: " + name)
         commit = git(root, "commit-tree", tip + "^{tree}", "-p", base, "-m", summary)
         ref = "refs/maestro/tasks/" + job + "/" + commit
         git(root, "check-ref-format", ref)
@@ -213,7 +199,7 @@ def patch(artifact, source):
             artifact.get("review_base", artifact["base"]),
             artifact["commit"],
             "--",
-            safe(path),
+            ":(literal)" + safe(path),
         )
         lines.append(path + "\n" + "\n".join(source_review.numbered(raw)))
     size = min(36000,max(11500,71000-len(source.encode())))
@@ -308,25 +294,19 @@ def execute(event, data):
     with checkout(base, head) as tree:
         seen = set()
         for a in arts:
-            check(
-                a["base"] == head or a["base"] in seen,
-                "Project changed. Reconcile the baseline.",
-            )
+            if a["base"] not in seen:
+                check(source_review.SHA.fullmatch(a["base"]), "Invalid source revision.")
+                git(base, "merge-base", "--is-ancestor", a["base"], head)
             check(
                 source_review.SHA.fullmatch(a["commit"])
                 and git(base, "show", "-s", "--format=%P", a["commit"]) == a["base"],
                 "Task commit ancestry changed.",
             )
-            check(
-                set(_changed(base, a["base"], a["commit"]))
-                == set(a.get("delta_files", a["files"])),
-                "Commit and approved file list differ.",
-            )
             try:
                 git(tree, "cherry-pick", "--no-commit", a["commit"])
             except ValueError:
                 conflicts=git(tree,"diff","--name-only","--diff-filter=U")
-                return dict(error=True,message="Integration conflict at "+a["commit"]+" against "+head+
+                return dict(error=True,conflicts=conflicts.splitlines(),message="Integration conflict at "+a["commit"]+" against "+head+
                     ". Files: "+(conflicts or ", ".join(a["files"]))[:1500])
             seen.add(a["commit"])
         git(tree, "diff", "--cached", "--check")

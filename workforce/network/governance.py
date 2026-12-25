@@ -169,8 +169,6 @@ def sprint(s, pid):
 
 
 def plan(s, p, task, when="Now", room="", paths=None, agent="", route=None):
-    from .delivery import validate_paths
-
     b = book(s)
     pid = p["id"]
     check(
@@ -183,13 +181,7 @@ def plan(s, p, task, when="Now", room="", paths=None, agent="", route=None):
             or (room in topics.index(s) and topics.index(s)[room]["project"] == pid),
             "Wrong conversation.",
         )
-    paths = validate_paths(paths or [])
-    check(
-        not paths or (p.get("repo") and not protected(p)),
-        "Development is restricted by the project rules.",
-    )
-    if paths:
-        project_repo(p)
+    paths = file_notes(paths or [])
     check(
         not agent or agent == p["lead"],
         "New assignments must go to the project Leader.",
@@ -234,7 +226,6 @@ def launch(s, x):
     pid = x["project"]
     p = s["projects"][pid]
     check(p["status"] == "active", "Project paused.")
-    check(not x["paths"] or not protected(p), "Project prohibits source changes.")
     ss = sprint(s, pid)
     check(
         ss["state"] not in ("Paused", "Stopped", "Integrating", "Publishing", "Reviewing", "Leader review"),
@@ -279,8 +270,9 @@ def register(s, x, j, depth, paths, route):
     x["jobs"].append(j["id"])
     if x.get("room"):
         j["room"] = x["room"]
-    if paths:
-        j["repository"] = project_repo(s["projects"][j["project"]])
+    project = s["projects"][j["project"]]
+    if project.get("repo") and not protected(project):
+        j["repository"] = project_repo(project)
     if route:
         x["changes"] += 1
     x["progress"] = time.time()
@@ -424,36 +416,22 @@ def allowed_route(s, a, r, policy):
     return spec
 
 
-def overlap(a, b):
-    a, b = a.casefold().rstrip("/"), b.casefold().rstrip("/")
-    return a == b or a.startswith(b + "/") or b.startswith(a + "/")
+def file_notes(values):
+    """Older clients may still supply file suggestions. They confer no access."""
+    check(isinstance(values, list) and all(isinstance(v, str) for v in values),
+          "File notes must be a list of text values.")
+    return list(dict.fromkeys(values))
 
 
-def scoped_writer(s, x, j):
-    from .delivery import validate_paths
-
+def project_worker(s, x, j):
     p = s["projects"][x["project"]]
     agent = s["agents"].get(j["agent"])
-    if not (
-        agent
-        and agent["enabled"]
-        and j["agent"] in p["team"]
-        and j["project"] == x["project"]
-        and j["assignment"] == x["id"]
-        and j["id"] in x["jobs"]
-        and j.get("paths")
-        and model.can_execute(agent)
-    ):
-        return False
-    try:
-        paths = validate_paths(j["paths"])
-        roots = validate_paths(x["paths"])
-    except ValueError:
-        return False
-    return all(
-        any(path == root or path.startswith(root + "/") for root in roots)
-        for path in paths
-    )
+    return bool(agent and agent["enabled"] and j["agent"] in p["team"]
+                and j["project"] == x["project"] and j["assignment"] == x["id"]
+                and j["id"] in x["jobs"] and model.can_execute(agent)
+                and (agent.get("local") or agent.get("host_id"))
+                and p.get("repo") and not protected(p)
+                and j.get("repository") == project_repo(p))
 
 
 def eligible(s, j):
@@ -462,7 +440,7 @@ def eligible(s, j):
         return False
     x = b["plans"].get(j.get("assignment"))
     if not x:
-        return not j.get("paths")
+        return not j.get("assignment")
     if x["state"] != "Active":
         return False
     if j.get("leader_turn") and j["agent"] != s["projects"][x["project"]]["lead"]:
@@ -471,7 +449,7 @@ def eligible(s, j):
     a = s["agents"][j["agent"]]
     runs = [t for t in s["jobs"].values() if t["state"] == "running"]
     same = [v for v in runs if v["project"] == j["project"]]
-    # Native teams use worker availability and overlapping source paths. The
+    # Native teams use worker availability. The
     # old scheduler's global single-assignment lock is not a CLI resource.
     cap = 0 if j.get("leader_task") else settings_files.options()["assignments_per_project"]
     if any(v["agent"] == j["agent"] for v in same):
@@ -491,30 +469,9 @@ def eligible(s, j):
         return False
     if pol["projects"] and sum(v["agent"] == a["id"] for v in runs) >= pol["projects"]:
         return False
-    if j.get("paths"):
-        p = s["projects"][x["project"]]
-        if (
-            protected(p)
-            or project_repo(p) != j["repository"]
-            or not (a.get("local") or a.get("host_id"))
-        ):
-            hold(
-                s,
-                x,
-                "Repository changed or host is not authorized for isolated development.",
-            )
-            return False
-        j.pop("delegate_only", None)
-        for other in runs:
-            if j["repository"] == other.get("repository") and any(
-                overlap(v, w) for v in j["paths"] for w in other.get("paths", [])
-            ):
-                return False
-        # Authority follows the scoped task, never the union of matching map entries.
-        # Recheck roster and path containment even for a valid, previously queued task.
-        if not scoped_writer(s, x, j):
-            hold(s, x, "Team membership or approved write scope changed.")
-            return False
+    if j.get("repository") and not project_worker(s, x, j):
+        hold(s, x, "Check the project repository, team membership and development host.")
+        return False
     try:
         allowed_route(s, a, j.get("temporary"), pol)
     except ValueError as err:
@@ -849,25 +806,8 @@ def _owner_action(s, lib, d):
             x["leader_session"] = True
             leader_session.send(s, x, x["task"])
         elif act == "scope":
-            from .delivery import validate_paths
-
-            paths = validate_paths(d["paths"])
-            check(
-                paths
-                and p.get("repo")
-                and not protected(p)
-                and not x["paths"]
-                and x["state"]
-                in ("Next sprint", "Backlog", "Active", "Attention", "Reviewing"),
-                "Check project rules and assignment state.",
-            )
-            project_repo(p)
-            x["paths"] = paths
-            if x["jobs"] and x["state"] not in ("Next sprint", "Backlog"):
-                from . import leader_session
-
-                x["leader_session"] = True
-                leader_session.send(s, x, "Source paths approved: " + ", ".join(paths))
+            # Compatibility with older clients. Recording a note never wakes an agent.
+            x["paths"] = file_notes(d["paths"])
         elif act == "move":
             check(
                 x["state"] in ("Next sprint", "Backlog")

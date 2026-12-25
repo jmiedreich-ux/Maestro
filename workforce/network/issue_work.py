@@ -153,14 +153,12 @@ def schedule(s, d, issues):
                           dest if dest in QUEUES else "Next sprint", topics.room(pid, "general"))
             before[x["id"]] = None
         if custom:
-            from .delivery import validate_paths
             room = custom["room"]
             topic = topics.index(s).get(room)
             check(room == topics.room(pid, "general") or
                   (topic and topic["project"] == pid and topic["state"] != "Completed"),
                   "Choose an open conversation in this project.")
-            paths = validate_paths(custom["paths"])
-            check(not paths or not work.protected(p), "This project is read-only.")
+            paths = work.file_notes(custom.get("paths", []))
             if custom["route"]:
                 work.allowed_route(s, s["agents"][p["lead"]], custom["route"], work.limits(s, pid))
             x.update(room=room, paths=paths, route=custom["route"],

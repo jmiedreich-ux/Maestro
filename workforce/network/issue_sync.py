@@ -88,7 +88,7 @@ def outcome(s, x):
     revision = signed.get("revision", "")
     if commits:
         revision = pub.get("revision", "") if pub.get("published") else ""
-    if (commits or x.get("paths") or revision) and not SHA.fullmatch(revision):
+    if (commits or revision) and not SHA.fullmatch(revision):
         return "local", ""
     return "verified", revision
 

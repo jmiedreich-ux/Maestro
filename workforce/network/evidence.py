@@ -109,7 +109,7 @@ def render_job(s, j, label):
             + ". Submission proves routing only. Check the recorded result itself against the request, including any missing content."
         )
     if j.get("paths"):
-        rows.append("Approved paths " + json.dumps(j["paths"]))
+        rows.append("Suggested files " + json.dumps(j["paths"]))
     rows.append(
         "Completed planning request (historical)"
         if j.get("planning")

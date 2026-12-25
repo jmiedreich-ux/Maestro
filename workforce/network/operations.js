@@ -107,9 +107,9 @@ window.workforceOps=(()=>{
       '<small id="op-when"></small>'+select("room","Conversation",rooms,savedRoom||rooms[0].id)+
       note(name(p.lead)+" leads the work and replies in this project conversation.");
     const custom='<div id="op-routes"></div>'+note("A temporary model applies only to this task. Cloud use may be billed.");
-    const extras=job?custom:summary("Files and temporary model",(p.repo?field("paths","Files or folders the team can edit, one per line",existing?.paths?.join("\n")||"",true,true)+note("Leave empty for read-only work."):"")+custom);
+    const extras=job?custom:summary("Temporary model",custom);
     show(job?"Task settings":issue?"Customize issue #"+issue.number:"Add work item",'<div class="wk-form">'+setup+extras+'</div>',job?"Apply":"Save",async d=>{
-        const data={action:job?"delegate":"plan",id:job?.assignment,job:job?.id,project:p.id,agent:d.agent||p.lead,task:d.task,paths:(d.paths||"").split("\n").map(x=>x.trim()).filter(Boolean),when:d.when};
+        const data={action:job?"delegate":"plan",id:job?.assignment,job:job?.id,project:p.id,agent:d.agent||p.lead,task:d.task,when:d.when};
         if(!job)Object.assign(data,{room:d.room,plan_version:version,work_source:"form"});
         if(d.choice&&d.choice!=="default"){
           const [runtime,model]=JSON.parse(d.choice);data.route={runtime,model,level:d.level==="default"?"":d.level||""};
@@ -118,7 +118,7 @@ window.workforceOps=(()=>{
           return window.githubDesk.submit({project:p.id,repository:p.repo,plan_version:version,
             when:d.when==="Now"?(busy?"Current sprint":"Start now"):d.when,
             issues:[{number:issue.number,updated:issue.updated,assignment:existing?.id||""}],
-            custom:{task:data.task,room:data.room,paths:data.paths,route:data.route||{}}},null,true);
+            custom:{task:data.task,room:data.room,route:data.route||{}}},null,true);
         }
         const result=await call(data);
         if(!job&&result.id){
@@ -212,7 +212,6 @@ window.workforceOps=(()=>{
       if(act==="resumeDelegation")return call({action:act,project:p.id,id});
       if(act==="policy")return location.hash=id+"/settings/work";
       if(act==="plan"||act==="delegate")return planForm(p,state.jobs[id]);
-      if(act==="scope")return show("Approve write paths",text(o.plans[id].task)+field("paths","Project files or directories, one per line","",true,true)+note("Active work resumes under the same assignment. Scheduled work stays queued. Project rules still apply."),"Approve",d=>call({action:act,project:p.id,id,paths:d.paths.split("\n").map(v=>v.trim()).filter(Boolean)}));
       if(act==="extend")return call({action:act,project:p.id,id});
       if(act==="owner"){
         const [component,v]=Object.entries(o.owners[p.id])[Number(id)],agents=choices(p);

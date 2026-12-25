@@ -1,5 +1,9 @@
 # Maestro Runtime for Windows x64
 
+## V2 host packages 0.13.0
+
+The companion refreshes the project branch reference when an existing agent session receives work. If the release revision is unchanged, the host skips the bundle transfer. Each agent updates its own checkout and preserves local edits.
+
 ## V2 host packages 0.10.1
 
 The Desktop Companion runs Git status checks, provider sessions and connection checks without opening Windows Terminal. Manually opened terminals are unchanged.
@@ -135,8 +139,8 @@ A paired Windows service can also relay work for multiple developers. Keep the e
 
 In Settings open Machines. Choose a connected host and Add developer, select the provider, model, effort and projects and save. Workforce also offers Add developer. Machine choices come from the connected runtime. Provider access and model quota can still require sign-in. Use the agent's runtime settings to check access. Machine registration does not change project permissions. The existing invitation flow enrolls separate network workers. A Windows development host also needs the companion and explicit registration of its service.
 
-Windows work uses an isolated source copy per developer, project, task and base revision. The server checks the active assignment, source revision, permitted paths and returned files before creating the commit for independent review. Source transfers currently support up to 6,000 regular files and 24 MB of source. Large changes need smaller assignments. Git metadata and credentials stay out of the exchange. Codex runs with workspace write access on approved work. Claude can edit files. Desktop availability indicates an accessible Windows session, not evidence of a completed screen reader test.
+Windows development uses an isolated Git checkout for each project session. The companion returns committed revisions for Leader-directed integration. Desktop availability alone cannot establish a completed screen reader test.
 
 Desktop Companion 0.6.1 reads the Windows user’s Claude Code model picker at startup and every five minutes. It requests metadata without sending a prompt. Open Workforce, select a developer, then choose Settings and Model settings (Runtime settings on desktop). Choose a version to see its supported effort levels. If discovery fails, the CLI default remains available when supported.
 
-Desktop Companion 0.6.2 supports the Release build and no-build run of checks/Checks.csproj in a Claude Windows development checkout when the project file is in the approved paths. The commands execute project code as the signed-in user. Git delivery stays on the server. Keyboard tests and UI Automation checks alone do not establish Narrator speech. Blocked results retain their status even when formatted as a JSON code block.
+Desktop Companion 0.6.2 supports the Release build and no-build run of checks/Checks.csproj in a Claude Windows development checkout. The commands execute project code as the signed-in user. Git delivery stays on the server. Keyboard tests and UI Automation checks alone do not establish Narrator speech. Blocked results retain their status even when formatted as a JSON code block.

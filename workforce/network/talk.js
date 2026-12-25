@@ -133,8 +133,6 @@ window.talk = (() => {
       actions.push(btn("chatWork","Create assignment","list"));
     if(job&&wide())actions.push(link(window.workDesk.url(job).slice(1),glyph("list")+"View work"));
     if(job&&!wide())actions.push(btn("viewWork","View work","list",job.id));
-    if(active&&p.repo&&!job.paths.length&&["Active","Reviewing","Attention","Next sprint"].includes(job.state))
-      actions.push('<button data-ops="scope" data-id="'+esc(job.id)+'">'+glyph("write")+'Approve write paths</button>');
     if(x&&!active&&x.state!=="Completed")actions.push(btn("topicState","Close conversation","list-checks","Completed"));
     if(!data().trash?.[r]&&!r.endsWith(".general")&&!active&&(x||r.startsWith("group.")||info(r).last))actions.push(btn("trashChat","Delete chat","trash-2",r));
     if(Object.keys(data().trash||{}).some(k=>k.split(".")[1]===r.split(".")[1]))actions.push(btn("trashList","Recently deleted","rotate-ccw"));
@@ -178,10 +176,9 @@ window.talk = (() => {
     const choices=[{id:"",name:"Choose timing…"},{id:"Now",name:busy?"Add to current sprint now":"Start now"},"Next sprint","Backlog"];
     show("Create assignment",field("text","What should the team deliver?",initial,true)+
       select("state","When",choices,"")+'<small>Next sprint puts it in the plan. Backlog saves it for later.</small>'+
-      (p.repo?field("paths","Files or folders the team can edit, one per line","",true,true)+"<small>Leave blank for read-only work.</small>":"")+
       "<p>"+esc(agentName(p.lead))+" will coordinate the team and reply in this conversation.</p>","Confirm",async d=>{
         if(room!==r)throw Error("Return to the original chat.");
-        await topicCall(p,x||{id:"general"},"work",{text:d.text,state:d.state,message:m?.id||"",paths:(d.paths||"").split(/\r?\n/).map(v=>v.trim()).filter(Boolean)});
+        await topicCall(p,x||{id:"general"},"work",{text:d.text,state:d.state,message:m?.id||""});
         modal.close();await refresh(true);toast(d.state==="Now"?"Sent to "+agentName(p.lead)+".":"Added to "+d.state.toLowerCase()+".");
       },{project:p.id});
   }

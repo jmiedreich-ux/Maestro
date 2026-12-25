@@ -101,9 +101,6 @@ window.workDesk=(()=>{
     const order=planning&&active&&list.length>1?'<div class="wk-order">'+
       (index>1?button("top","Move to top",x.id,"link"):"")+(index?button("up","Move up",x.id,"link"):"")+
       (index<list.length-1?button("down","Move down",x.id,"link"):"")+'</div>':"";
-    const files=x.paths?.length?'<p class="wk-files">Can edit · '+esc(x.paths.join(", "))+'</p>':
-      active&&p.repo&&["Next sprint","Backlog","Reviewing","Active","Attention"].includes(x.state)?
-      '<div class="wk-access">'+small("Read-only assignment")+op("scope","Allow file changes",x.id)+'</div>':"";
     const tasks=jobs(x).reverse(),live=tasks.filter(j=>["queued","running"].includes(j.state));
     const stopped=tab==="now"&&!live.length&&tasks[0]?.state==="attention";
     const outcome=planning?"":x.reason||x.receipt;
@@ -123,7 +120,7 @@ window.workDesk=(()=>{
       '<div class="wk-actions">'+(stopped?"":historyLink)+
       (active&&x.state==="Attention"?button("resume","Resume with "+leader(p),x.id,"primary"):"")+'</div>'+
       (x.issue_reference?.text?'<details class="wk-extra" data-stable="github-'+x.id+'"><summary>GitHub description and comments · '+esc(stamp(Date.parse(x.issue_reference.updated)/1000))+'</summary><div class="gh-reference">'+esc(x.issue_reference.text)+'</div></details>':"")+
-      files+window.workforceOps.evidence(p,x)+
+      window.workforceOps.evidence(p,x)+
       (tasks.length?'<details class="wk-extra" data-stable="tasks-'+x.id+'"><summary>Task records · '+tasks.length+'</summary>'+taskRows+'</details>':"")+'</article>';
   }
   function archive(p){
@@ -329,7 +326,7 @@ window.workDesk=(()=>{
       issues:chosen.map(r=>({number:r.n,updated:r.i.updated,assignment:r.x?.id||""}))};
     if(start){
       if(chosen.length>1)throw Error("Start the sprint with one issue, then add the others.");
-      data.custom={task:chosen[0].title,room:"channel."+p.id+".general",paths:[],route:{}};
+      data.custom={task:chosen[0].title,room:"channel."+p.id+".general",route:{}};
     }
     if(owner!==undefined)data.work_owner=owner;
     const saved=await window.maestroNetwork.request("POST","operations/issues",data);

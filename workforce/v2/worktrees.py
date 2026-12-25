@@ -49,6 +49,18 @@ def rules(cache, root):
             out.write('prefix_rule(pattern=["git","'+op+'"], decision="allow")\n')
 
 
+def source_context(root):
+    try:
+        ref = git(root, "config", "--get", "maestro.releaseRef")
+        git(root, "check-ref-format", ref)
+        tip = git(root, "rev-parse", "--verify", ref + "^{commit}")
+    except ValueError:
+        return "\nVerify the project branch with the Leader before editing. The local reference is unavailable."
+    return (f"\nProject branch: {ref} ({tip}). Check for newer commits before development. "
+            "Fetching leaves your working branch unchanged. Fast-forward only when safe. "
+            "Preserve local work and coordinate divergence with the Leader.")
+
+
 def prepare(home, project, agent, session, repo, source=None, *, readonly=False):
     root = Path(home).resolve() / "work" / component(project or "private") / component(session)
     if root.resolve() != root:
@@ -75,6 +87,7 @@ def prepare(home, project, agent, session, repo, source=None, *, readonly=False)
                 git(base, "rev-parse", "--verify", "refs/remotes/origin/"+branch)
             except ValueError:
                 git(base, "update-ref", "refs/remotes/origin/"+branch, head, "")
+        git(base, "config", "maestro.releaseRef", "refs/remotes/origin/" + branch)
         if root.exists():
             common = git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")
             if Path(common).resolve() != base or Path(git(root,"rev-parse","--show-toplevel")).resolve() != root:

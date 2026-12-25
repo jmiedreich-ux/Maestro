@@ -52,9 +52,6 @@ def authorize(s, d):
         check(s["jobs"].get(args["job"],{}).get("project")==pid,"Choose a job in this project.")
     custom=body.get("custom") or {}
     check(isinstance(custom,dict),"Check the assignment fields.")
-    if body.get("paths") or custom.get("paths"):
-        check(owner,"Changing source access requires a Captain request.")
-        policy.check_grant(s,p,aid,"post_operations_action_scope")
     if "repo" in args:
         check(p.get("repo") and github_link.repository(args["repo"]).casefold()==governance.project_repo(p),
               "Choose this project's repository.")

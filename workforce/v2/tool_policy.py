@@ -18,9 +18,9 @@ MANAGE = set("""post_projects_project_sprint post_projects_project_milestones pu
 post_projects_project_notes post_conversations_topics post_conversations_groups post_conversations_room_messages
 get_projects_project_tools_agent post_operations_issues post_operations_issues_undo""".split())
 MANAGE.update("post_operations_action_"+x for x in PROJECT_WORK)
-# These set the source boundary or explicitly override a work result.
+# Preserve existing defaults for legacy file notes and manual completion.
 MANAGE.difference_update({"post_operations_action_scope","post_operations_action_work_complete"})
-# Owner requests and source grants survive switching transports.
+# Owner requests survive switching transports.
 REQUEST = set("""put_projects_project put_projects_project_status post_projects_project_assignments
 post_projects_project_sprint post_projects_project_decisions post_projects_project_directions
 post_operations_issues post_operations_issues_undo put_projects_project_tools_agent

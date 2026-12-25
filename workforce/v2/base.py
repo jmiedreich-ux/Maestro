@@ -80,9 +80,6 @@ def session_material(s, a, p, route, docs, *, preview=False, library=None):
         options.setdefault("approval", "on-request" if options.get("sandbox") == "read-only" else "review")
     repo = governance.project_repo(p) if p and p.get("repo") else ""
     readonly = bool(p and governance.protected(p))
-    grants = sorted({path for j in s["jobs"].values()
-                     if p and j["project"] == p["id"] and j["agent"] == aid
-                     and j.get("state") in ("queued", "running") for path in j.get("paths", [])})
     if readonly:
         if provider in ("claude", "qwen"):
             options["permission"] = "plan"
@@ -105,9 +102,12 @@ def session_material(s, a, p, route, docs, *, preview=False, library=None):
                          project("goal"), team, personal("Role.md"), project("rules"),
                          personal("Memory.md"), leader_context)
     intro = mission.include("\n\n".join(filter(None,[guidance.render(approved), intro])))
-    delivery_paths = grants if repo and not readonly else []
     if repo:
-        intro += "\nApproved delivery paths: " + (", ".join(delivery_paths) or "none")
+        intro += ("\nThis project is read-only." if readonly else
+                  "\nWork in your own checkout. Before coding, bring it up to date with the project branch. "
+                  "Preserve work in progress. File suggestions are advisory. Coordinate overlapping edits with "
+                  "the Leader, who owns integration and merge decisions. When returning committed code, "
+                  "use report with status done and include_changes=true. Omit it for reports without code.")
     from network import architecture
     evidence = architecture.context(library,s,p,aid)
     if evidence:
@@ -116,7 +116,7 @@ def session_material(s, a, p, route, docs, *, preview=False, library=None):
                   model=route["model"], effort=route["level"], instructions=intro,
                   options=options, project=(p or {}).get("id", ""))
     if preview:
-        result.update(architecture=evidence, delivery_paths=delivery_paths, mission=mission.load(), standards=standards.preview(s,pid,aid),
+        result.update(architecture=evidence, mission=mission.load(), standards=standards.preview(s,pid,aid),
                       guidance=approved, guidance_issues=issues)
     return result
 

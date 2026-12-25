@@ -1,5 +1,9 @@
 # Maestro V2 sprint delivery
 
+## Workforce Server 2.28.0
+
+Update Windows Runtime and Desktop Companion together to 0.13.0. Use isolated copies of recorded assignments and Git history to check two developers working on the same file, a clean integration, a genuine conflict returned to the Leader, and refresh with unfinished changes. Confirm the project branch stays unchanged during replay. Check Work, chat and Project settings for obsolete file approvals.
+
 ## Workforce Server 2.27.0
 
 Update both Windows components to 0.12.0. Check [Tool access](OPERATIONS.md#workforce-server-2270) at all three levels. Compare the registered application schemas against session discovery. Exercise a scoped read and write, a previously disabled operation, revocation on a running session, and rejection of an unrelated project. Keep external writes and model dispatch off during replay.

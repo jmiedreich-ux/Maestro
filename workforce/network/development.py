@@ -109,10 +109,10 @@ def verify(tree, files, beat):
             compile(path.read_bytes(), name, "exec")
             checks.append("Python compile")
         elif ext == ".js":
-            isolated(tree, ["node", "--check", name], beat)
+            isolated(tree, ["node", "--check", "./" + name], beat)
             checks.append("JavaScript syntax")
         elif ext == ".sh":
-            isolated(tree, ["bash", "-n", name], beat)
+            isolated(tree, ["bash", "-n", "./" + name], beat)
             checks.append("Shell syntax")
         elif ext == ".json":
             json.loads(path.read_bytes())

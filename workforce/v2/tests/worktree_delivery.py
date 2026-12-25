@@ -93,13 +93,13 @@ def exercise(root, executable):
     assert git(tree, "remote", "get-url", "--push", "origin") == BLOCKED
     assert git(tree, "rev-parse", "HEAD") == head
 
-    def deliver(paths):
+    def deliver():
         return delivery.session_artifact(
-            tree, repo, branch, paths, "Add session journals and the session manager", [], job)
+            tree, repo, branch, "Add session journals and the session manager", [], job)
 
-    def refuse(paths, reason, name):
+    def refuse(reason, name):
         try:
-            deliver(paths)
+            deliver()
         except ValueError as exc:
             assert reason in str(exc) and name in str(exc), str(exc)
         else:
@@ -112,17 +112,15 @@ def exercise(root, executable):
     assert prepare(home, project, agent, session, repo, source=source) == tree
     assert git(tree, "rev-parse", "HEAD") == first_sha
     assert (tree / second).read_bytes() == (SOURCE / "manager.py").read_bytes()
-    refuse([PACKAGE], "uncommitted", second)
+    refuse("uncommitted", second)
     git(tree, "add", "--", second)
-    refuse([PACKAGE], "uncommitted", second)
+    refuse("uncommitted", second)
     tip = commit(tree, second)
     assert git(tree, "show", "-s", "--format=%P", tip) == first_sha
     assert git(tree, "rev-list", "--count", head + "..HEAD") == "2"
-    refuse([first], "outside granted paths", second)
-    refuse([second], "outside granted paths", first)
-    print("PASS untracked and staged files refused, both commits require grants")
+    print("PASS untracked and staged files refused, both commits captured without file grants")
 
-    artifact = deliver([PACKAGE])
+    artifact = deliver()
     squash = artifact["commit"]
     assert artifact["base"] == head and set(artifact["files"]) == {first, second}
     assert git(cache, "show", "-s", "--format=%P", squash) == head

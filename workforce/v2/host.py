@@ -68,6 +68,15 @@ def _checkout(home, sid, info, source):
                 or git(tree, "remote", "get-url", "origin") != "https://github.com/" + repo + ".git"
                 or git(tree, "remote", "get-url", "--push", "origin") != worktrees.BLOCKED):
             raise ValueError("Session repository changed. Start a new session.")
+        if source:
+            if source.get("current"):
+                ref = "refs/remotes/origin/" + source["branch"]
+                git(cache, "check-ref-format", ref)
+                if git(cache, "rev-parse", ref) != _valid_sha(source["base"]):
+                    raise ValueError("The project branch changed during refresh.")
+            else:
+                _, _, branch = _source(home, sid, repo, source)
+                git(cache, "config", "maestro.releaseRef", "refs/remotes/origin/" + branch)
         return tree
     if source:
         source = _source(home, sid, repo, source)
@@ -78,19 +87,17 @@ def _checkout(home, sid, info, source):
 
 
 def _artifact(tree):
-    """Return committed changes only. The hub validates grants before integration."""
+    """Return committed changes only. The hub checks repository identity and revision ancestry."""
     if not (tree / ".git").is_file():
         return None
     if git(tree, "status", "--porcelain", "--untracked-files=all"):
         raise ValueError("Commit or set aside uncommitted files before reporting done.")
-    refs = git(tree, "for-each-ref", "--format=%(objectname)", "refs/remotes/origin").splitlines()
-    if len(refs) != 1:
-        raise ValueError("Unable to verify the source baseline.")
-    base = _valid_sha(refs[0])
+    ref = git(tree, "config", "--get", "maestro.releaseRef")
+    git(tree, "check-ref-format", ref)
     tip = _valid_sha(git(tree, "rev-parse", "HEAD"))
+    base = _valid_sha(git(tree, "merge-base", ref, tip))
     if tip == base:
         return None
-    git(tree, "merge-base", "--is-ancestor", base, tip)
     ref = "refs/maestro/export/" + secrets.token_hex(16)
     # Git for Windows can overflow GIT_DIR when pack-objects inherits the
     # linked checkout's longer metadata path. Run packing from its bare cache.
@@ -195,12 +202,30 @@ class Host:
         if restore and not root.is_dir():
             raise ValueError("The session checkout is missing.")
         source = None
-        if info["repo"] and not root.exists():
-            source = await self.upstream(dict(action="source", session=sid))
+        if info["repo"] and not restore:
+            known = ref = ""
+            if root.exists():
+                await asyncio.to_thread(_checkout, self.home, sid, info, None)
+                try:
+                    ref = await asyncio.to_thread(git, root, "config", "--get", "maestro.releaseRef")
+                    await asyncio.to_thread(git, root, "check-ref-format", ref)
+                    known = await asyncio.to_thread(git, root, "rev-parse", "--verify", ref)
+                except ValueError:
+                    known = ref = ""  # First refresh of an older checkout.
+            try:
+                source = await self.upstream(dict(action="source", session=sid, known=known, ref=ref))
+            except PermissionError:
+                raise
+            except (ValueError, OSError):
+                if not root.exists():
+                    raise
+                info = dict(info, instructions=info["instructions"] +
+                            "\nSource refresh failed. Verify the current project branch before editing.")
         cwd = await asyncio.to_thread(_checkout, self.home, sid, info, source)
+        context = await asyncio.to_thread(worktrees.source_context, cwd) if info["repo"] else ""
         opts = info["options"]
         spec = SessionSpec(sid, info["agent"], room, host="paired", cwd=cwd, author=info["name"],
-                           instructions=info["instructions"], project=info["project"],
+                           instructions=info["instructions"] + context, project=info["project"],
                            provider=info["provider"], permission=opts.get("approval") or opts["permission"],
                            options=opts, model=info["model"], effort=info["effort"],api_tools=info.get("api_tools",[]))
         return self.tools.attach(spec)
@@ -264,7 +289,7 @@ class Host:
     async def invoke(self, session, turn, tool, arguments, call_id):
         await self.manager.wait_started(session, turn)
         payload = dict(action="tool", session=session.id, turn=turn, key=call_id, name=tool, args=arguments)
-        if tool == "report" and arguments.get("status") == "done":
+        if tool == "report" and arguments.get("status") == "done" and arguments.get("include_changes"):
             artifact = await asyncio.to_thread(_artifact, session.spec.cwd)
             if artifact:
                 payload["artifact"] = artifact

@@ -1,4 +1,4 @@
-"""Offline owner grant and Git integration. python -m v2.tests.grant_path /path/to/office.db"""
+"""Offline delegation and Leader-directed Git integration. python -m v2.tests.grant_path /path/to/office.db"""
 import asyncio
 from contextlib import closing
 import json
@@ -15,7 +15,7 @@ from network import agent_files, conversations, delivery, github_link, operation
 from ..base import SessionSpec
 from ..runtime import Runtime, available
 from ..worktrees import prepare
-from .worktree_delivery import PACKAGE, commit, copy_source, git
+from .worktree_delivery import commit, copy_source, git
 
 
 def state_of(path):
@@ -68,14 +68,10 @@ async def exercise(root, source):
                 return
             raise AssertionError("Unexpected authorization for " + op)
 
-        assignment = dict(to=worker["name"].swapcase(), task="Add the session modules",
-                          paths=[PACKAGE])
-        refused(leader, "assign", assignment)
-        grant = store.run("topic", dict(action="work", project=pid, id="general",
-                          state="Now", text=assignment["task"], paths=[PACKAGE]))
-        plan = grant["assignment"]
-        assignment.update(assignment=plan)
-        refused(leader, "assign", dict(assignment, paths=["workforce/network"]))
+        assignment = dict(to=worker["name"].swapcase(), task="Add the session modules")
+        plan = store.run("topic", dict(action="work", project=pid, id="general",
+                         state="Now", text=assignment["task"]))["assignment"]
+        assignment.update(assignment=plan, paths=["workforce/network"])
         refused(worker, "assign", assignment)
 
         def dispatch():
@@ -93,7 +89,7 @@ async def exercise(root, source):
         note = conversations.book(data)["rooms"][room][-1]
         assert note.get("reply_to") == message["ids"][0] and note["fabric_to"] == leader["id"]
         assert note.get("deliveries")=={leader["id"]:"waiting"} and not note.get("reply_requested")
-        print("PASS owner-only path grant, membership, cancellation and one-way Leader alert")
+        print("PASS delegation with advisory file notes, membership, cancellation and one-way Leader alert")
 
         receipts = []
         for name in ("host_files.py", "manager.py"):
@@ -101,9 +97,9 @@ async def exercise(root, source):
             store.run("v2_status", dict(message, status="answering", session=sid, turn=model.uid()))
             path = copy_source(tree, name)
             tip = commit(tree, path)
-            args = dict(assignment=job, status="done", summary="Added " + path)
+            args = dict(assignment=job, status="done", include_changes=True, summary="Added " + path)
             prepared = tool(worker, "report", args, prepare_report=True)
-            assert prepared["id"] == job and prepared["paths"] == [PACKAGE]
+            assert prepared["id"] == job and prepared["paths"] == assignment["paths"]
             refused(worker, "report", args)
             receipt = await runtime.capture(sid, job, args["summary"],receipt=_artifact(tree) if paired else None)
             assert receipt["session_tip"] == tip and receipt["base"] == baseline

@@ -70,13 +70,12 @@ def transition(s, op, d, library=None):
         if (job["agent"] != d["agent"] or job.get("session_id") != d["session"] or
                 job["project"] != d["project"] or job["state"] != "running" or
                 plan["state"] not in ("Active","Reviewing") or
-                project["status"] != "active" or governance.protected(project) or
-                not governance.scoped_writer(s,plan,job)):
-            raise PermissionError("This session has no write grant for that assignment.")
-        spec = dict(repo=governance.project_repo(project), paths=job["paths"])
+                project["status"] != "active" or not governance.project_worker(s,plan,job)):
+            raise PermissionError("Check the session, project repository and assigned worker.")
+        spec = dict(repo=governance.project_repo(project))
         if "artifact" in d:
             if d["grant"] != spec:
-                raise PermissionError("Grant changed before delivery.")
+                raise PermissionError("Repository changed before delivery.")
             job["artifact"] = d["artifact"]
             plan.pop("merge",None)
         return spec
@@ -484,6 +483,8 @@ class Runtime:
                     != delivery.cache(info["repo"]).resolve()):
                     raise
                 LOG.warning("Continuing from existing worktree while repository refresh is unavailable")
+                info = dict(info, instructions=info["instructions"] +
+                            "\nSource refresh failed. Verify the current project branch before editing.")
         spec = self.spec(room, info, sid, root)
         spec.session_id = await self.store.ensure(spec, reset=reset)
         return spec
@@ -494,9 +495,7 @@ class Runtime:
         opts = info["options"]
         instructions = info["instructions"]
         if info["repo"]:
-            instructions += ("\nThis checkout persists between turns. Fetching does not advance HEAD. "
-                             "Before development compare HEAD to the project release branch, preserve local work "
-                             "and fast-forward only when safe. Use the project delivery tool for publication.")
+            instructions += worktrees.source_context(root)
         browser_python = Path.home() / ".local/share/maestro-network-live/test-env/bin/python"
         if info["project"] and browser_python.is_file():
             instructions += (f"\nFor browser checks on this host, Python Playwright is available via {browser_python}. "
@@ -647,7 +646,7 @@ class Runtime:
                 return await asyncio.to_thread(self.hub.store.run, "v2_tool", dict(data,**extra))
             if tool == "report" and arguments["status"]=="done":
                 job = await apply(prepare_report=True)
-                if job.get("paths"):
+                if arguments.get("include_changes"):
                     await self.capture(sid,job["id"],arguments["summary"],receipt=receipt)
             from . import tool_policy
             if tool in tool_policy.API:
@@ -693,7 +692,7 @@ class Runtime:
             root = Path(binding["folder"])
             tip = await asyncio.to_thread(worktrees.git, root, "rev-parse", "HEAD")
             artifact = await asyncio.to_thread(delivery.session_artifact, root, grant["repo"], branch,
-                                               grant["paths"], summary, list(checks), job)
+                                               summary, list(checks), job)
             if tip != await asyncio.to_thread(worktrees.git,root,"rev-parse","HEAD"):
                 raise ValueError("The branch moved during delivery.")
         artifact.update(session=sid, session_tip=tip)

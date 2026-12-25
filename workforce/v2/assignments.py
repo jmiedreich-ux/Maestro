@@ -44,11 +44,6 @@ def _jobs(s, x):
     return leader_session.jobs(s, x)
 
 
-def _covers(roots, paths):
-    return all(any(path == root or path.startswith(root + "/") for root in roots)
-               for path in paths)
-
-
 def _commits(s, x):
     return [a["commit"] for a in leader_session.artifacts(s, x)]
 
@@ -150,9 +145,8 @@ def reporting_job(s, project, room, actor, args):
                and (j.get("room") or _room(x)) == room and j["project"] == p["id"]]
     check(len(matches) == 1, "Choose one of your active jobs in this conversation.")
     j = matches[0]
-    if j.get("paths") and args["status"] == "done":
-        check(not g.protected(p) and g.scoped_writer(s, x, j)
-              and j["repository"] == g.project_repo(p), "The source grant changed.")
+    if args["status"] == "done" and args.get("include_changes"):
+        check(g.project_worker(s, x, j), "Check the project repository and worker.")
     return j
 
 
@@ -179,10 +173,10 @@ def _report(s, p, room, actor, args):
         if not review["pending"]:
             x["state"] = "Active"
     else:
-        if status == "done" and j.get("paths"):
+        if status == "done" and (args.get("include_changes") or j.get("artifact")):
             art = j.get("artifact")
             check(art and art.get("session") == j.get("session_id") and art.get("session")
-                  and art["repo"] == j["repository"] and _covers(j["paths"], art["files"]),
+                  and art["repo"] == j["repository"] and g.project_worker(s, x, j),
                   "Capture the committed changes for this job before reporting completion.")
         # A submitted result ends this attempt. The assignment stays open for
         # the Leader, including when evidence is incomplete.
@@ -206,7 +200,6 @@ def _schedule(s, p, room, actor, tool, args, owner_message):
     check(owner and owner["author"] == "captain" and not owner.get("system")
           and not owner.get("catchup"), "This action requires an owner message in the current turn.")
     request = {"op": tool}
-    check("paths" not in args, "Only the owner can grant source paths through an assignment.")
     if tool != "start_sprint":
         when = args.get("when")
         if tool == "schedule":
@@ -290,22 +283,22 @@ def _assign(s, p, room, args):
     check(len(matches) == 1, "Choose one project worker by name or ID.")
     aid = matches[0]
     task = field(args, "task", 6000)
-    paths = delivery.validate_paths(args.get("paths", []))
+    paths = g.file_notes(args.get("paths", []))
     agent = _ready(s, aid)
     check(agent and aid in p["team"] and agent["enabled"] and model.can_execute(agent)
           and agent["runtime"] in ("Codex CLI", "Claude Code CLI","Qwen CLI"), "Choose an enabled project worker.")
-    if paths:
-        check(p.get("repo") and not g.protected(p) and (agent.get("local") or agent.get("host_id")),
-              "Choose an authorized development host.")
     if "assignment" in args:
         x = _plan(s, p, room, field(args, "assignment"))
-        check(x["state"] in ("Active", "Attention"), "Choose an active assignment.")
-        check(_covers(x["paths"], paths), "The assignment does not grant those paths.")
+        if x["state"] == "Reviewed" and x.get("merge_conflict"):
+            # The Leader can ask for a revised commit after a real Git conflict.
+            x.pop("leader_signoff", None)
+            x.pop("signed_commits", None)
+            x.pop("merge_conflict")
+        else:
+            check(x["state"] in ("Active", "Attention"), "Choose an active assignment.")
     else:
         plans = [x for x in operations.book(s)["plans"].values() if x["project"] == p["id"]
-                 and _room(x) == room and x["state"] in ("Active", "Attention")
-                 and _covers(x["paths"], paths)]
-        check(not paths or plans, "The requested paths need an approved grant in this conversation.")
+                 and _room(x) == room and x["state"] in ("Active", "Attention")]
         check(len(plans) <= 1, "More than one assignment matches. Specify its ID.")
         x = plans[0] if plans else g.plan(s, p, task, room=room)
     for j in _jobs(s, x):
@@ -315,13 +308,12 @@ def _assign(s, p, room, args):
     job["room"] = room
     job["leader_task"] = True
     g.register(s, x, job, 1, paths, {})
-    check(not paths or g.scoped_writer(s, x, job), "Outside authorized paths.")
     x.update(state="Active", reason="")
-    check(g.eligible(s, job), "Check the worker's model, availability and overlapping source paths.")
+    check(g.eligible(s, job), "Check the worker's model and availability.")
     _start(job)
     text = f"Assignment {x['id']} · Job {job['id']}\n{task}"
     if paths:
-        text += "\nApproved paths: " + ", ".join(paths)
+        text += "\nSuggested files: " + ", ".join(paths)
     return dict(assignment=x["id"], job=job["id"], dispatch=[_dispatch(aid, text, job["id"])])
 
 
@@ -403,9 +395,8 @@ def _delivery(s, p, room, actor, args):
         for job in _jobs(s, x):
             art = job.get("artifact")
             if art:
-                check(g.scoped_writer(s, x, job) and art["repo"] == g.project_repo(p)
-                      and _covers(job["paths"], art.get("delta_files", art["files"])),
-                      "Source grant or project repository changed.")
+                check(g.project_worker(s, x, job) and art["repo"] == g.project_repo(p),
+                      "The project repository or worker changed.")
         if target in ("local", "sprint"):
             x.pop("merge", None)
         else:
@@ -437,11 +428,15 @@ def finalize(s, event, result):
     if result.get("error"):
         for x in rows:
             x.update(state="Reviewed", reason=result["message"])
+            if result.get("conflicts"):
+                x["merge_conflict"] = result["conflicts"]
             issue_sync.queue(s, x, "delivery")
             x.pop("merge", None)
         if rows[0]["sprint"]:
             g.sprint(s, rows[0]["project"])["state"] = "Active"
     else:
+        for x in rows:
+            x.pop("merge_conflict", None)
         delivery.record(s, event, result)
     return {}
 

@@ -1,5 +1,13 @@
 # Workforce Server operations
 
+## Workforce Server 2.28.0
+
+Each agent has a separate checkout for its project session. On Linux and Windows the host refreshes the reference to the project branch. The agent checks the current revision, brings its own branch up to date and preserves unfinished edits. Refreshing never resets a working branch.
+
+The Leader can assign parallel work on the same file. File notes from older clients are suggestions. They have no effect on permissions or scheduling. Project membership, the project read-only switch, host identity and repository checks still apply.
+
+For code delivery, commit the changes and use `report` with `status=done` and `include_changes=true`. For a report without code, omit the flag. The Leader can see commits and files in `work_details`, sign off on revisions and choose the delivery target. Git combines compatible changes. If a merge conflicts, the Leader receives the affected filenames and can assign a correction, review it and retry.
+
 ## Workforce Server 2.27.0
 
 On desktop, open **Settings → Tool access** for workspace defaults, **Workforce → an agent → Settings → Tool access** for that agent across projects, or **Project settings → Tool access** to adjust a participant in one project. Search by action or tool name. Choose **Allow**, **Block** or **Inherit**, then save. A project choice takes precedence over the agent choice for project operations. Existing project exclusions remain in place.
@@ -231,7 +239,7 @@ The versioned role instructions live in handbooks.py. The Captain's workspace ha
 
 ## 3–4. Scope and scheduling
 
-Use Assignments → Plan work. Now creates a Leader task immediately. Next sprint waits for Captain start. Backlog stays unscheduled. A standalone “let’s implement that” in a project topic uses its objective, “add that to the next sprint” queues it and “put that in the backlog” defers it. A command is not general natural-language classification. Approve write paths for source work. Read-only requests cannot edit. Project restrictions still apply.
+Use Assignments → Plan work. Now creates a Leader task immediately. Next sprint waits for Captain start. Backlog stays unscheduled. A standalone “let’s implement that” in a project topic uses its objective, “add that to the next sprint” queues it and “put that in the backlog” defers it. A command is not general natural-language classification. The project read-only setting applies to the whole team.
 
 Start next sprint selects the scheduled set. Stop and report is the default. You can opt into one additional sprint or continue until the scheduled queue empties, and revoke continuation. Explicit immediate work can join an active sprint. Scope ends after assignment checks, independent sprint inputs, DEE review and any necessary integration. The sprint review goes to project chat.
 
@@ -243,15 +251,15 @@ Temporary model and effort requests must fit the configured allowlist, enabled w
 
 ## 7–9. Ownership and execution
 
-The server ranks eligible project members using ownership, continuity, component experience and role. A Captain override pins primary and optional secondary. The Leader may delegate approved work to any qualified project developer. The assignment grants temporary responsibility only for its permitted paths. Neither automatic nor manually pinned component owners change. A stale ownership-only hold can be resumed from the assignment, preserving the selected worker, prior evidence, configured limits and approval. The active clock restarts without adding attempts. A new failed source attempt goes back to the Leader within limits even after a reported investigation. One agent may run one assignment task per project at a time within configured cross-project limits. Different agents can work on disjoint portions of one assignment. Overlapping write paths on a repository wait. Worktrees isolate changes and a moving baseline or integration conflict stops delivery.
+Ownership guides the Leader when choosing a developer. A Captain override pins the primary and optional secondary owner. Delegating a task leaves those owners in place. An agent handles one assignment at a time in each project. Different agents can work in parallel on any part of the project.
 
 The MCL Engineer reports to the Director of Engineering Excellence, maintains Maestro.Components in its own project and protects existing consumer versions. The Director advises and reviews independently. Existing component pins take precedence.
 
 ## 10. Review and delivery
 
-For approved development on the AI Box, Codex works directly in an isolated source copy with workspace write permission. Claude uses its file editing tools. Inventory clients remain read-only. Each working copy belongs to one project, assignment, task, agent, approved path set and starting revision. A retry with the same identity reuses unfinished files. A different developer starts from the approved revision. The original work remains on disk. The server rejects unexpected paths, links, deletions, large files and unsafe changes before committing. The assignment clock is the hard stop. CLI activity renews the development idle window.
+Each agent works in an isolated Git checkout. See [source and merges](#workforce-server-2280).
 
-Verification checks Git whitespace and applicable syntax. A repository may supply .maestro/verify.sh in the approved base revision. The AI Box runs this check against the proposed and integrated trees with a read-only checkout at /src, scratch space in /tmp, no network and no user home. Write build output under /tmp. A syntax check is not evidence of a successful build, a Windows test or Narrator behavior. The Reviewer must receive evidence from the actual commit. Review packets are bounded excerpts. Integration verifies the parent and changed file list and runs checks again.
+Verification checks Git whitespace and applicable syntax. A repository may supply .maestro/verify.sh in the approved base revision. The AI Box runs this check against the proposed and integrated trees with a read-only checkout at /src, scratch space in /tmp, no network and no user home. Write build output under /tmp. A syntax check is not evidence of a successful build, a Windows test or Narrator behavior. The Reviewer must receive evidence from the actual commit. Review packets are bounded excerpts. Integration checks commit ancestry and runs the checks again.
 
 ## Team communication and recovery
 
@@ -349,7 +357,7 @@ CLI default omits the corresponding launch option. The host CLI, installed confi
 
 Codex settings cover the sandbox, approvals, workspace network, web search, subagents, shell, apps, hooks, profile and reasoning summaries. Claude Code settings cover permission mode, tool set, settings sources, MCP, skills, browser integration, unanswered prompts and API budget. Only use installed profiles and options supported by the selected model. Isolation for skill comparisons and host capability discovery remains separate.
 
-The server stores per-machine and per-agent values in workspace operations. Both adapters validate a typed set of options. Model, effort, credentials, project write paths, session identifiers and transport arguments are separate. An options change can start a fresh CLI session. Project handoffs and agent files remain available. User settings do not change running commands.
+The server stores per-machine and per-agent values in workspace operations. Both adapters validate a typed set of options. Model, effort, credentials, project repositories, session identifiers and transport arguments are separate. An options change can start a fresh CLI session. Project handoffs and agent files remain available. User settings do not change running commands.
 
 ### Project workspaces
 
@@ -362,14 +370,14 @@ Cloud task counts are for usage reporting only. Maestro does not stop an assignm
 
 ### Conversations and sprints
 
-General is the shared project room. A named conversation keeps a separate subject and its own history. Use Plan sprint here on a message or in the conversation menu to choose an objective, timing and optional write paths. Queued work stays queued until the Captain starts it. Work links back to the discussion and retains execution history. Assignment updates stay linked to the conversation.
+General is the shared project room. A named conversation keeps a separate subject and its own history. Use Plan sprint here on a message or in the conversation menu to choose an objective and timing. Queued work stays queued until the Captain starts it. Work links back to the discussion and retains execution history. Assignment updates stay linked to the conversation.
 
 Delete chat moves an inactive conversation to Recently deleted across devices. Restore it from the conversation menu in the same project or private context. General can be cleared but stays available. Finish active work and pending replies before deleting. This action does not erase execution records or backups.
 
 
 ### Leader availability
 
-Project delegation credits and refill actions have been retired. Task counts remain usage records. Provider billing and account quotas, configured models, authorized source paths and concurrency settings still apply.
+Project delegation credits and refill actions have been retired. Task counts remain usage records. Provider billing and account quotas, configured models, project read-only settings and concurrency settings still apply.
 
 A receipt confirms the action actually saved. For a live reply, open a direct conversation with a running local Codex agent. Project discussion and independent reviews retain their own records.
 
