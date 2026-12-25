@@ -1,5 +1,9 @@
 # Workforce Server operations
 
+## Workforce Server 2.24.3
+
+Architecture → Map shows every scanned component. Components without detected connections appear below the diagram. Arrows point to dependencies, and arrows at both ends mean each component references the other. Select a component to highlight its connections, follow a neighbor or open component details. The Connections list retains the underlying evidence. Intended designs remain separate from observed source.
+
 ## Workforce Server 2.24.2
 
 Work → Issues shows open and closed repository issues across stages. The badge counts open issues. Use Issues here to filter one stage. Issue details return to the originating issue list.

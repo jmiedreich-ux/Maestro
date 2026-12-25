@@ -397,43 +397,174 @@ window.experience=(()=>{
     const repo=githubDesk.repoOf(project);
     return ["github","release"].includes(m.origin)&&repo?'<a class="ar-file" target="_blank" rel="noopener noreferrer" href="https://github.com/jmiedreich-ux/'+encodeURIComponent(repo)+'/blob/'+encodeURIComponent(m.commit)+'/'+path.split("/").map(encodeURIComponent).join("/")+'">'+esc(path)+'</a>':body(path);
   }
+  // Keep both directions of a dependency on one line. Evidence stays separate below.
+  function mapLayout(parts,edges){
+    const neighbors=new Map(parts.map(p=>[p.name,new Set()]));
+    const pairs=new Map();
+    for(const e of edges){
+      if(!neighbors.has(e.source)||!neighbors.has(e.target)||e.source===e.target)continue;
+      neighbors.get(e.source).add(e.target);
+      neighbors.get(e.target).add(e.source);
+      const key=JSON.stringify([e.source,e.target].sort());
+      if(!pairs.has(key))pairs.set(key,{a:e.source,b:e.target,edges:[]});
+      pairs.get(key).edges.push(e);
+    }
+    const degree=p=>neighbors.get(p.name).size;
+    const separate=parts.filter(p=>!degree(p));
+    const remaining=parts.filter(degree).sort((a,b)=>degree(b)-degree(a)||b.count-a.count);
+    const nodes=[],links=[...pairs.values()];
+    // Keep each connected group together, placing its busiest part first.
+    const seen=new Set(),byName=new Map(parts.map(p=>[p.name,p]));
+    for(const root of remaining){
+      if(seen.has(root.name))continue;
+      const queue=[root];seen.add(root.name);
+      for(const p of queue){
+        nodes.push(p);
+        for(const name of neighbors.get(p.name))if(!seen.has(name)){
+          seen.add(name);queue.push(byName.get(name));
+        }
+      }
+    }
+    const small=nodes.length<=5,cols=small||phoneMap.matches?3:Math.min(5,Math.ceil(Math.sqrt(nodes.length)));
+    const rows=small?3:Math.ceil(nodes.length/cols);
+    const cells=[[1,1],[0,1],[2,1],[1,0],[1,2]];
+    // Opposite spokes should have as few links between them as possible.
+    if(small&&nodes.length>=4){
+      const outer=nodes.slice(1);
+      let best=Infinity;
+      for(let i=1;i<outer.length;i++){
+        const order=[outer[0],outer[i],...outer.slice(1).filter(p=>p!==outer[i])];
+        const score=[0,2].filter(k=>order[k+1]&&neighbors.get(order[k].name).has(order[k+1].name)).length;
+        if(score<best){best=score;nodes.splice(1,outer.length,...order);}
+      }
+    }
+    const scale=phoneMap.matches?2:1;
+    const width=cols*284,height=(rows*118+24)*scale;
+    const pos=new Map(nodes.map((p,i)=>{
+      const [col,row]=small?cells[i]:[i%cols,Math.floor(i/cols)];
+      return [p.name,{x:142+col*284,y:(64+row*118)*scale,index:i}];
+    }));
+    return {nodes,separate,links,width,height,pos,scale,small};
+  }
+  // Clip to the card edges. Route long spans through the gutters, outside intervening cards.
+  function wire(a,b,index,scale,small){
+    const dx=b.x-a.x,dy=b.y-a.y;
+    if(Math.abs(dx)<=284&&Math.abs(dy)<=118*scale){
+      const t=Math.min(101/Math.abs(dx),32*scale/Math.abs(dy));
+      return 'M'+(a.x+dx*t)+' '+(a.y+dy*t)+' L'+(b.x-dx*t)+' '+(b.y-dy*t);
+    }
+    const lane=index%5*4;
+    if(dy===0){
+      const y=a.y+(small?176:51+lane)*scale,side=Math.sign(dx)*70;
+      return 'M'+(a.x-side)+' '+(a.y+32*scale)+' V'+y+' H'+(b.x+side)+' V'+(b.y+32*scale);
+    }
+    if(dx===0){
+      const x=small?18:a.x-118-lane,side=Math.sign(dy)*16*scale;
+      return 'M'+(a.x-101)+' '+(a.y-side)+' H'+x+' V'+(b.y+side)+' H'+(b.x-101);
+    }
+    const x=a.x+Math.sign(dx)*(118+lane),y=b.y-Math.sign(dy)*(50+lane)*scale;
+    return 'M'+(a.x+Math.sign(dx)*101)+' '+a.y+' H'+x+' V'+y+' H'+b.x+' V'+(b.y-Math.sign(dy)*32*scale);
+  }
+  const phoneMap=matchMedia("(max-width:550px)");
+  phoneMap.addEventListener("change",()=>{
+    if(document.querySelector("#exp-view .ar-canvas")&&current?.components)redrawMap();
+  });
+  function redrawMap(){
+    const canvas=document.querySelector(".ar-canvas"),id=canvas?.dataset.lock;
+    cache=architecture(current);
+    window.livePatch(document.querySelector("#exp-view"),cache);
+    if(id)traceMap(document.querySelector(".ar-canvas"),id,true);
+  }
   function graph(m,intent){
     const all=intent?m.design?.parts||[]:m.components.filter(x=>x.count);
     if(!all.length)return workspaceUX.emptyCard(intent?"No design proposed yet":"No source parts verified",intent?"The project Leader can propose a design. Observed shows what the source confirms.":"Check scan details or choose another source.",intent?navArch("map","See observed map"):action("reload","Check again"));
-    const weight=c=>(c.affected?.length||0)+(c.depends?.length||0);
-    const nodes=[...all].sort((a,b)=>weight(b)-weight(a)||b.count-a.count).slice(0,7);
     const edges=intent?m.design.edges:m.proofs;
-    const coords=[[390,238],[390,47],[110,238],[670,238],[390,438],[110,438],[670,438]];
-    const pos=name=>coords[nodes.findIndex(x=>x.name===name)];
-    const lines=edges.filter(e=>pos(e.source)&&pos(e.target)).map((e,i)=>{
-      const [a,b]=pos(e.source),[x,y]=pos(e.target);
-      const ratio=Math.min(99/Math.abs(x-a),40/Math.abs(y-b));
-      const bend=(a===x&&Math.abs(b-y)>250?145:a!==x&&b===y&&Math.abs(x-a)>360?0:0);
-      const curve=(a===x&&bend?bend:0),lift=(a!==x&&b===y&&Math.abs(x-a)>360?135:0);
-      const end=[x-(x-a)*ratio+curve*ratio*1.65,y-(y-b)*ratio+lift*ratio*1.65];
-      const confirmed=!intent||e.confirmed;
-      return '<path marker-end="url(#tip)" '+(confirmed?'':'stroke-dasharray="6 6"')+' d="M'+a+' '+b+' Q'+((a+x)/2+curve)+' '+((b+y)/2+lift)+' '+end.join(" ")+'"><title>'+esc(e.source+" → "+e.target+" · "+(e.label||e.kind))+'</title></path>';
+    const {nodes,separate,links,width,height,pos,scale,small}=mapLayout(all,edges);
+    const counts=new Map();
+    for(const x of all)counts.set(partLabel(x.name),(counts.get(partLabel(x.name))||0)+1);
+    const label=x=>intent?x.name:counts.get(partLabel(x.name))>1?partLabel(x.name)+" · "+x.name.split("/")[0]:partLabel(x.name);
+    const info=x=>owners?agent(x.owner||m.components.find(c=>c.name===x.component)?.owner):x.purpose||x.count+(x.count===1?" file":" files");
+    const lines=links.map(({a,b,edges:refs},i)=>{
+      const from=pos.get(a),to=pos.get(b),both=refs.some(e=>e.source===b);
+      const dashed=intent&&refs.some(e=>!e.confirmed);
+      const d=wire(from,to,i,scale,small);
+      return '<g class="ar-wire" data-a="'+from.index+'" data-b="'+to.index+'"><title>'+esc(a+(both?" ↔ ":" → ")+b)+'</title>'+
+        '<path class="ar-under" d="'+d+'"/><path d="'+d+'" marker-end="url(#ar-tip)" '+(both?'marker-start="url(#ar-tip)" ':"")+(dashed?'stroke-dasharray="6 5"':"")+'/></g>';
     }).join("");
-    return '<div class="ar-canvas" data-scale="'+Math.round(zoom*10)+'" tabindex="0" aria-label="Scrollable architecture diagram"><div><svg viewBox="0 0 780 492" preserveAspectRatio="none" aria-hidden="true"><defs><marker id="tip" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8Z" fill="currentColor"/></marker></defs><g fill="none" stroke="currentColor" stroke-width="1.5">'+lines+'</g></svg>'+
-      nodes.map((x,i)=>'<a class="ar-node" href="#'+project.id+'/architecture/components/'+encodeURIComponent(x.component||x.name)+'" title="'+esc(x.name)+'">'+ico("layers")+'<div><b>'+esc(partLabel(x.name))+'</b><small>'+esc(owners?agent(x.owner):x.purpose||x.notes||x.count+" files")+'</small></div></a>').join("")+'</div></div>'+
-      '<div class="ar-tools"><small>'+nodes.length+' of '+all.length+' parts · Arrows point to dependencies</small>'+navArch("components","All parts ›")+action("zoom-out","−")+action("fit","Fit")+action("zoom-in","+")+action("owners",owners?"Show details":"Show owners")+'</div>'+
-      fold("Connections · "+edges.length,edges.map(e=>'<div class="ar-proof">'+esc(e.source+" → "+e.target)+'<small>'+esc((e.label||e.kind)+" · "+(intent&&!e.confirmed?"Not yet confirmed":"Confirmed by scan"))+'</small>'+(e.path?fileLink(m,e.path):"")+edgeAsk(e)+'</div>').join("")||body("No verified connections in this view."));
+    const cards=nodes.map((x,i)=>{
+      const {x:cx,y:cy}=pos.get(x.name);
+      return '<foreignObject x="'+(cx-99)+'" y="'+(cy-30*scale)+'" width="198" height="'+60*scale+'"><button xmlns="http://www.w3.org/1999/xhtml" type="button" class="ar-node" data-node="'+i+'" aria-pressed="false" title="'+esc(x.name)+'"><b>'+esc(label(x))+'</b><small>'+esc(info(x))+'</small></button></foreignObject>';
+    }).join("");
+    const help='<small>Choose a component to trace its connections. Arrows point to dependencies.'+(intent?' Dashed lines are unconfirmed.':'')+'</small>';
+    const traces=nodes.map((x,i)=>{
+      const related=out=>edges.filter(e=>(out?e.source:e.target)===x.name).map(e=>{
+        const other=pos.get(out?e.target:e.source);
+        return other?'<button type="button" data-trace="'+other.index+'">'+esc(label(nodes[other.index]))+'</button>':"";
+      }).join("");
+      return '<div data-trace-row="'+i+'" hidden><b>'+esc(label(x))+'</b>'+navArch("components","Component details",x.component||x.name)+
+        '<button type="button" data-trace="">Clear</button><div><span>'+(intent?"Outgoing":"Depends on")+'</span>'+(related(true)||"None shown")+'</div><div><span>'+(intent?"Incoming":"Used by")+'</span>'+(related(false)||"None shown")+'</div></div>';
+    }).join("");
+    const zoomButton=(op,text,title)=>'<button type="button" data-exp="'+op+'" title="'+title+'" aria-label="'+title+'">'+text+'</button>';
+    const controls='<div class="ar-map-tools"><b>'+all.length+' components · '+edges.length+' connections</b>'+action("owners",owners?"Show details":"Show owners")+
+      (nodes.length?zoomButton("zoom-out","−","Zoom out")+zoomButton("fit","Fit","Fit map to width")+zoomButton("zoom-in","+","Zoom in"):"")+'</div>';
+    const canvas=nodes.length?'<div class="ar-canvas" data-scale="'+Math.round(zoom*10)+'" tabindex="0" aria-label="Dependency map">'+
+      '<svg viewBox="0 0 '+width+' '+height+'" width="'+width+'" height="'+height+'" role="group" aria-label="Connected components">'+
+      '<defs><marker id="ar-tip" orient="auto-start-reverse" markerUnits="userSpaceOnUse" markerWidth="'+10*scale+'" markerHeight="'+10*scale+'" viewBox="0 0 10 10" refX="9" refY="5"><path d="M0 0L10 5L0 10Z"/></marker></defs>'+
+      lines+cards+'</svg></div><div class="ar-traces" aria-live="polite">'+help+traces+'</div>':"";
+    const other=separate.length?'<h3>'+(intent?"No proposed connections":"No detected connections")+' · '+separate.length+'</h3><div class="ar-separate">'+separate.map(x=>
+      '<a href="#'+project.id+'/architecture/components/'+encodeURIComponent(x.component||x.name)+'" title="'+esc(x.name)+'"><b>'+esc(label(x))+'</b><small>'+esc(info(x))+'</small></a>').join("")+'</div>':"";
+    return controls+canvas+other+
+      fold("Connections · "+edges.length,edges.map(e=>'<div class="ar-proof">'+esc(e.source+" → "+e.target)+'<small>'+esc((e.label||e.kind)+" · "+(intent&&!e.confirmed?"Not yet confirmed":"Confirmed by scan"))+'</small>'+(e.path?fileLink(m,e.path):"")+edgeAsk(e)+'</div>').join(""));
   }
+  function traceMap(canvas,id,lock=false){
+    if(lock)canvas.dataset.lock=id;
+    const related=new Set([id]);
+    canvas.querySelectorAll(".ar-wire").forEach(w=>{
+      const hit=id!==""&&(id===w.dataset.a||id===w.dataset.b);
+      if(hit){related.add(w.dataset.a);related.add(w.dataset.b);}
+      w.classList.toggle("ar-active",hit);
+      w.classList.toggle("ar-muted",id!==""&&!hit);
+    });
+    canvas.querySelectorAll(".ar-node").forEach(el=>{
+      el.setAttribute("aria-pressed",String(el.dataset.node===canvas.dataset.lock));
+      el.classList.toggle("ar-muted",id!==""&&!related.has(el.dataset.node));
+      el.classList.toggle("ar-active",el.dataset.node===id);
+    });
+    if(lock){
+      const panel=canvas.nextElementSibling;
+      panel.firstElementChild.hidden=id!=="";
+      panel.querySelectorAll("[data-trace-row]").forEach(el=>el.hidden=el.dataset.traceRow!==id);
+    }
+  }
+  for(const type of ["pointerover","pointerout","focusin","focusout"])document.addEventListener(type,e=>{
+    const node=e.target.closest(".ar-node");
+    if(!node||node.contains(e.relatedTarget))return;
+    const canvas=node.closest(".ar-canvas");
+    if(!canvas.dataset.lock)traceMap(canvas,type.endsWith("out")?"":node.dataset.node);
+  });
+  document.addEventListener("click",e=>{
+    const node=e.target.closest(".ar-node,[data-trace]");
+    if(!node)return;
+    const canvas=node.closest(".ar-page").querySelector(".ar-canvas");
+    const id=node.dataset.node??node.dataset.trace;
+    traceMap(canvas,canvas.dataset.lock===id?"":id,true);
+    if(node.hasAttribute('data-trace'))canvas.querySelector('[data-node="'+id+'"]')?.focus();
+  });
   function architecture(m){
     const mobile=matchMedia("(max-width:800px)").matches;
     const [,,view=mobile?"components":"map",id=""]=location.hash.split("/");
     let selected="";try{selected=decodeURIComponent(id);}catch{}
-    const choices=mobile?[["components","Parts"]]:[["map","Map"],["components","Components"]];
+    const choices=[["map","Map"],["components",mobile?"Parts":"Components"]];
     choices.push(["decisions","Decisions"],["changes","Changes"]);
     filter=selected;
-    const active=view==="intended"||view==="scan"?(mobile?"components":"map"):view;
+    const active=view==="intended"||view==="scan"?"map":view;
     const top='<header class="ar-head"><div><h2>Architecture</h2><small>How '+esc(project.name)+' fits together</small></div>'+panelChoice("view",choices,active)+'</header>';
     const sources=[...(m.release?[{id:"release",name:"Release · "+m.release}]:[]),...(m.tracked?[{id:"github",name:"Committed · "+m.tracked}]:[]),...m.sources.map(k=>({id:k,name:agent(k)+" · working copy"}))];
-    const pick='<div class="ar-tools">'+(active==="map"||active==="components"&&mobile?panelChoice("view",[["intended","Intended"],[mobile?"components":"map","Observed"]],view==="intended"?"intended":mobile?"components":"map"):"")+
+    const pick='<div class="ar-tools">'+(active==="map"?panelChoice("view",[["intended","Intended"],["map","Observed"]],view==="intended"?"intended":"map"):"")+
       (sources.length?select("origin","Source",sources,m.origin):"")+askButton("","map")+'</div>';
     if(active==="decisions")return '<section class="ar-page">'+top+choiceRows(m,selected)+'</section>';
     if(active==="changes")return '<section class="ar-page">'+top+pick+ranges(m,selected)+coverage(m)+'</section>';
-    const inner=(active==="components"||mobile)&&view!=="intended"?parts(m,selected):graph(m,view==="intended");
+    const inner=active==="components"?parts(m,selected):graph(m,view==="intended");
     return '<section class="ar-page">'+top+(!project.repo?workspaceUX.emptyCard("No repository linked yet","Link this project’s repository to start its first scan.",btn("edit","Link repository","pencil","primary",project.id)):
       pick+(!m.at?workspaceUX.emptyCard(m.scan.state==="Failed"?"Scan unavailable":"Waiting for first scan","The map will appear here when the source is available.",action("reload","Check again")):inner)+coverage(m))+'</section>';
   }
@@ -520,7 +651,9 @@ window.experience=(()=>{
     if(["zoom-in","zoom-out","fit","owners"].includes(op)){
       if(op==="owners")owners=!owners;
       else zoom=op==="fit"?1:Math.max(.8,Math.min(2,zoom+(op==="zoom-in"?.2:-.2)));
-      cache=architecture(current);window.livePatch(document.querySelector("#exp-view"),cache);return;
+      redrawMap();
+      if(op==="fit")document.querySelector(".ar-canvas")?.scrollTo(0,0);
+      return;
     }
     if(op==="refresh-map"){await api("baseline",{project:projectId,branch:current.scan.branch||current.tracked});load();return;}
     if(op==="baseline")return show("GitHub baseline",field("branch","Tracked branch · blank for repository default",current.tracked,false,true)+body("Read committed paths and file identities from the linked repository."),"Scan",d=>save("baseline",{project:projectId,...d}));
