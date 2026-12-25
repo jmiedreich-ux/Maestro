@@ -1,5 +1,9 @@
 # Workforce Server operations
 
+## Workforce Server 2.24.1
+
+Project pages share the Overview tab’s starting edge, including when the conversation sidebar is collapsed. The change is scoped to desktop project layouts.
+
 ## Workforce Server 2.24.0
 
 Architecture now contains Decisions, Changes, source and sprint comparisons, and Ask the Leader. Missing revision pairs are unknown. Proposals stay separate from accepted guidance. Specialist evidence reaches the Leader as project context. Questions open a private project conversation only on Send.

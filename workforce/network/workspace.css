@@ -740,8 +740,7 @@ html #modal.ux-drawer[open]{position:fixed;inset:0 0 0 auto;margin:0;width:min(5
  .ux-ready #view .ds-page{scrollbar-gutter:stable}
  html.ux-ready body:not(.ms-open):not(:has(.ds-layout,.tc-shell)) #view{max-width:var(--ux-width,1380px);margin-inline:auto}
  html.ux-ready:is([data-area=projects],[data-area=approvals],[data-area=activity],[data-area=machines]) #view{--ux-width:990px}
- .ux-ready #view .wf-profile,.ux-ready #view .ds-page:not(:has(.wk-lanes,.ux-columns,.gh-list)){max-width:990px;margin-inline:auto;width:100%}
- .ux-ready #view .ds-page:has(.ux-columns,.wk-lanes){max-width:1380px;margin-inline:auto;width:100%}
+ .ux-ready #view .wf-profile{max-width:990px;margin-inline:auto;width:100%}
 }
 
 html.ux-ready #ux-attention .ux-notices a{display:grid;grid-template-columns:minmax(0,1fr) 18px;gap:6px;padding:10px 14px;align-content:center}
@@ -918,3 +917,41 @@ html.ux-ready #view .tc-head .chat-work .dot{background:currentColor}
 .ar-table .work-source{width:auto}
 .ar-page .ar-tools label{flex-wrap:wrap}
 .ar-page .ar-tools label select{max-width:100%}
+
+/* The Overview label follows the sidebar toggle. Share that same inset
+   across desktop project pages, including the two custom page shells. */
+@media(min-width:801px){
+  .ds-layout[data-project] .ds-center{
+    --tab-pad:14px;
+    --tab-toggle:34px;
+    --tab-gap:clamp(10px,1.15vw,19px);
+    --project-top:20px;
+  }
+  .ds-center>:is(.ds-tabs,.ds-page,.tc-shell,#ms-desk){
+    --project-start:calc(var(--tab-pad) + var(--tab-toggle) + var(--tab-gap) + 2px);
+  }
+  @container(max-width:650px){
+    .ds-center>:is(.ds-tabs,.ds-page,.tc-shell,#ms-desk){--tab-pad:5px;--tab-toggle:27px}
+  }
+  .ux-ready #view .ds-center .wk-project.ds-tabs{padding-inline-start:var(--tab-pad);column-gap:var(--tab-gap)}
+  .ds-center .ds-tabs button.ds-icon:first-child{width:var(--tab-toggle)}
+  .ux-ready #view .ds-center .ds-page{
+    width:100%;margin-inline:0;max-width:none;padding-inline-start:var(--project-start);padding-top:var(--project-top)
+  }
+  .ds-center .ds-page :is(.ar-page,.work-unified,.ux-columns,.ux-over,.ux-needs){max-width:1320px;margin-inline:0 auto}
+  .ds-center .ds-page :is(.ux-over,.ar-head){padding:0;height:auto;align-items:flex-start}
+  .ds-center .ds-page .ux-over{justify-content:flex-start;align-items:center}
+  .ux-ready #view .ds-center .ds-page:has(>.panel:first-child){
+    padding-inline-start:calc(var(--project-start) - 20px);padding-top:4px
+  }
+  .ds-center #ms-desk .ms-index{padding-inline-start:calc(var(--project-start) - 10px);padding-top:var(--project-top)}
+  .ds-center #ms-desk .ms-index h1{padding:0 0 16px 10px}
+  .ds-center #ms-desk:not(.ms-machine){grid-template-columns:calc(175px + var(--project-start)) minmax(0,1fr)}
+  html.ux-ready #view .ds-center .tc-shell[data-kind] .tc-chat{
+    --inset:var(--project-start);
+    --column:min(720px,calc(100cqi - var(--inset) - 24px))
+  }
+  html.ux-ready #view .ds-center .tc-shell[data-kind] .tc-chat .tc-head{padding-top:var(--project-top);padding-bottom:10px}
+  html.ux-ready #view .ds-center .tc-shell[data-kind] #tc-log{padding-inline-start:var(--project-start)}
+  html.ux-ready #view .ds-center .tc-shell[data-kind] :is(#tc-form,#tc-reply){margin-inline:var(--project-start) auto;align-self:flex-start}
+}
