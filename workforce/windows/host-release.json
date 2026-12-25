@@ -1,5 +1,5 @@
 {
-  "version": "0.10.0",
+  "version": "0.10.1",
   "sha256": {
     "v2/__init__.py": "2a0b596e0487bc7f203b8c6843a2956ad027cb235aa51a5c99d4e01639d14ede",
     "v2/base.py": "37a52760111940400bd69e4a71f7fbb9ffc2a2b5bdb1eceb447cbc3a01322514",
@@ -9,13 +9,13 @@
     "v2/link.py": "1a327001e3de0348acea803cd845acb802df60e3018754b204eafedc92f5c3dc",
     "v2/desktop.py": "ab0f67e6c77888ce8981c5ea39c77756e53cdc3c886d7817c41a24c960df5505",
     "v2/codex.py": "e9d064a630fcf7a9b9ce3fbb902f92700541c413c0a1177850f2b5bd3cf9dd3f",
-    "v2/claude.py": "692223786a202c6bdffc4f8a9a1025a05f1b3ea20a0afc38bb4857b089e5b7f2",
+    "v2/claude.py": "a86a80d2818ba4daa6b69f7154777f23d44aae43f96efc17eaaafb5a61835072",
     "v2/decisions.py": "4583460c1431c82b58cd94610e5c33b6122e767f6f5dce2a4c6f52651e3fefcd",
     "v2/host_files.py": "92098d0bc1b3e6abee9b34d3c871982ebf622bb6f26bb8fe6595ada126a6d4da",
-    "v2/worktrees.py": "0acd18a4d5afbf161771efefebda483cf3a29cbec657c183498703e88bec102f",
+    "v2/worktrees.py": "35599070866cb9eb4d90268f01049d6e15ddcbac0030470b2f2128547303fa7d",
     "v2/versions.py": "0a88bbf1d2cf343e601e9a1ec04faf4b6e3e3f922496e5d0822a1bc15d8b4d48",
     "v2/qwen.py": "276f49f5287e22c979d56a35d9359508e919b8941ef147e71123a0e2c8b81328",
-    "companion.py": "71d58a2db2d756f27c108972ce78d4383cd99061a76614420efcb53043406b46",
+    "companion.py": "8f82b5ef43fd6a69e16d4b8aa334aff93b423d7c734a7b24c241d449e11edb6e",
     "requirements.txt": "9f4aec1bb7b71ad6dc8aa91a18d79e860a4fd9faa59486ebf54c0d25d5f57a6e"
   }
 }

@@ -464,4 +464,5 @@ def probe(folder, route, executable):
             return "Test failed. Check the model and account."
         finally:
             await agent.close()
-    return asyncio.run(check())
+    from engines import run_background
+    return run_background(check())

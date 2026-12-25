@@ -22,7 +22,8 @@ def component(value):
 
 def git(root, *args):
     proc = subprocess.run(["git", "-c", "core.hooksPath=" + os.devnull, *args], cwd=root,
-                          capture_output=True, env={**os.environ, "GIT_TERMINAL_PROMPT":"0"})
+                          capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                          env={**os.environ, "GIT_TERMINAL_PROMPT":"0"})
     if proc.returncode:
         raise ValueError("Git could not " + args[0] + " in this checkout.")
     return proc.stdout.decode("utf8").strip()
@@ -120,7 +121,8 @@ def details():
             continue
         try:
             def probe(*args):
-                return subprocess.run([*engines.executable(path),*args], capture_output=True, env=env, timeout=8)
+                return subprocess.run([*engines.executable(path),*args], capture_output=True, env=env, timeout=8,
+                                      creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             res = probe("--version")
             if not res.returncode:
                 tools[label] = (res.stdout or res.stderr).decode(errors="replace").splitlines()[0][:100]

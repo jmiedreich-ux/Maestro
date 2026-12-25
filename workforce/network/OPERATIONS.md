@@ -1,5 +1,9 @@
 # Workforce Server operations
 
+## Workforce Server 2.25.3
+
+Install the paired 0.10.1 update from Machines while the Windows desktop is signed in. Wait for the service and companion to check in. Verify that project workspaces still report revisions and that background checks and Claude sessions no longer open terminal windows. User-initiated terminal sessions remain interactive.
+
 ## Workforce Server 2.25.2
 
 In a project’s **General** conversation, choose `@everyone` from the mention list or type it to request replies from all enabled project and workspace chat agents. Each reply stays in General or the original thread. Select the reply count to see who responded, who is still working and which requests failed.

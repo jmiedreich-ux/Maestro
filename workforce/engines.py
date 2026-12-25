@@ -11,6 +11,25 @@ LEVELS = {
 }
 
 
+def run_background(task):
+    """Run a worker or companion loop without allocating Windows console windows."""
+    import asyncio
+    if os.name != "nt":
+        return asyncio.run(task)
+
+    # Claude's SDK uses AnyIO, which passes creationflags=0 to the current
+    # loop. Keep this local to Maestro's background loop, including SDK resumes.
+    class BackgroundLoop(asyncio.ProactorEventLoop):
+        async def subprocess_exec(self, *args, **kwargs):
+            flags = kwargs.get("creationflags", 0)
+            if not flags & (subprocess.CREATE_NEW_CONSOLE | subprocess.DETACHED_PROCESS):
+                kwargs["creationflags"] = flags | subprocess.CREATE_NO_WINDOW
+            return await super().subprocess_exec(*args, **kwargs)
+
+    with asyncio.Runner(loop_factory=BackgroundLoop) as runner:
+        return runner.run(task)
+
+
 def discover():
     directories = [
         Path.home() / ".local" / "bin",
@@ -200,7 +219,7 @@ def command(route, tools, options=None):
 
 
 def qwen_probe(folder, route, path):
-    import asyncio, uuid
+    import uuid
     from v2.base import SessionSpec
     from v2.qwen import Qwen
 
@@ -220,7 +239,7 @@ def qwen_probe(folder, route, path):
             return "Test failed. Check the local Qwen endpoint and model."
         finally:
             await adapter.close()
-    return asyncio.run(run())
+    return run_background(run())
 
 
 def probe(route, tools, live=False):
@@ -236,6 +255,7 @@ def probe(route, tools, live=False):
                 cwd=tmp,
                 timeout=limit,
                 shell=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
 
         try:

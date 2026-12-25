@@ -215,7 +215,8 @@ def run_cli(config, root, context, beat):
             inp.write(payload)
             inp.seek(0)
             proc = subprocess.Popen(
-                argv, cwd=root, env=env, stdin=inp, stdout=out, stderr=err, shell=False
+                argv, cwd=root, env=env, stdin=inp, stdout=out, stderr=err, shell=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             start = last = time.monotonic()
             try:
@@ -791,7 +792,6 @@ async def desktop_sessions(client, folder, stop):
 
 
 def desktop_service(client, cfg, stop):
-    import asyncio
     import logging
     import re
     name = cfg.get("service", "")
@@ -801,7 +801,7 @@ def desktop_service(client, cfg, stop):
     while not stop.is_set():
         try:
             if folder.is_dir() and folder.resolve() == folder:
-                asyncio.run(desktop_sessions(client, folder, stop))
+                engines.run_background(desktop_sessions(client, folder, stop))
         except ImportError:
             logging.warning("Desktop session support requires the updated runtime package.")
             return

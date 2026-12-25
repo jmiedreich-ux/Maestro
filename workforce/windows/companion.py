@@ -251,16 +251,18 @@ def prepare(update):
         env=exe.parents[1]
         if env.resolve()!=env:
             raise ValueError("Unexpected dependency directory.")
-        subprocess.run([sys.executable,"-I","-m","venv",str(env)],check=True,timeout=120)
+        subprocess.run([sys.executable,"-I","-m","venv",str(env)],check=True,timeout=120,
+                       creationflags=subprocess.CREATE_NO_WINDOW)
         subprocess.run([str(exe),"-I","-m","pip","--isolated","install","--disable-pip-version-check",
                         "--only-binary=:all:","--no-input","-r",str(path/"requirements.txt")],
-                       cwd=path,check=True,timeout=300)
+                       cwd=path,check=True,timeout=300,creationflags=subprocess.CREATE_NO_WINDOW)
     test=("import importlib.metadata as md, pathlib, claude_agent_sdk, releases, worker; "
           "from v2.host import Host; from v2.desktop import Companion; "
           "requirements=pathlib.Path('requirements.txt').read_text().splitlines(); "
           "assert all(md.version(k)==v for k,v in (line.split('==') for line in requirements if line.strip())); "
           "releases.verify_host(); releases.published()")
-    subprocess.run([str(exe),"-B","-c",test],cwd=src,check=True,timeout=60)
+    subprocess.run([str(exe),"-B","-c",test],cwd=src,check=True,timeout=60,
+                   creationflags=subprocess.CREATE_NO_WINDOW)
     return pair
 
 
@@ -290,7 +292,8 @@ def supervise_child(service):
         try:
             python,src=executable(active)
             env=dict(os.environ,MAESTRO_COMPANION_HOME=str(HOME),MAESTRO_BASE_PYTHON=sys.executable)
-            code=subprocess.call([str(python),"-B",str(src/"companion.py"),service,"--child"],cwd=src,env=env)
+            code=subprocess.call([str(python),"-B",str(src/"companion.py"),service,"--child"],cwd=src,env=env,
+                                 creationflags=subprocess.CREATE_NO_WINDOW)
         except (ValueError, OSError):
             code=1
         if code==42:
@@ -429,7 +432,7 @@ def serve(service):
         os.environ["PATH"] = str(candidates[0].parent) + os.pathsep + os.environ["PATH"]
     code=0
     try:
-        asyncio.run(sessions(folder))
+        engines.run_background(sessions(folder))
     except* Switch:
         code=42
     return code

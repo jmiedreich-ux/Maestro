@@ -1,5 +1,9 @@
 # Maestro V2 sprint delivery
 
+## Workforce Server 2.25.3
+
+[Windows Runtime and Desktop Companion 0.10.1](OPERATIONS.md#workforce-server-2253) prevent console windows from appearing during background Git checks and Claude session starts and resumes.
+
 ## Workforce Server 2.25.2
 
 [General mentions](OPERATIONS.md#workforce-server-2252) now include `@everyone`. Each project and workspace agent in the conversation gets one reply request. Expand the count under the message to see each agent’s status.

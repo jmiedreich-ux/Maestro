@@ -1,4 +1,4 @@
-# Maestro Workforce Server 2.25.2
+# Maestro Workforce Server 2.25.3
 
 [Reconnect AI providers from your phone](network/OPERATIONS.md#workforce-server-2250) in **More → Machines → AI Providers**.
 
