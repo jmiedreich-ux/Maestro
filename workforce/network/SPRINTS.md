@@ -1,5 +1,9 @@
 # Maestro V2 sprint delivery
 
+## Workforce Server 2.24.4
+
+Project Leader direct chats can list project work and queue backlog items. The session project must match the room. Channel-only dispatch and sprint operations remain unchanged.
+
 ## Workforce Server 2.24.3
 
 Architecture → Map shows every scanned component. Components without detected connections appear below the diagram. Arrows point to dependencies, and arrows at both ends mean each component references the other. Select a component to highlight its connections, follow a neighbor or open component details. The Connections list retains the underlying evidence. Intended designs remain separate from observed source.

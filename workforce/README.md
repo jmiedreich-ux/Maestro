@@ -1,4 +1,4 @@
-# Maestro Workforce Server 2.24.3
+# Maestro Workforce Server 2.24.4
 
 ## Pick up work
 
@@ -27,6 +27,8 @@ A setting lives with its owner. Choose **Settings** for the workspace, open a pr
 **Required** is an instruction every applicable agent receives. **Recommended** gives a default approach. **Reference** supplies background. Maestro enforces the structured work settings in software. The agent interprets the written instructions. The versioned Maestro mission and five principles come with the product, remain read-only and apply to every agent and Help with AI request.
 
 ## Work and project conversations
+
+In a project’s direct chat with the Leader, ask to list project work or add one or several items to Backlog. This saves the objectives in project Work without starting a sprint. Use a project channel for execution and reviews.
 
 In **General**, choose [AI Topics](network/COMMUNICATIONS.md#reading-general) to read related messages together. Resolved discussions fold into short summaries and move to **History** after 48 quiet hours. Discussions you follow and decisions that need you stay visible.
 

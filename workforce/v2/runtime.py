@@ -505,7 +505,8 @@ class Runtime:
         sid = session.id
         binding = await self.store.lookup(sid)
         if (binding["closed"] or binding["agent"]!=session.spec.agent_id or
-                binding["room"]!=session.spec.room_id or not session.adapter or
+                binding["room"]!=session.spec.room_id or binding["project"]!=session.spec.project or
+                not session.adapter or
                 session.adapter.turn_id!=turn or not turn):
             raise PermissionError
         return await self.apply_call(sid,binding,turn,tool,arguments,call_id,list(session.active))
@@ -519,7 +520,8 @@ class Runtime:
                 raise ValueError("This call was already received. Check the assignment before retrying.")
             return prior
         try:
-            data = dict(room=binding["room"],agent=binding["agent"],tool=tool,args=arguments,
+            data = dict(room=binding["room"],agent=binding["agent"],project=binding["project"],
+                        tool=tool,args=arguments,
                         session=sid, turn=turn, ids=list(ids))
             async def apply(**extra):
                 return await asyncio.to_thread(self.hub.store.run, "v2_tool", dict(data,**extra))

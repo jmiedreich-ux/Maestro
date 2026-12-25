@@ -140,7 +140,8 @@ def tool(s, library, d):
         return b"".join(base64.b64decode(library.call(s,aid,"get",dict(id=args["id"],index=i))["body"])
                        for i in range(len(info["parts"]))).decode("utf8",errors="replace")
     from . import assignments
-    check(p and room.startswith("channel."),"Use this tool in a project conversation.")
+    # The roster resolves the room. A session binding can confirm its project, never supply one.
+    check(p and d.get("project", p["id"]) == p["id"], "Use this tool in a project conversation.")
     if d.get("prepare_report"):
         return assignments.reporting_job(s,p,room,aid,args)
     if op in ("schedule","schedule_many","start_sprint","defer"):

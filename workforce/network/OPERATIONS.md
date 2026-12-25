@@ -1,5 +1,11 @@
 # Workforce Server operations
 
+## Workforce Server 2.24.4
+
+Open a project and message its Leader to list work or add items to Backlog. Scheduling requires a Captain message in that turn. Workspace chat has no project scope. The Leader can see the saved objectives under Work without posting private chat messages to the team.
+
+For a recorded backlog batch, run `python -m v2.tests.project_backlog PATH_TO_HUB` from workforce on an idle server. The check reads the source databases in read-only mode and exercises the request in a temporary hub.
+
 ## Workforce Server 2.24.3
 
 Architecture → Map shows every scanned component. Components without detected connections appear below the diagram. Arrows point to dependencies, and arrows at both ends mean each component references the other. Select a component to highlight its connections, follow a neighbor or open component details. The Connections list retains the underlying evidence. Intended designs remain separate from observed source.

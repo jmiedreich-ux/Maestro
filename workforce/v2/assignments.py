@@ -7,11 +7,27 @@ from network import acceptance, authority, delivery, governance as g, leader_ses
 from network import conversations, issue_sync
 
 
-def _project(s, project, room, actor):
+def _project(s, project, room, actor, tool=None, args=None):
     pid = project["id"] if isinstance(project, dict) else project
     kind, p, _ = conversations.scope(s, room, True)
-    check(kind == "channel" and p and p["id"] == pid and p["status"] == "active",
+    check(p and p["id"] == pid and p["status"] == "active",
           "Choose an active project conversation.")
+    if kind == "dm":
+        from .team_tools import _validate
+
+        check(authority.leader_direct(s, p, room, actor),
+              "Use the project's direct chat with its Leader.")
+        # Execution and review dispatch require a team channel. Validate the whole
+        # batch before the first item can reach the scheduling transaction.
+        check(tool in ("list_work", "schedule", "schedule_many"),
+              "Use a project channel for this action.")
+        _validate(tool, args)
+        if tool != "list_work":
+            items = args["items"] if tool == "schedule_many" else [args]
+            check(all(item["when"] == "backlog" for item in items),
+                  "Only backlog items can be scheduled in a direct chat.")
+    else:
+        check(kind == "channel", "Use this tool in a project conversation.")
     if actor not in ("reviewer", "librarian", "dee"):
         check(actor in p["team"] and s["agents"].get(actor, {}).get("enabled"),
               "Project membership changed.")
@@ -426,7 +442,7 @@ def finalize(s, event, result):
 
 def apply(s, project, room, actor, tool, args, owner_message=None):
     """Return delivery work and messages for the caller to send after commit."""
-    p = _project(s, project, room, actor)
+    p = _project(s, project, room, actor, tool, args)
     work = operations.book(s)
     if tool == "list_work":
         rows = [dict(id=x["id"], task=x["task"], state=x["state"], sprint=x["sprint"],

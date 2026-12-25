@@ -131,6 +131,16 @@ def settle_sprint(trial, p, x, previous):
         g.complete(trial, remaining[0])
 
 
+def leader_direct(s, p, room, actor):
+    """Only the current project Leader's own scoped DM can carry backlog requests."""
+    agent = s["agents"].get(actor, {})
+    return bool(
+        p and p["id"] != "all" and room == f"dm.{p['id']}.{actor}"
+        and actor == p["lead"] and actor in p["team"]
+        and agent.get("enabled") and agent.get("role") == "Leader"
+    )
+
+
 def apply(s, p, r, m, actor, request):
     """Validate capability, sender, scope and revision before committing any side effect."""
     from . import governance as g, leader_session as session, settings_files as settings
@@ -140,9 +150,15 @@ def apply(s, p, r, m, actor, request):
         and set(request) <= {"op", "assignment", "objective", "when", "close"},
         "Invalid project operation.",
     )
+    direct_backlog = (
+        leader_direct(s, p, r, actor)
+        and request.get("op") == "schedule" and request.get("when") == "Backlog"
+        and not request.get("close") and not m.get("informational") and not m.get("catchup")
+        and m in s["_talk"]["rooms"].get(r, [])
+    )
     check(
         p
-        and r.startswith("channel." + p["id"] + ".")
+        and (direct_backlog or r.startswith("channel." + p["id"] + "."))
         and actor == p["lead"]
         and m["author"] == "captain"
         and (m["target"] == actor or actor in m.get("deliveries",{}))
