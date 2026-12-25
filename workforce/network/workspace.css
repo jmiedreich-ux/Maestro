@@ -955,3 +955,19 @@ html.ux-ready #view .tc-head .chat-work .dot{background:currentColor}
   html.ux-ready #view .ds-center .tc-shell[data-kind] #tc-log{padding-inline-start:var(--project-start)}
   html.ux-ready #view .ds-center .tc-shell[data-kind] :is(#tc-form,#tc-reply){margin-inline:var(--project-start) auto;align-self:flex-start}
 }
+
+/* Keep the issue number, stage and actions within reach on narrow screens. */
+@container(max-width:720px){
+  .work-unified:is([data-view=issues],[data-view=closed]) .work-table{
+    overflow:visible;
+    & table,& tbody{display:block;min-width:0}
+    & thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+    & tr{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;gap:6px 8px;align-items:center;padding:10px 12px}
+    & tr+tr{border-top:1px solid var(--border)}
+    & td{padding:0;border:0;min-width:0}
+    & td:first-child{grid-column:1/4;width:auto;overflow-wrap:anywhere}
+    & td:nth-child(4){overflow:hidden;text-overflow:ellipsis;font-size:12px;color:var(--muted)}
+    & td:nth-child(5){display:none}
+    & td:last-child{grid-column:4;grid-row:1/3}
+  }
+}

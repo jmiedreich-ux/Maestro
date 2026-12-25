@@ -1,5 +1,9 @@
 # Maestro V2 sprint delivery
 
+## Workforce Server 2.24.2
+
+Work → Issues shows open and closed repository issues across stages. The badge counts open issues. Use Issues here to filter one stage. Issue details return to the originating issue list.
+
 ## Workforce Server 2.24.1
 
 Project pages share the Overview tab’s starting edge, including when the conversation sidebar is collapsed. The change is scoped to desktop project layouts.

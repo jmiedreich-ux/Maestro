@@ -1,6 +1,6 @@
 // Each assignment appears once. Jobs are attempts inside an assignment, never additional scope.
 window.workDesk=(()=>{
-  const scopes={backlog:"Backlog",next:"Next sprint",now:"Current",history:"History"};
+  const scopes={backlog:"Backlog",next:"Next sprint",now:"Current",history:"History",issues:"Open issues",closed:"Closed issues"};
   const pending={next:"Next sprint",backlog:"Backlog"};
   const prefs=new Map(),searches=new Map();
   const query=p=>searches.get(p.id)||"";
@@ -139,6 +139,7 @@ window.workDesk=(()=>{
   // Merge assignments with issue records at read time. A repository lookup never creates work.
   const stages={now:"Current",next:"Next sprint",backlog:"Backlog",history:"Done"};
   const caches=new Map();
+  const issueView=tab=>tab==="issues"||tab==="closed";
   const stage=()=>scope()==="queue"?"now":scope();
   const filters=p=>view(p,"unified");
   const feedKey=p=>p.id+"|"+p.repo;
@@ -166,7 +167,7 @@ window.workDesk=(()=>{
       if(route===p.id&&document.querySelector(".work-unified"))paint();
     }
     read("open");
-    if(stage()==="history"||query(p).trim())read("closed");
+    if(stage()==="history"||stage()==="closed"||stage()!=="issues"&&query(p).trim())read("closed");
     return f;
   }
   setInterval(()=>{
@@ -207,6 +208,8 @@ window.workDesk=(()=>{
   function rowMenu(p,r){
     const {x,i,key,tab}=r;
     let html=link(r.href,"Open","");
+    if(r.issueView&&x)html+=link(url(x),"View work","");
+    if(r.issueView&&i.state==="closed")return pop("Actions for "+r.title,"•••",html+(p.status==="active"?ctl("reopen","Reopen issue",key):""),key);
     if(p.status==="active"){
       if(tab!=="history"&&(!x||pending[tab]||["Active","Reviewing","Attention"].includes(x.state))){
         for(const dest of ["now","next","backlog"])if(dest!==tab)html+=ctl("move-"+dest,"Move to "+stages[dest],key);
@@ -218,17 +221,17 @@ window.workDesk=(()=>{
   }
   function item(p,r,v){
     const {x,n,tag,tab,title,owner,at,key}=r;
-    const label=tab==="backlog"?"Not scheduled":tab==="next"?"Planned":tab==="history"?(x?"Complete":"Closed"):status(x);
+    const label=tab==="now"?status(x):tab==="history"&&!x?"Closed":r.issueView?stages[tab]:tab==="backlog"?"Not scheduled":tab==="next"?"Planned":"Complete";
     const warn=tab==="now"&&(workspaceUX.attempt(x)==="Stopped"?"Last attempt stopped":label==="Blocked"?"Blocked":"");
     const tone=warn&&label==="Blocked"?"amber":tab==="now"?"blue":tab==="history"&&x?"green":"grey";
-    const full=title.replace(/github/ig,"repository");
+    const full=r.issueView?title:title.replace(/github/ig,"repository");
     const subject=(x?.display_title||workspaceUX.subject(full)).replace(/github/ig,"repository");
     const words=subject.replace(/…$|\.{3}$/,"").trim().split(/\s+/);
     if(words.length<3)words.push(...(words.length===1?["work","item"]:["update"]));
     const short=words.slice(0,7).join(" ")+(words.length>7||/…$|\.{3}$/.test(subject)?"…":"");
     const time=at?new Date(at).toLocaleDateString(undefined,{month:"short",day:"numeric"}):"—";
-    const pick=v.selecting&&bulkEligible(r)?'<input type="checkbox" data-work-pick="'+esc(key)+'" aria-label="Select '+esc(short)+'" '+(v.picks.has(key)?"checked":"")+'>':"";
-    return workspaceUX.listRow({key,title:'<div>'+pick+'<a title="'+esc(full)+'" href="'+esc(r.href)+'">'+esc(short)+'</a></div>'+(warn?workspaceUX.warning(warn):""),
+    const pick=v.selecting&&bulkEligible(r)?'<input type="checkbox" data-work-pick="'+esc(key)+'" aria-label="Select '+esc(r.issueView?title:short)+'" '+(v.picks.has(key)?"checked":"")+'>':"";
+    return workspaceUX.listRow({key,title:'<div>'+pick+'<a title="'+esc(full)+'" href="'+esc(r.href)+'">'+esc(r.issueView?title:short)+'</a></div>'+(warn?workspaceUX.warning(warn):""),
       source:tag,status:workspaceUX.statusPill(label,tone),owner,date:time,action:rowMenu(p,r)});
   }
   function table(p,items,v,key){
@@ -238,12 +241,24 @@ window.workDesk=(()=>{
     return '<div class="work-table" data-stable="table-'+esc(key)+'"><table><thead><tr><th>Item</th><th>Source</th><th>Status</th><th>Owner</th><th>Updated</th><th aria-label="Actions"></th></tr></thead><tbody>'+body+'</tbody></table>'+
       (items.length>limit?ctl("more","Show "+Math.min(items.length-limit,10)+" more",key,"work-more"):"")+'</div>';
   }
-  const bulkEligible=r=>!!pending[r.tab]&&(r.i?.state==="open"||!!r.x);
+  const bulkEligible=r=>(!r.issueView||r.i.state==="open")&&!!pending[r.tab]&&(r.i?.state==="open"||!!r.x);
   function listData(p){
     const v=filters(p),tab=stage(),f=feed(p),q=query(p).toLowerCase().trim();
     v.source??="all";v.limits??={};
-    const all=makeRows(p,f),matches=all.filter(r=>(v.source==="all"||v.source===r.source)&&
-      (!q||[r.title,r.i?.title,r.tag,r.owner,r.x&&describe(r.x),...(r.i?.labels||[])].join(" ").toLowerCase().includes(q)));
+    const all=makeRows(p,f);
+    // Use the repository's issue state independently of a linked assignment's stage.
+    const matchesQuery=r=>!q||[r.title,r.i?.title,r.tag,r.owner,r.x&&describe(r.x),...(r.i?.labels||[])].join(" ").toLowerCase().includes(q);
+    if(issueView(tab)){
+      const byNumber=new Map();
+      for(const r of all)if(r.i&&(!byNumber.has(r.n)||byNumber.get(r.n).tab==="history"))byNumber.set(r.n,r);
+      const list=(tab==="issues"?f.items:f.closed||[]).filter(i=>byNumber.get(i.number)?.i.state===i.state).map(i=>{
+        const r=byNumber.get(i.number);
+        return {...r,i,issueView:true,earlier:"",title:i.title,at:Date.parse(i.updated),
+          href:"#"+p.id+"/issues/issue/"+i.number+"/"+tab};
+      }).filter(matchesQuery);
+      return {v,tab,f,q,all,matches:[],list};
+    }
+    const matches=all.filter(r=>(v.source==="all"||v.source===r.source)&&matchesQuery(r));
     const list=matches.filter(r=>r.tab===tab);
     if(tab==="history")list.sort((a,b)=>b.at-a.at);
     return {v,tab,f,q,all,matches,list};
@@ -263,26 +278,29 @@ window.workDesk=(()=>{
       groups.get(r.earlier).push(r);
     }
     const count=k=>githubDesk.repoOf(p)&&(f.status==="failed"||k==="history"&&f.closedStatus==="failed")?"?":all.filter(r=>r.tab===k&&!r.earlier).length;
-    const tabs=Object.entries(stages).map(([k,name])=>'<a href="'+path(p.id,k)+'" '+(k===tab?'aria-current="page"':'')+'>'+name+'<span>'+count(k)+'</span></a>').join("");
-    const sources=workspaceUX.switcher("Source",[["all","All sources"],["issue","Issues"],["chat","From chat"]],v.source,"data-source");
+    const issues=issueView(tab),linked=githubDesk.repoOf(p);
+    const total=f.status==="failed"?"?":f.at?f.items.length:"…";
+    const issueLink=linked?'<a href="'+path(p.id,"issues")+'" '+(issues?'aria-current="page"':'')+' title="Open issues across all stages">Issues<span>'+total+'</span></a>':"";
+    const tabs=Object.entries(stages).map(([k,name])=>'<a href="'+path(p.id,k)+'" '+(k===tab?'aria-current="page"':'')+'>'+name+'<span>'+count(k)+'</span></a>').join("")+issueLink;
+    const sources=issues?workspaceUX.switcher("Issue state",[["issues","Open"],["closed","Closed"]],tab,"data-issue-state"):workspaceUX.switcher("Source",[["all","All sources"],["issue","Issues here"],["chat","From chat"]],v.source,"data-source");
     const add=can?pop("Add","Add "+ico("chevron-right"),ctl("create","Work item")+(githubDesk.repoOf(p)?ctl("issue","Issue"):""),"add"):"";
-    const busy=[f.status,(tab==="history"||q)&&f.closedStatus].includes("busy");
-    const failed=[f.status,(tab==="history"||q)&&f.closedStatus].includes("failed");
+    const busy=[f.status,(tab==="history"||tab==="closed"||!issues&&q)&&f.closedStatus].includes("busy");
+    const failed=[f.status,(tab==="history"||tab==="closed"||!issues&&q)&&f.closedStatus].includes("failed");
     const notice=failed?'<div class="work-alert">'+workspaceUX.warning("Issue list unavailable or out of date.")+ctl("retry","Retry")+'</div>':busy?'<small role="status">Updating issues…</small>':"";
     const head='<div class="work-head"><div><h2>Work</h2>'+small(p.name+" · "+(ss.current?"Sprint "+ss.number+" in progress":"No sprint in progress"))+'</div>'+searchBox(query(p),"Find work, agent or #")+add+'</div>';
     const tools=tab==="next"&&!ss.current&&can&&count("next")?button("start","Review & start","","link"):tab==="now"&&ss.current?op("sprintHistory","Sprint details",ss.current)+(ss.continuation?op("stopAfter","Stop after sprint",p.id):""):"";
     const older=Array.from(groups,([name,items])=>'<details class="work-older" data-stable="older-'+esc(name+q)+'" '+(q?"open":"")+'><summary>'+esc(name)+' · '+items.length+(name.startsWith("Sprint ")||name==="Earlier sprints"?" completed":"")+'</summary>'+table(p,items,v,name)+'</details>').join("");
-    const none=q?"No matching work in "+stages[tab]+".":v.source!=="all"&&!list.length?"Nothing from this source in "+stages[tab]+". Try All sources.":tab==="history"?"Nothing completed this sprint.":"Nothing in "+stages[tab]+" yet.";
+    const none=issues?(!linked?"Link a repository in project settings.":failed?"":busy?"":q?"No matching issues.":tab==="closed"?"No closed issues.":"No open issues."):q?"No matching work in "+stages[tab]+".":v.source!=="all"&&!list.length?"Nothing from this source in "+stages[tab]+". Try All sources.":tab==="history"?"Nothing completed this sprint.":"Nothing in "+stages[tab]+" yet.";
     const elsewhere=q?Object.entries(stages).filter(([k])=>k!==tab&&matches.some(r=>r.tab===k)).map(([k,name])=>link(path(p.id,k),name+" ("+matches.filter(r=>r.tab===k).length+")")).join(" "):"";
     const summary=tab==="history"?(q?list.length+" matches":shown.length+" completed this sprint"):"Showing "+Math.min(v.limits.main||10,shown.length)+" of "+shown.length;
     const pickable=list.filter(bulkEligible);
     for(const id of v.picks)if(!pickable.some(r=>r.key===id))v.picks.delete(id);
     const batch=can&&pickable.length?(v.selecting?ctl("cancel","Cancel")+(v.picks.size?ctl("batch","Move selected ("+v.picks.size+")"):""):ctl("select","Select")):"";
-    return '<section class="wk-board work-unified" data-feed="'+(busy?"loading":failed?"failed":"ready")+'">'+head+
+    return '<section class="wk-board work-unified" data-view="'+tab+'" data-feed="'+(busy?"loading":failed?"failed":"ready")+'">'+head+
       '<nav class="work-stages" aria-label="Work stages">'+tabs+'</nav><div class="work-controls">'+sources+tools+batch+'<small role="status">'+summary+'</small></div>'+
       notice+(v.undo?'<div class="work-alert">Issues moved '+ctl("undo","Undo")+ctl("dismiss","Dismiss")+'</div>':"")+
       (elsewhere?'<div class="work-alert">Also in '+elsewhere+'</div>':"")+
-      (table(p,shown,v,"main")||(!q||!older?'<p class="work-none">'+esc(none)+'</p>':""))+older+
+      (table(p,shown,v,"main")||(none&&(!q||!older)?'<p class="work-none">'+esc(none)+(!issues&&linked&&v.source==="issue"?' '+link(path(p.id,"issues"),"View all open issues"):"")+'</p>':""))+older+
       (tab==="history"?'<details class="work-older"><summary>Review records</summary>'+archive(p)+(githubDesk.repoOf(p)?.toLowerCase()==="maestro"?link("#"+p.id+"/issues/sprint","Source releases"):"")+'</details>':"")+'</section>';
   }
   function newIssue(p){
@@ -318,7 +336,7 @@ window.workDesk=(()=>{
     toast(owner!==undefined?"Owner updated.":"Moved to "+stages[dest]+".");
   }
   async function listAction(act,key,p){
-    const {v,tab,list}=listData(p),version=ops().plan_versions[p.id];
+    const {v,tab:currentView,list}=listData(p),version=ops().plan_versions[p.id];
     if(act==="retry"){feed(p,true);return paint();}
     if(act==="create")return workforceOps.planForm(p,null,"Backlog");
     if(act==="issue")return newIssue(p);
@@ -330,7 +348,7 @@ window.workDesk=(()=>{
     }
     const chosen=list.filter(r=>key?r.key===key:v.picks.has(r.key));
     if(!chosen.length)throw Error("Select work first.");
-    const r=chosen[0],x=r.x;
+    const r=chosen[0],x=r.x,tab=r.tab;
     const save=data=>mutate(p,{...data,id:x.id,expected:x.state,expected_sprint:x.sprint},version);
     if(act==="close"||act==="reopen"){
       return leaderDesk.draft(p.lead,(act==="close"?"Close":"Reopen")+" issue #"+r.n,{op:"github_issue",action:act,number:String(r.n),updated:r.i.updated,repository:githubDesk.repoOf(p)});
@@ -342,6 +360,7 @@ window.workDesk=(()=>{
     }
     if(act==="complete")return confirmAction("Mark complete?","Record completion in Maestro. This does not verify delivery or automatically close a linked issue.","Mark complete",()=>save({action:"work_complete"}));
     const move=async dest=>{
+      if(issueView(currentView)&&chosen.length>1)return scheduleIssues(p,chosen,dest,v,version);
       if(chosen.every(row=>row.x&&pending[row.tab])&&pending[dest]){
         await mutate(p,{action:"organize",stage:pending[tab],target:pending[dest],ids:chosen.map(row=>row.x.id)},version);
         v.picks.clear();v.selecting=false;paint();return;
@@ -351,7 +370,7 @@ window.workDesk=(()=>{
       return save({action:tab==="now"?"work_defer":"move",when:dest==="now"?"Now":pending[dest]});
     };
     if(act==="batch"){
-      const choices=Object.entries(stages).filter(([k])=>k!==tab&&k!=="history"&&(k!=="now"||chosen.every(row=>row.i?.state==="open")));
+      const choices=Object.entries(stages).filter(([k])=>!chosen.some(row=>row.tab===k)&&k!=="history"&&(k!=="now"||chosen.every(row=>row.i?.state==="open")));
       return show("Move "+chosen.length+" items",'<div class="wk-confirm">'+select("dest","Destination",choices.map(([id,name])=>({id,name})),choices.at(-1)[0])+small("Moving to Current starts work immediately.")+'</div>',"Move",d=>move(d.dest));
     }
     const dest=act.slice(5);
@@ -365,6 +384,8 @@ window.workDesk=(()=>{
       (row.querySelector("input")||row.querySelector("td a"))?.click();
       return;
     }
+    const stateTab=e.target.closest(".work-unified [data-issue-state]");
+    if(stateTab)return location.hash=path(route,stateTab.dataset.issueState);
     const b=e.target.closest(".work-unified [data-list-action],.work-unified [data-source]");
     if(!b||!P[route])return;
     const p=P[route],v=filters(p);

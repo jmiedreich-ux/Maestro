@@ -212,8 +212,7 @@ window.githubDesk=(()=>{
   function redirect(){
     const [pid,areaName,mode]=hash().split("/");
     if(areaName==="issues"&&(!mode||mode==="closed"||mode==="open")&&P[pid]){
-      workDesk.filters(P[pid]).source="issue";
-      history.replaceState(null,"","#"+pid+"/assignments/"+(mode==="closed"?"history":"backlog"));
+      history.replaceState(null,"","#"+pid+"/assignments/"+(mode==="closed"?"closed":"issues"));
       return;
     }
     const [area,name,...rest]=hash().split("/");
@@ -230,7 +229,7 @@ window.githubDesk=(()=>{
   function render(p){
     const pid=p.id,name=repo.name,writable=repo.issues&&!repo.archived;
     if(issue){
-      const x=issue, back=pid+"/assignments/"+(x.state==="closed"?"history":"backlog");
+      const x=issue, origin=hash().split("/")[4], back=pid+"/assignments/"+(["issues","closed"].includes(origin)?origin:x.state==="closed"?"history":"backlog");
       return '<section class="wk-issue-view"><div class="wk-actions"><a class="wk-link" href="#'+esc(back)+'">‹ Work</a>'+action("refresh","Refresh","link")+'</div>'+
         receipt(p)+'<article><small>'+esc(name)+' · #'+x.number+' · '+esc(x.state)+' · '+shortDate(x.updated)+'</small><h2>'+esc(x.title)+'</h2>'+
         '<div class="wk-actions">'+controls(p,x)+
