@@ -292,6 +292,12 @@ def operation(s, d):
     return dict(room=r)
 
 
+def everyone(text):
+    """An explicit, standalone address in prose, outside quoted or code examples."""
+    prose = re.sub(r"(?ms)^\s*>[^\n]*|```.*?(?:```|\Z)|`[^`\n]*`", " ", text)
+    return bool(re.search(r"(?<!\S)@everyone(?=$|\s|[,:;.!?](?=\s|$))", prose, re.I))
+
+
 def post(s, p, r, d, quoted, initial=None):
     from . import conversations as c
 
@@ -300,6 +306,17 @@ def post(s, p, r, d, quoted, initial=None):
     text = d["text"]
     check(isinstance(text,str) and text.strip(),"Enter a message.")
     targets=list(dict.fromkeys(d.get("targets",[])))
+    # Resolve the audience from the current project on the server. A directed
+    # session control or approval answer must stay with its intended recipient.
+    broadcast = (r == c.project_room(p["id"]) and not initial and not d.get("target")
+                 and d.get("answer_version") is None and not d.get("informational")
+                 and everyone(text))
+    if broadcast:
+        check(p["status"] == "active", "This project is not active.")
+        check(all(a in roster(s, p) and capable(s, a) for a in targets),
+              "Choose a current agent with a chat runtime.")
+        targets = list(dict.fromkeys(a for a in roster(s, p) if capable(s, a)))
+        check(targets, "No agents can reply in General.")
     if not targets:
         if initial:
             targets = initial
@@ -329,6 +346,8 @@ def post(s, p, r, d, quoted, initial=None):
         item["version"] += 1
     if targets:
         from v2.routing import queue
+        if broadcast:
+            msg["broadcast"] = "everyone"
         msg["asked"]=targets
         queue(msg,targets)
     return c.visible(msg)

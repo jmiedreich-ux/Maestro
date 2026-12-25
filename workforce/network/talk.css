@@ -567,6 +567,9 @@ html #mc-panel.drawer {
   }
   .mc-active :is(body > aside,main > header,#view > .heading,.tc-side,.tc-head > .grow,.tc-head > [data-talk]) {display:none}
   .mc-active #view {margin:0; padding:0;height:100%;width:100%}
+  /* Project navigation shares the phone viewport with General and its composer. */
+  .mc-active #view:has(> .wk-project + .tc-shell) {display:flex;flex-direction:column}
+  .mc-active #view > .wk-project + .tc-shell {flex:1 1 0;height:auto}
   .mc-active #view .tc-shell {
     margin:0;height:100%;min-height:0; background:transparent;
     border:0;border-radius:0;box-shadow:none;
@@ -703,3 +706,7 @@ html #mc-panel.drawer {
 /* The status strip may include a disabled control without opening a reply thread. */
 html #tc-thread:has(.v2-status):not(:has([data-talk="back"]))+.tc-new+#tc-log article.tc-msg:not(:first-of-type){border-left:0;margin-inline:auto}
 #tc-thread .v2-status:empty{display:none}
+.tc-msg .team-receipt {margin-top:6px;font-size:12px;line-height:1.5;color:var(--muted);text-align:left}
+.tc-msg .team-receipt summary {cursor:pointer;width:fit-content}
+.tc-msg .team-receipt div {display:flex;justify-content:space-between;gap:12px;padding-top:4px;overflow-wrap:anywhere}
+.tc-msg .team-receipt div span:last-child {flex:none}

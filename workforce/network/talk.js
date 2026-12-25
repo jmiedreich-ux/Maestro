@@ -1124,6 +1124,10 @@ window.talk = (() => {
     const [kind,,id]=room.split(".");
     const ids=kind==="group"?data().groups[id].members:kind==="channel"?topicPeople(P[projectId]).map(a=>a.id):[id];
     const people=ids.map(person).filter(Boolean).map(a=>({name:agentName(a.id),disabled:!canChat(a)}));
+    if(isGeneral()){
+      const count=ids.filter(id=>person(id)?.runtime!=="Host inventory").length;
+      people.splice(1,0,{name:"everyone",detail:"Team + workspace · "+count,disabled:!count});
+    }
     const signature=JSON.stringify(people);
     if(area._roster===signature)return area._choose;
     area._roster=signature;
@@ -1136,7 +1140,7 @@ window.talk = (() => {
       area.focus();area.dispatchEvent(new Event("input",{bubbles:true}));close();
     }
     function draw(){
-      menu.innerHTML=choices.map((a,i)=>'<button type="button" role="option" aria-selected="'+(index===i)+'" id="tc-opt-'+i+'" data-index="'+i+'" '+(a.disabled?"disabled":"")+'>'+esc("@"+a.name)+(a.disabled?" · Read only":"")+'</button>').join("");
+      menu.innerHTML=choices.map((a,i)=>'<button type="button" role="option" aria-selected="'+(index===i)+'" id="tc-opt-'+i+'" data-index="'+i+'" '+(a.disabled?"disabled":"")+'>'+esc("@"+a.name)+(a.detail?" · "+esc(a.detail):"")+(a.disabled?" · Read only":"")+'</button>').join("");
       menu.hidden=false;area.setAttribute("aria-expanded","true");
       if(index>=0)area.setAttribute("aria-activedescendant","tc-opt-"+index);
     }
@@ -1259,13 +1263,23 @@ window.talk = (() => {
     const submit=form?.querySelector('[type="submit"]');
     if(submit)submit.disabled=!form.querySelector("textarea").value.trim();
   }
+  function teamReceipt(m){
+    if(m.broadcast!=="everyone"||!m.deliveries)return "";
+    const rows=Object.entries(m.deliveries);
+    const replied=rows.filter(([,state])=>state==="answered").length;
+    const failed=rows.filter(([,state])=>state==="failed").length;
+    const labels={answered:"Replied",waiting:"Waiting",delivering:"Sending",answering:"Responding",failed:"Failed",cancelled:"Cancelled"};
+    return '<details class="team-receipt" data-stable="team-'+esc(m.id)+'"><summary>'+
+      replied+' of '+rows.length+' replied'+(failed?' · '+failed+' failed':'')+'</summary>'+
+      rows.map(([id,state])=>'<div><span>'+esc(agentName(id))+'</span><span>'+esc(labels[state]||state)+'</span></div>').join("")+'</details>';
+  }
   function messageBody(m){
     if(m.oversight&&m.text.length>3000){
       return '<details data-stable="oversight-'+esc(m.id)+'"><summary>Read full note to the Leader</summary><p>'+mark(m.text)+'</p></details>';
     }
     const sent="Sent to the Leader session.";
     if(m.author!=="captain"&&m.text?.startsWith(sent))return '<small class="ux-caption">'+sent+'</small>'+agentText(m.text.slice(sent.length).trim());
-    return reportCard(m)||(m.author==="captain"?"<p>"+mark(m.text)+"</p>":agentText(m.text));
+    return reportCard(m)||(m.author==="captain"?"<p>"+mark(m.text)+"</p>"+teamReceipt(m):agentText(m.text));
   }
   function reportCard(m){
     if(!m.system)return "";
@@ -1915,7 +1929,8 @@ window.talk = (() => {
         const label=agentName(id).replace(/[.*+?^$()|[\]{}\\]/g,"\\$&");
         return [id,text.search(new RegExp("(?<![\\w@])@"+label+"(?!\\w)","iu"))];
       }).filter(([,i])=>i!==-1).sort((a,b)=>a[1]-b[1]);
-      body.targets=form.dataset.sessionRecipient?[form.dataset.sessionRecipient]:tags.map(([id])=>id);
+      if(form.dataset.sessionRecipient)body.target=form.dataset.sessionRecipient;
+      body.targets=body.target?[body.target]:tags.map(([id])=>id);
     }
     outgoing.set(client_id,{room,body,at:Date.now()/1000});
     if(side){capture();drafts.delete(branchKey(parent));}

@@ -1,5 +1,11 @@
 # Workforce Server operations
 
+## Workforce Server 2.25.2
+
+In a project’s **General** conversation, choose `@everyone` from the mention list or type it to request replies from all enabled project and workspace chat agents. Each reply stays in General or the original thread. Select the reply count to see who responded, who is still working and which requests failed.
+
+An ordinary message in General still goes to the Leader by default. Private chats, named groups, separate topics, targeted session controls and approval answers keep their own recipients. Existing messages are never rebroadcast.
+
 ## Workforce Server 2.25.1
 
 Choose **Stop** beside Send to interrupt a running reply. When several agents are responding, use Stop beside the individual agent. Typing a follow-up sends guidance to the agent. Earlier progress stays above the follow-up.

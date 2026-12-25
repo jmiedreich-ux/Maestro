@@ -1,5 +1,9 @@
 # Maestro V2 sprint delivery
 
+## Workforce Server 2.25.2
+
+[General mentions](OPERATIONS.md#workforce-server-2252) now include `@everyone`. Each project and workspace agent in the conversation gets one reply request. Expand the count under the message to see each agent’s status.
+
 ## Workforce Server 2.25.1
 
 [Chat and Work](OPERATIONS.md#workforce-server-2251) now keep interruptions in order, put Stop beside the composer for a single active reply and show one tooltip per Work control. Project Leaders can schedule immediate work from their project direct chat. The team receives the assignment in General.
