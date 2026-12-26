@@ -1,5 +1,9 @@
 # Maestro Runtime for Windows x64
 
+## V2 host packages 0.16.1
+
+Codex receives the complete Maestro tool list as UTF-8 on Windows. Verify discovery with the full API catalog and an actual inventory call. A session-only list can miss encoding failures in application descriptions.
+
 ## V2 host packages 0.16.0
 
 Install both host packages together from Machines on Workforce Server 2.31. Direct Git uses the existing Git identity of the execution account. Project session slots preserve each audience's checkpoint. The workspace administrator can request diagnostic and inventory checks, select a verified staged tool and request a paired upgrade. Local administrators provision signed or otherwise trusted tool releases outside developer accounts. Keep the prior verified copy for rollback.

@@ -336,7 +336,10 @@ async def serve():
         except (ValueError, RecursionError):
             response = dict(jsonrpc="2.0", id=None, error=dict(code=-32700, message="Parse error"))
         if response is not None:
-            print(_json(response), flush=True)
+            # MCP stdio is UTF-8 on every host. A Windows pipe may otherwise use
+            # the active ANSI code page, corrupting discovery and non-ASCII replies.
+            sys.stdout.buffer.write((_json(response)+"\n").encode("utf-8"))
+            sys.stdout.buffer.flush()
 
 
 if __name__ == "__main__":

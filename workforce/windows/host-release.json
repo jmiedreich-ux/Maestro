@@ -1,11 +1,11 @@
 {
-  "version": "0.16.0",
+  "version": "0.16.1",
   "sha256": {
     "v2/__init__.py": "2a0b596e0487bc7f203b8c6843a2956ad027cb235aa51a5c99d4e01639d14ede",
     "v2/base.py": "d1e6f3c137248503b5573e2f11292c57e2fead29decbf29209493b4c90634858",
     "v2/manager.py": "aceaca1c0432984275cf62aa5683a9e7d26a5eb4e6d8bc8a6f6ab5f2e78946fa",
     "v2/host.py": "852a9da268ad6c4d7208bf0b654842cdcd43680ad3bc62f657526d70d49053ab",
-    "v2/team_tools.py": "d23e3d7e1940c69783bf8730df4cdce3463bbc60e578f67fc3495c2a227947ca",
+    "v2/team_tools.py": "c7eda78d5cc72a13ad64fa0d18460eee3817b6cad01248de6135db54cb03ae0f",
     "v2/link.py": "1a327001e3de0348acea803cd845acb802df60e3018754b204eafedc92f5c3dc",
     "v2/desktop.py": "ab0f67e6c77888ce8981c5ea39c77756e53cdc3c886d7817c41a24c960df5505",
     "v2/codex.py": "e9d064a630fcf7a9b9ce3fbb902f92700541c413c0a1177850f2b5bd3cf9dd3f",
