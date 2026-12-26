@@ -23,6 +23,8 @@ MANAGE.difference_update({"post_operations_action_scope","post_operations_action
 # Owner requests survive switching transports.
 REQUEST = {"put_projects_project","put_projects_project_status","post_projects_project_decisions",
            "post_projects_project_directions","put_projects_project_tools_agent","post_operations_action_scope"}
+# Opt-in reads without workspace records. Never grant implicitly via READ.
+SESSION_READ = {"get_system_health"}
 BOUND = {"post_machines_providers","post_subscribe","post_iphone","delete_sessions_current"}
 LINKS = {"get_projects_project_sprint":"sprint_status","post_operations_action_start":"start_sprint",
          "post_operations_action_revise":"edit_work","post_operations_action_delegate":"assign",
@@ -43,7 +45,7 @@ def bind(routes):
 
 
 def kind(name):
-    if name not in API:
+    if name not in API or name in SESSION_READ:
         return "Session"
     if name in BOUND:
         return "Console"

@@ -15,6 +15,9 @@ SHARED = {"assign","sign_off","request_review","report","send_team","defer"}
 
 def check_access(s, p, room, aid, name):
     policy.check_grant(s,p,aid,name)
+    if name in policy.SESSION_READ:
+        check(p or room=="dm.all."+aid, "Use a project or private workspace conversation.")
+        return
     if name == "machine_maintenance":
         from network import maintenance
         check(maintenance.authorized(s,aid), "Only the workspace System Administrator can manage machines.")

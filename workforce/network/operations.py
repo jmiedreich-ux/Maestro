@@ -6,7 +6,7 @@ from pathlib import Path
 from model import check, uid, approved_catalog
 from . import specialists as sp, agent_files, settings_files, leader_preferences, writing_context
 
-VERSION = "2.31.1"
+VERSION = "2.31.2"
 DEFAULTS = dict(
     minutes=0,
     projects=2,
@@ -468,6 +468,18 @@ def mount(api, hub):
     maintenance.mount(api, hub)
     writing.mount(api, hub)
     issue_work.mount(api, hub)
+
+    @api.get("/system/health", summary="Read Workforce Server service checks and last backup and context check times")
+    def system_health():
+        # Project conversations must never receive the workspace operations snapshot.
+        services = getattr(hub.library, "services", None)
+        status = services.status() if services else {}
+        checks = status.get("health", {})
+        return dict(version=VERSION, checked_at=time.time(),
+                    status=("unknown" if not checks else "healthy" if all(checks.values()) else "degraded"),
+                    services=checks, library_enabled=status.get("library_enabled"),
+                    last_backup=status.get("last_backup") or None,
+                    last_context_check=status.get("last_audit") or None)
 
     @api.get("/operations")
     def status():

@@ -180,6 +180,20 @@ async def run(source, root):
                 data["save"]=dict(version=current["version"],base=current["base"],choices=choices)
             return hub.store.run("v2_permissions",data)
         aid=record["agent"]
+        # Exercise the real status route with background checks off. It must not
+        # claim a healthy server or expose the broader operations snapshot.
+        health="get_system_health"
+        setting("_workspace",aid,{health:True})
+        for api in (True,False):
+            snapshot=(await read(health,api))["body"]
+            assert set(snapshot)=={"version","checked_at","status","services","library_enabled",
+                                   "last_backup","last_context_check"}
+            assert snapshot["status"]=="unknown" and snapshot["services"]=={}
+        assert (await team_tools.request(*conn,"get_operations",{}))["isError"]
+        assert (await team_tools.request(*conn,health,dict(action="backup")))["isError"]
+        setting("_workspace",aid,{health:False})
+        assert (await team_tools.request(*conn,health,{}))["isError"]
+        print("PASS read-only health via session API and MCP, minimal fields and revocation")
         for target,who,allowed in [("_workspace","_all",False),("_workspace",aid,True),
                                   (pid,aid,False),(pid,aid,True)]:
             setting(target,who,{key:allowed})

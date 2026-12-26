@@ -34,8 +34,11 @@ def authorize(s, d):
               and (m.get("target")==aid or aid in m.get("deliveries",{})) for m in sources)
     body=args.get("body",{})
     check(isinstance(body,dict),"Use a JSON object for the body.")
-    check(not any(m.get("informational") for m in sources) or name in policy.READ,
+    check(not any(m.get("informational") for m in sources) or name in policy.READ | policy.SESSION_READ,
           "This turn is informational.")
+    if name in policy.SESSION_READ:
+        check(not args, "This status check takes no arguments.")
+        return {}
     if name in policy.REQUEST or policy.kind(name) in ("Workspace","Console") and not name.startswith("get_"):
         check(owner,"This action requires a current Captain request.")
     if policy.kind(name) in ("Workspace","Console"):
