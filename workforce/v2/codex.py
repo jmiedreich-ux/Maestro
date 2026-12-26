@@ -107,7 +107,7 @@ def _config(spec):
             config["features." + feature] = options[key] == "on"
     if spec.team_token and spec.tools_socket:
         config["mcp_servers.maestro"] = {
-            "command": sys.executable, "args": ["-P", "-m", "v2.team_tools"],
+            "command": sys.executable, "args": ["-B", "-P", "-m", "v2.team_tools"],
             "env": {"MAESTRO_SESSION_TOKEN": spec.team_token,
                     "PYTHONPATH": str(Path(__file__).resolve().parents[1]),
                     "MAESTRO_TOOLS_SOCKET": str(spec.tools_socket)},
