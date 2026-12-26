@@ -55,15 +55,20 @@ def _delegated(s,p,actor,grant):
     return actor in p["team"] and s["agents"][actor].get("enabled")
 
 
+def _source(s, room, message, actor, grant):
+    if message.get("catchup") or message.get("informational"):
+        return False
+    if message.get("target") != actor and actor not in message.get("deliveries", {}):
+        return False
+    if grant is None:
+        return message["author"] == "captain" and not message.get("system")
+    return message in s["_talk"]["rooms"].get(room, [])
+
+
 def offer(s, p, r, m, actor, ctx, *, grant=None):
     from . import settings_files as settings
 
-    if (
-        not _delegated(s,p,actor,grant)
-        or m["author"] != "captain"
-        or m.get("system")
-        or m.get("catchup")
-    ):
+    if not _delegated(s,p,actor,grant) or not _source(s, r, m, actor, grant):
         return
     record = snapshot(s, p, r)
     record["operations"] = settings.options()["leader_actions"]
@@ -79,6 +84,7 @@ def defer_work(trial, p, x, when, r, source):
     check(
         x["state"] in ("Active", "Reviewing", "Attention", "Next sprint", "Backlog")
         and not x.get("report_pending")
+        and not x.get("session_review", {}).get("pending")
         and not any(
             j["state"] in ("running", "queued") for j in session.jobs(trial, x)
         ),
@@ -135,8 +141,8 @@ def settle_sprint(trial, p, x, previous):
                 assignments=[v["id"] for v in manual] or [x["id"]],
             )
         )
-        ss.update(current="", state="Idle", continuation=0, publish=False)
-    # Removing work cannot authorize publishing or signing off the remainder.
+        ss.update(current="", state="Idle", continuation=0)
+    # Removing work cannot authorize signing off the remainder.
 
 
 def leader_direct(s, p, room, actor):
@@ -158,9 +164,14 @@ def apply(s, p, r, m, actor, request, *, grant=None):
         and set(request) <= {"op", "assignment", "objective", "when", "close"},
         "Invalid project operation.",
     )
+    group = s["_talk"].get("groups", {}).get(r.split(".")[-1], {}) if r.startswith("group.") else {}
+    private = r == f"dm.{p['id']}.{actor}" or (
+        r.startswith("group." + p["id"] + ".") and group.get("project") == p["id"]
+        and actor in group.get("members", []))
     direct_schedule = (
-        (leader_direct(s, p, r, actor) or grant and r==f"dm.{p['id']}.{actor}")
+        (leader_direct(s, p, r, actor) or grant and private)
         and (request.get("op") in ("begin","start_sprint") or
+             (request.get("op") == "defer" and grant == "defer") or
              (request.get("op") == "schedule" and request.get("when") in ("Next sprint", "Backlog")))
         and not request.get("close") and not m.get("informational") and not m.get("catchup")
         and m in s["_talk"]["rooms"].get(r, [])
@@ -169,9 +180,7 @@ def apply(s, p, r, m, actor, request, *, grant=None):
         p
         and (direct_schedule or r.startswith("channel." + p["id"] + "."))
         and _delegated(s,p,actor,grant)
-        and m["author"] == "captain"
-        and (m["target"] == actor or actor in m.get("deliveries",{}))
-        and not m.get("system")
+        and _source(s, r, m, actor, grant)
         and p["status"] == "active"
         and actor in p["team"],
         "Project access changed.",
@@ -183,6 +192,9 @@ def apply(s, p, r, m, actor, request, *, grant=None):
         m.get("work_offer") == digest(record), "Linked work changed. Please try again."
     )
     op = field(request, "op")
+    if grant:
+        allowed = ("begin", "schedule") if grant in ("schedule", "schedule_many") else (grant,)
+        check(op in allowed and not request.get("close"), "Choose a permitted scheduling action.")
     check(op in record["operations"], "This action is disabled in Settings.")
     check(
         not request.get("close") or "close" in record["operations"],
@@ -193,7 +205,7 @@ def apply(s, p, r, m, actor, request, *, grant=None):
         and (op in ("schedule", "defer") or "when" not in request),
         "Unexpected action fields.",
     )
-    # Scope retries to this Captain message, agent, room and exact authorized action.
+    # Scope retries to this turn's message, agent, room and exact authorized action.
     key_hash = digest([actor, r, m["id"], request])
     if op in ("schedule", "begin") and key_hash in m.get("work_receipts", {}):
         return dict(m["work_receipts"][key_hash])
@@ -223,7 +235,7 @@ def apply(s, p, r, m, actor, request, *, grant=None):
         )
     if op in ("defer", "resume", "relay"):
         check(
-            x and any(v["id"] == key for v in record["linked"]),
+            x and x["project"] == p["id"] and (direct_schedule or any(v["id"] == key for v in record["linked"])),
             "Select linked work in this conversation.",
         )
     else:
@@ -231,7 +243,8 @@ def apply(s, p, r, m, actor, request, *, grant=None):
     when = request.get("when", "Next sprint")
     check(when in ("Next sprint", "Backlog"), "Unknown work queue.")
     if op == "defer":
-        defer_work(trial, p, x, when, r, m["id"])
+        origin = x.get("room") or x.get("origin_room") or "channel." + p["id"] + ".general"
+        defer_work(trial, p, x, when, origin, m["id"])
         result = "Moved to " + when + "."
     elif op in ("schedule", "begin"):
         task = field(request, "objective", 6000)

@@ -178,31 +178,15 @@ window.maestroSettings=(()=>{
     const form=modal.querySelector("form");
     form.addEventListener("change",()=>form.querySelector("fieldset").disabled=form.elements.mode.value!=="custom");
   }
-  const sourceFields=[
-    ["files","Changed files","Maximum files per handoff. Zero removes the limit."],
-    ["file_bytes","Size per file","Maximum bytes in each changed text file."],
-    ["verification_seconds","Time per command","Seconds allowed for each isolated check."],
-    ["syntax_checks","Check syntax","Check supported file types for structural errors."],
-    ["repository_hook","Run project checks","Run the repository’s verification script when present."]
-  ];
-  function source(){
-    const cfg=ops().source;
-    return intro("Source checks","Workspace only. These checks run when the server verifies a source handoff. They leave Git permissions unchanged.")+
-      (cfg?card("File and verification limits",sourceFields.map(([k,name,desc])=>row(name,desc,"<b>"+esc(display(cfg[k]))+"</b>")).join(""),action("source","Edit checks")):
-        note("Source checks could not be read. The existing configuration has been left intact. Restore the last valid settings before editing."));
-  }
   const commands={schedule:"Queue new work",defer:"Move existing work",begin:"Begin work",resume:"Resume work",relay:"Pass instructions to a session",start_sprint:"Start the next sprint",close:"Close a conversation"};
   const fence=String.fromCharCode(96).repeat(3);
   async function changeRules(mode,pid){
     const at=location.hash;
-    const doc=await documentFor(mode==="source"?"Source check":"System");
+    const doc=await documentFor("System");
     if(!desktop()||location.hash!==at)return;
     const parts=doc.body.split(fence),cfg=JSON.parse(parts[1].slice(5));
     let form,name;
-    if(mode==="source"){
-      name="Source checks";
-      form=sourceFields.map(([key,label,help])=>(typeof cfg[key]==="boolean"?check(key,label,"on",cfg[key]):numeric(key,label,cfg[key],key==="files"?0:1))+'<small>'+esc(help)+'</small>').join("");
-    }else if(mode==="access"){
+    if(mode==="access"){
       name="Source access";
       form='<p>'+esc(doc.projects[pid])+'</p>'+check("locked","Read only","on",cfg.read_only_projects.includes(pid))+
         '<small>Prevent source changes through Maestro assignments for this project. This does not change permissions on the machine or in GitHub.</small>';
@@ -214,8 +198,7 @@ window.maestroSettings=(()=>{
         doc.actions.map(id=>check("command",commands[id]||id,esc(id),cfg.leader_actions.includes(id))).join("");
     }
     show(name,'<div class="pf-system pf-form">'+form+'</div>',"Save",async(d,f)=>{
-      if(mode==="source")for(const [key] of sourceFields)cfg[key]=typeof cfg[key]==="boolean"?!!d[key]:Number(d[key]);
-      else if(mode==="access"){
+      if(mode==="access"){
         const ids=new Set(cfg.read_only_projects);
         if(d.locked)ids.add(pid);else ids.delete(pid);
         cfg.read_only_projects=[...ids];
@@ -236,7 +219,7 @@ window.maestroSettings=(()=>{
     "Second opinion":["Librarian second opinion","Used when the Librarian requests help resolving conflicting information. The model and limits are on the Librarian’s profile."],
     "Context policy":["Context reference","Describes what belongs in agent context. This is reference material. Editing it does not change what the server sends."],
     System:["Workspace rules","The settings block controls assignment access, Leader commands and reviews. Other text is for readers. Use Work & reviews or Project Settings for everyday changes."],
-    "Source check":["Source verification","The settings block controls server checks on source handoffs. The Source checks page edits these same values."],
+    "Source check":["Earlier source settings","Saved settings from the previous source handoff process. They do not control direct Git work."],
     Effective:["Current settings report","Built when you open it from saved values. This read-only snapshot shows what applies across projects, agents and machines."],
   };
   const describe=key=>docs[key]||(
@@ -403,5 +386,5 @@ window.maestroSettings=(()=>{
     }catch(err){toast(err.message);}
     finally{button.disabled=false;}
   });
-  return {work,source,writing,describe,handbookHelp,documentFor,leadershipValues,leadershipPreview,watchDialog,watchForm,dismissDialog,desktop,checkRoute,workspace,project,health,prose,openFile,handbook,editHandbook};
+  return {work,writing,describe,handbookHelp,documentFor,leadershipValues,leadershipPreview,watchDialog,watchForm,dismissDialog,desktop,checkRoute,workspace,project,health,prose,openFile,handbook,editHandbook};
 })();

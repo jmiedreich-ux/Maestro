@@ -2,14 +2,14 @@
 import time
 
 import model
-from model import check, field, uid
-from network import acceptance, authority, delivery, governance as g, leader_session, operations
-from network import conversations, issue_sync
+from model import check, field
+from network import acceptance, authority, governance as g, leader_session, operations
+from network import conversations, issue_sync, topics
 
 
 def _project(s, project, room, actor, tool=None, args=None):
     pid = project["id"] if isinstance(project, dict) else project
-    kind, p, _ = conversations.scope(s, room, True)
+    kind, p, key = conversations.scope(s, room, True)
     check(p and p["id"] == pid and p["status"] == "active",
           "Choose an active project conversation.")
     if kind == "dm":
@@ -18,14 +18,15 @@ def _project(s, project, room, actor, tool=None, args=None):
         check(room==f"dm.{pid}.{actor}" and actor in p["team"], "Choose your own project chat.")
         # Execution and review dispatch require a team channel. Validate the whole
         # batch before the first item can reach the scheduling transaction.
-        check(tool in ("list_work", "schedule", "schedule_many", "start_sprint"),
+        check(tool in ("list_work", "schedule", "schedule_many", "defer", "start_sprint"),
               "Use a project channel for this action.")
         _validate(tool, args)
+    elif kind == "group":
+        check(actor in conversations.book(s)["groups"][key]["members"],
+              "Choose a group you belong to.")
     else:
         check(kind == "channel", "Use this tool in a project conversation.")
-    if actor not in ("reviewer", "librarian", "dee"):
-        check(actor in p["team"] and s["agents"].get(actor, {}).get("enabled"),
-              "Project membership changed.")
+    check(actor in topics.roster(s, p), "Project membership changed.")
     return p
 
 
@@ -45,7 +46,8 @@ def _jobs(s, x):
 
 
 def _commits(s, x):
-    return [a["commit"] for a in leader_session.artifacts(s, x)]
+    return list(dict.fromkeys([a["commit"] for a in leader_session.artifacts(s, x)] +
+                              [j["revision"] for j in _jobs(s,x) if j.get("revision")]))
 
 
 def _dispatch(agent, text, job=""):
@@ -79,15 +81,19 @@ def _ready(s, aid):
 def fail_delivery(s, room, row, aid, reason):
     """Close only the failed dispatch. Leave a quiet notice, never a reply request."""
     key = row.get("job")
-    if not key or not room.startswith("channel.") or (row.get("fabric_to") or row.get("target")) != aid:
+    if not key or (row.get("fabric_to") or row.get("target")) != aid:
         return
     plans = operations.book(s)["plans"]
     job = s["jobs"].get(key)
     x = plans.get(job.get("assignment") if job else key)
-    if not x or _room(x) != room or x["state"] not in ("Active", "Reviewing", "Attention"):
+    if not x or x["state"] not in ("Active", "Reviewing", "Attention"):
+        return
+    attempt = job or x.get("session_review", {})
+    if room != (attempt.get("handoff_room") or _room(x)):
         return
     p = s["projects"].get(x["project"])
-    if not p or not room.startswith("channel." + p["id"] + "."):
+    if not p or not room.startswith(("channel." + p["id"] + ".", "group." + p["id"] + ".",
+                                     "dm." + p["id"] + ".")):
         return
     reason = str(reason or "The session could not receive this message.")
     if job:
@@ -98,21 +104,24 @@ def fail_delivery(s, room, row, aid, reason):
         label = s["agents"].get(aid, {}).get("name", "The worker")
     else:
         review = x.get("session_review", {})
-        if aid != "reviewer" or not review.get("pending") or row.get("at", 0) < review["at"]:
+        if (aid != review.get("reviewer", "reviewer") or not review.get("pending")
+                or row.get("at", 0) < review["at"]):
             return
         review.update(pending=False, status="failed", summary=reason, ended=time.time())
-        label = "The reviewer"
+        label = topics.label(s, aid)
     if not any(j["state"] == "running" for j in _jobs(s, x)):
         x["state"] = "Attention"
     elif not x.get("session_review", {}).get("pending"):
         x["state"] = "Active"
-    x.update(reason=reason, progress=time.time())
+    x.update(reason="Private handoff failed." if room.startswith(("group.", "dm.")) else reason,
+             progress=time.time())
     note = conversations.notice(s, p, f"{label} could not receive the task. {reason}", room=room)
-    note.update(followup=True, seen=True, fabric_to=p["lead"], assignment=x["id"],
+    target = row["author"] if room.startswith(("group.", "dm.")) else p["lead"]
+    note.update(followup=True, seen=True, fabric_to=target, assignment=x["id"],
                 reply_to=row["id"], reply_requested=False)
-    if p["lead"] != aid:
+    if target != aid:
         from .routing import queue
-        queue(note,[p["lead"]],"system")
+        queue(note,[target],"system")
 
 
 def _leader_job(s, p, x, summary, actor):
@@ -128,7 +137,7 @@ def _leader_job(s, p, x, summary, actor):
 
 
 def reporting_job(s, project, room, actor, args):
-    """Validate the reporting identity before the host captures a committed tree."""
+    """Bind the report to the assigned job or the requested review in this room."""
     p = _project(s, project, room, actor)
     key = field(args, "assignment")
     check(args.get("status") in ("done", "partial", "blocked"), "Choose a report status.")
@@ -136,21 +145,18 @@ def reporting_job(s, project, room, actor, args):
     job = s["jobs"].get(key)
     x = _plan(s, p, room, job["assignment"] if job and job.get("assignment") else key)
     check(x["state"] in ("Active", "Reviewing", "Attention"), "Assignment is not active.")
-    if actor == "reviewer":
-        check(not job and x.get("session_review", {}).get("pending"), "No review is pending.")
-        return dict(id="", paths=[], assignment=x["id"], agent=actor)
+    review = x.get("session_review", {})
+    if not job and review.get("pending") and actor == review.get("reviewer", "reviewer"):
+        return dict(assignment=x["id"], review=True)
     check(actor in p["team"], "Only the assigned worker may report this job.")
     matches = [j for j in _jobs(s, x) if j["agent"] == actor and j.get("v2_session")
                and j["state"] == "running" and (not job or j["id"] == key)
                and (j.get("room") or _room(x)) == room and j["project"] == p["id"]]
     check(len(matches) == 1, "Choose one of your active jobs in this conversation.")
-    j = matches[0]
-    if args["status"] == "done" and args.get("include_changes"):
-        check(g.project_worker(s, x, j), "Check the project repository and worker.")
-    return j
+    return matches[0]
 
 
-def _report(s, p, room, actor, args):
+def _report(s, p, room, actor, args, *, actual_room=None):
     # Leaders can report the outcome of delegated work even after their own
     # dispatch job has ended. This does not finish or change a teammate's job.
     if actor == p["lead"] and args.get("status") in ("blocked", "partial"):
@@ -166,20 +172,21 @@ def _report(s, p, room, actor, args):
                 return dict(assignment=x["id"], status=args["status"], dispatch=[])
     j = reporting_job(s, p, room, actor, args)
     x = _plan(s, p, room, j["assignment"])
+    attempt = x["session_review"] if j.get("review") else j
+    check((actual_room or room) == (attempt.get("handoff_room") or room),
+          "Report in the conversation where you received the task.")
     status, summary = args["status"], field(args, "summary", 32000)
-    if actor == "reviewer":
+    if j.get("review"):
         review = x["session_review"]
         review.update(summary=summary, status=status, pending=False, at=time.time())
-        if not review["pending"]:
-            x["state"] = "Active"
+        x["state"] = "Active"
     else:
-        if status == "done" and (args.get("include_changes") or j.get("artifact")):
-            art = j.get("artifact")
-            check(art and art.get("session") == j.get("session_id") and art.get("session")
-                  and art["repo"] == j["repository"] and g.project_worker(s, x, j),
-                  "Capture the committed changes for this job before reporting completion.")
         # A submitted result ends this attempt. The assignment stays open for
         # the Leader, including when evidence is incomplete.
+        revision=field(args,"revision",40,True).lower()
+        check(not revision or issue_sync.SHA.fullmatch(revision),"Use the full published commit SHA.")
+        if revision:
+            j["revision"]=revision
         _finish(j, summary, "done" if status == "done" else "attention")
         j.setdefault("reports", []).append(dict(status=status, summary=summary, at=time.time()))
     x["progress"] = time.time()
@@ -194,11 +201,10 @@ def _report(s, p, room, actor, args):
                 dispatch=[_dispatch(p["lead"], text)] if actor != p["lead"] else [])
 
 
-def _schedule(s, p, room, actor, tool, args, owner_message):
+def _schedule(s, p, room, actor, tool, args, owner_message, *, batch=False):
     mid = owner_message.get("id") if isinstance(owner_message, dict) else owner_message
     owner = next((m for m in conversations.book(s)["rooms"].get(room, []) if m["id"] == mid), None)
-    check(owner and owner["author"] == "captain" and not owner.get("system")
-          and not owner.get("catchup"), "This action requires an owner message in the current turn.")
+    check(owner and not owner.get("informational"), "Choose a current work conversation.")
     request = {"op": tool}
     if tool != "start_sprint":
         when = args.get("when")
@@ -212,39 +218,30 @@ def _schedule(s, p, room, actor, tool, args, owner_message):
             check(when in ("next_sprint", "backlog"), "Choose Next sprint or Backlog.")
             request["when"] = "Next sprint" if when == "next_sprint" else "Backlog"
     before = set(s["jobs"])
-    work = operations.book(s)
-    existing_events = {e["id"] for e in work["events"]}
     if tool == "defer":
-        x = _plan(s, p, room, request["assignment"])
+        x = operations.book(s)["plans"].get(request["assignment"])
+        check(x and x["project"] == p["id"] and (room.startswith(("dm.", "group.")) or _room(x) == room),
+              "Choose an assignment in this conversation.")
         check(not x.get("session_review", {}).get("pending"), "A review is still running.")
         for job in _jobs(s, x):
             if (job["agent"] == actor and job.get("leader_turn") and job.get("v2_session")
                     and job["state"] == "running"):
-                _finish(job, "Deferred by the owner.")
-    authority.offer(s, p, room, owner, actor, {}, grant=tool)
-    receipt = authority.apply(s, p, room, owner, actor, request, grant=tool)
-    if tool == "defer":
-        # Moving the last unsigned item can make a V1 cohort ready. V2
-        # delivery still needs an explicit target and matching sign-offs.
-        work = operations.book(s)
-        for event in list(work["events"]):
-            if event["id"] not in existing_events and event["kind"] == "Integrate":
-                work["events"].remove(event)
-                for plan in delivery.cohort(s, event["ref"]):
-                    plan["state"] = "Reviewed"
-                g.sprint(s, p["id"])["state"] = "Active"
+                _finish(job, "Work deferred.")
+    grant = "schedule_many" if batch else tool
+    authority.offer(s, p, room, owner, actor, {}, grant=grant)
+    receipt = authority.apply(s, p, room, owner, actor, request, grant=grant)
     dispatch = []
     for key, job in s["jobs"].items():
         if key in before or not job.get("leader_turn"):
             continue
         _start(job)
         origin = job.get("room") or conversations.project_room(p["id"])
-        dispatch.append(dict(_dispatch(actor, f"Assignment {job['assignment']}\n{job['task']}", key),
+        dispatch.append(dict(_dispatch(job["agent"], f"Assignment {job['assignment']}\n{job['task']}", key),
                              room=origin))
     result = dict(assignment=receipt["assignment"], receipt=receipt, dispatch=dispatch)
-    if room.startswith("dm.") and request["op"] == "begin":
+    if room.startswith(("dm.", "group.")) and request["op"] == "begin":
         result["execution_room"] = conversations.project_room(p["id"])
-        result["handoff"] = "Continue assignment, review and delivery in General. Do not start a second copy."
+        result["handoff"] = "Continue assignment and review in General. Do not start a second copy."
     return result
 
 
@@ -260,10 +257,14 @@ def _schedule_many(s, p, room, actor, args, owner):
     trial = {**s, **{key: deepcopy(s[key]) for key in ("_operations", "jobs", "events")}}
     trial["_talk"] = dict(s["_talk"], rooms=dict(s["_talk"]["rooms"]))
     trial["_talk"]["rooms"][room] = deepcopy(s["_talk"]["rooms"][room])
+    # Sprint kickoff can post in General, including when the request came from a DM.
+    general = conversations.project_room(p["id"])
+    if general != room:
+        trial["_talk"]["rooms"][general] = list(s["_talk"]["rooms"].get(general, []))
     responses, dispatch = [], []
     for index, item in enumerate(items, 1):
         try:
-            result = _schedule(trial, p, room, actor, "schedule", item, owner)
+            result = _schedule(trial, p, room, actor, "schedule", item, owner, batch=True)
         except ValueError as exc:
             raise ValueError(f"Item {index}: {exc} No new assignments were saved.") from exc
         dispatch.extend(result.pop("dispatch"))
@@ -274,6 +275,10 @@ def _schedule_many(s, p, room, actor, args, owner):
                     (owner["id"] if isinstance(owner, dict) else owner))
     changed = next(m for m in trial["_talk"]["rooms"][room] if m["id"] == original["id"])
     original.update({key: changed[key] for key in ("work_offer", "work_receipt", "work_receipts") if key in changed})
+    current = s["_talk"]["rooms"].get(general, [])
+    added = trial["_talk"]["rooms"][general][len(current):]
+    if added:
+        s["_talk"]["rooms"].setdefault(general, []).extend(added)
     return dict(results=responses, dispatch=dispatch)
 
 
@@ -317,27 +322,37 @@ def _assign(s, p, room, args):
     return dict(assignment=x["id"], job=job["id"], dispatch=[_dispatch(aid, text, job["id"])])
 
 
-def _review(s, p, room, args):
+def _review(s, p, room, actor, args):
     x = _plan(s, p, room, field(args, "assignment"))
-    _ready(s, "reviewer")
+    recipient = field(args, "reviewer").casefold()
+    matches = [aid for aid in topics.roster(s, p)
+               if recipient in (aid.casefold(), topics.label(s, aid).casefold())]
+    check(len(matches) == 1, "Choose one project reviewer by name or ID.")
+    aid = matches[0]
+    check(aid not in (actor, p["lead"]) and not any(j["agent"] == aid for j in _jobs(s, x)),
+          "Choose a reviewer independent of this assignment.")
+    _ready(s, aid)
     check(x["state"] in ("Active", "Attention", "Reviewing") and not x.get("report_pending")
           and not x.get("session_review", {}).get("pending"), "Review unavailable or already requested.")
     focus = field(args, "focus", 6000, True)
     commits = _commits(s, x)
-    record = dict(pending=True, focus=focus, commits=commits, at=time.time())
+    record = dict(reviewer=aid, pending=True, focus=focus, commits=commits, at=time.time())
     if x.get("session_review"):
         x.setdefault("past_reviews", []).append(x["session_review"])
-    x.update(session_review=record, state="Reviewing", progress=time.time())
-    evidence = [j["result"] for j in _jobs(s, x) if j.get("result") and not j.get("leader_turn")]
+    x.update(session_review=record, state="Reviewing", progress=time.time(), reason="")
+    evidence = [j["result"] for j in _jobs(s, x) if j.get("result")
+                and not j.get("leader_turn") and not j.get("handoff_room")]
     text = "\n".join(filter(None, [f"Review assignment {x['id']}", x["task"], focus,
                                   *commits, *evidence]))
-    return dict(assignment=x["id"], dispatch=[_dispatch("reviewer", text, x["id"])])
+    return dict(assignment=x["id"], reviewer=aid, dispatch=[_dispatch(aid, text, x["id"])])
 
 
 def _sign(s, p, room, actor, args):
     x = _plan(s, p, room, field(args, "assignment"))
     disposition = field(args, "disposition").upper()
     summary = field(args, "summary", 6000)
+    revision = field(args, "revision", 40, True).lower()
+    check(not revision or issue_sync.SHA.fullmatch(revision), "Use the full published commit SHA.")
     notes = args.get("deferred", [])
     check(disposition in ("ACCEPTED", "LIMITED") and isinstance(notes, list)
           and all(isinstance(n, str) and n.strip() for n in notes), "Check sign-off and deferred work.")
@@ -349,100 +364,26 @@ def _sign(s, p, room, actor, args):
         check(j["state"] not in ("queued", "running"), "Work is still running.")
     job = _leader_job(s, p, x, summary,actor)
     acceptance.signoff(x, job, dict(disposition=disposition, summary=summary, deferred="\n".join(notes)))
-    x["signed_commits"] = _commits(s, x)
+    x["revision"] = revision
     if x.get("source_issue"):
         proof = field(args, "verification", 4000, True)
-        revision = field(args, "revision", 40, True).lower()
-        check(not revision or issue_sync.SHA.fullmatch(revision), "Use the full published commit SHA.")
         x["issue_signoff"] = dict(job=job["id"], verification=proof, revision=revision,
                                  note=issue_sync.public_note(args.get("issue_note")))
         if disposition == "LIMITED" or notes:
             issue_sync.queue(s, x, "limited", x["issue_signoff"]["note"])
-    rows = delivery.cohort(s, x["sprint"] or x["id"])
-    artifacts = any(leader_session.artifacts(s, row) for row in rows)
-    if not artifacts and not x["sprint"]:
+    if not x["sprint"]:
         g.complete(s, x)
     answer = dict(assignment=x["id"], state=x["state"], disposition=disposition, dispatch=[])
-    if x["sprint"] and all(row["state"]=="Reviewed" for row in rows):
-        answer.update(sprint=x["sprint"], ready_for="deliver" if artifacts else "complete_sprint")
+    if x["sprint"] and all(row["state"] == "Reviewed" for row in operations.book(s)["plans"].values()
+                           if row["sprint"] == x["sprint"] and row["project"] == p["id"]):
+        answer.update(sprint=x["sprint"], ready_for="complete_sprint")
     if x.get("source_issue"):
-        answer["github"] = x.get("issue_sync", {}).get("status", "Waiting for completion and delivery")
+        answer["github"] = x.get("issue_sync", {}).get("status", "Waiting for completion")
     return answer
 
 
-def _delivery(s, p, room, actor, args):
-    keys = args.get("assignments")
-    check(isinstance(keys, list) and keys and all(isinstance(k, str) for k in keys)
-          and len(keys) == len(set(keys)), "Select distinct signed assignments.")
-    target = field(args, "target")
-    # A sprint may span several conversations. A Leader can deliver the whole
-    # signed cohort from a participating room, never mix unrelated projects.
-    plans = operations.book(s)["plans"]
-    check(all(k in plans and plans[k]["project"] == p["id"] for k in keys),
-          "Choose assignments from this project.")
-    rows = [plans[k] for k in keys]
-    check(any(_room(x) == room for x in rows), "Start delivery in a conversation linked to this work.")
-    ref = rows[0]["sprint"] or rows[0]["id"]
-    check(set(keys) == {row["id"] for row in delivery.cohort(s, ref)},
-          "Select the entire signed delivery scope.")
-    check(not g.protected(p) and p.get("repo"), "Source delivery is unavailable.")
-    for x in rows:
-        sign = s["jobs"].get(x.get("leader_signoff"))
-        commits = _commits(s, x)
-        check(x["state"] == "Reviewed" and sign and sign.get("leader_turn")
-              and sign["state"] == "done" and sign["assignment"] == x["id"]
-              and x.get("signed_commits") == commits, "The Leader must sign off on the current revisions.")
-        for job in _jobs(s, x):
-            art = job.get("artifact")
-            if art:
-                check(g.project_worker(s, x, job) and art["repo"] == g.project_repo(p),
-                      "The project repository or worker changed.")
-        if target in ("local", "sprint"):
-            x.pop("merge", None)
-        else:
-            check(all(a["branch"] == target for a in leader_session.artifacts(s, x)),
-                  "Select the default branch recorded on the signed revisions.")
-            x["merge"] = dict(leader=actor, target=target, commits=commits)
-    event = dict(id=uid(), kind="Integrate", ref=ref)
-    data = delivery.payload(s, event["kind"], ref)
-    check(data.get("artifacts"), "No signed source changes to deliver.")
-    if target == "local":
-        data["publish"] = False
-    else:
-        sprint = g.sprint(s, p["id"])
-        check(data.get("publish") and sprint["current"] == ref, "Sprint publication is not enabled.")
-    for x in rows:
-        x.update(state="Integrating", progress=time.time(), delivery_event=event["id"])
-    if rows[0]["sprint"]:
-        g.sprint(s, p["id"])["state"] = "Integrating"
-    return dict(delivery=dict(event=event, data=data), dispatch=[])
-
-
-def finalize(s, event, result):
-    """Apply only the matching host receipt. Never schedule a second integration."""
-    rows = delivery.cohort(s, event["ref"])
-    check(rows and all(x.get("delivery_event") == event["id"] and x["state"] == "Integrating"
-                       for x in rows), "Delivery has already returned or changed.")
-    for x in rows:
-        x.pop("delivery_event")
-    if result.get("error"):
-        for x in rows:
-            x.update(state="Reviewed", reason=result["message"])
-            if result.get("conflicts"):
-                x["merge_conflict"] = result["conflicts"]
-            issue_sync.queue(s, x, "delivery")
-            x.pop("merge", None)
-        if rows[0]["sprint"]:
-            g.sprint(s, rows[0]["project"])["state"] = "Active"
-    else:
-        for x in rows:
-            x.pop("merge_conflict", None)
-        delivery.record(s, event, result)
-    return {}
-
-
-def apply(s, project, room, actor, tool, args, owner_message=None):
-    """Return delivery work and messages for the caller to send after commit."""
+def apply(s, project, room, actor, tool, args, owner_message=None, *, actual_room=None):
+    """Return messages for the caller to send after commit."""
     p = _project(s, project, room, actor, tool, args)
     work = operations.book(s)
     if tool == "list_work":
@@ -460,7 +401,7 @@ def apply(s, project, room, actor, tool, args, owner_message=None):
                        review_pending=bool(plan.get("session_review",{}).get("pending")))
         return dict(assignments=rows, sprint=sprint_control.status(s,p), version=versions, dispatch=[])
     if tool == "report":
-        return _report(s, p, room, actor, args)
+        return _report(s, p, room, actor, args, actual_room=actual_room)
     from .tool_policy import check_grant
     check_grant(s,p,actor,tool)
     check(not work["paused"], "Resume the workspace before starting work.")
@@ -471,11 +412,9 @@ def apply(s, project, room, actor, tool, args, owner_message=None):
     if tool == "assign":
         result = _assign(s, p, room, args)
     elif tool == "request_review":
-        result = _review(s, p, room, args)
+        result = _review(s, p, room, actor, args)
     elif tool == "sign_off":
         result = _sign(s, p, room, actor, args)
-    elif tool == "deliver":
-        result = _delivery(s, p, room, actor, args)
     else:
         raise ValueError("Unknown assignment action.")
     operations.log(s, tool, result.get("assignment", room), p["id"])

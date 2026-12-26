@@ -6,7 +6,7 @@ from pathlib import Path
 from model import check, uid, approved_catalog
 from . import specialists as sp, agent_files, settings_files, leader_preferences, writing_context
 
-VERSION = "2.30.0"
+VERSION = "2.31.0"
 DEFAULTS = dict(
     minutes=0,
     projects=2,
@@ -70,7 +70,7 @@ def log(s, kind, detail, pid=""):
 
 
 def tick(s, lib):
-    from . import governance as g, delivery
+    from . import governance as g
 
     b = book(s)
     now = time.time()
@@ -115,9 +115,13 @@ def tick(s, lib):
     if not event:
         return {}
     name, ref = event["kind"], event["ref"]
-    if name in ("Backup", "Integrate", "Publish"):
+    if name in ("Integrate", "Publish"):
+        b["events"].remove(event)
+        log(s,name,"Retired delivery request preserved in history. Verify the revision with Git.")
+        return dict(changed=True,pending=True)
+    if name == "Backup":
         event.update(due=now + 600, attempts=event["attempts"] + 1)
-        return dict(external=event, payload=delivery.payload(s, name, ref))
+        return dict(external=event)
     if name == "Watchdog":
         g.watchdog(s)
     elif name == "Ownership":
@@ -141,7 +145,6 @@ def tick(s, lib):
 
 
 def finalize(s, d):
-    from . import delivery
 
     b = book(s)
     e = next((e for e in b["events"] if e["id"] == d["id"]), None)
@@ -149,8 +152,6 @@ def finalize(s, d):
         return {}
     b["events"].remove(e)
     log(s, e["kind"], d["result"].get("message", "Finished"))
-    if e["kind"] != "Backup":
-        delivery.record(s, e, d["result"])
     return {}
 
 
@@ -203,22 +204,19 @@ class Scheduler:
         return backup(self.hub)
 
     def loop(self):
-        from . import delivery
+        from . import maintenance
 
         while not self.stop.is_set():
             self.wake.clear()
             try:
+                maintenance.process_local(self.hub.store)
                 result = self.hub.store.run("ops_tick", {})
                 self.last = time.time()
                 self.error = ""
                 if result.get("external"):
                     e = result["external"]
                     try:
-                        receipt = (
-                            self.backup()
-                            if e["kind"] == "Backup"
-                            else delivery.execute(e, result["payload"])
-                        )
+                        receipt = self.backup()
                     except Exception as exc:
                         receipt = dict(
                             error=True,
@@ -242,10 +240,11 @@ class Scheduler:
 
 
 def overview(s, lib):
-    from . import standards, mission
+    from . import standards, mission, maintenance
     from . import governance as g
 
     b = book(s)
+    admin = b.get("administrator", "")
     from . import reliability, capacity
 
     team = getattr(lib, "team", None)
@@ -259,6 +258,7 @@ def overview(s, lib):
         source = None  # A malformed optional file must not take down the workspace.
     return dict(
         version=VERSION,
+        administrator=admin if maintenance.authorized(s, admin) else "",
         show_tools=b.get("show_tools", False),
         services=status,
         system=system,
@@ -326,6 +326,9 @@ def overview(s, lib):
 def transition(s, lib, op, d):
     from . import governance as g, handbooks
 
+    if op.startswith("ops_maintenance"):
+        from . import maintenance
+        return maintenance.transition(s, op, d)
     if op in ("ops_issue_next", "ops_issue_current", "ops_issue_receipt"):
         from . import issue_sync
         return issue_sync.transition(s, op, d)
@@ -460,8 +463,9 @@ def transition(s, lib, op, d):
 
 
 def mount(api, hub):
-    from . import writing, issue_work
+    from . import writing, issue_work, maintenance
 
+    maintenance.mount(api, hub)
     writing.mount(api, hub)
     issue_work.mount(api, hub)
 

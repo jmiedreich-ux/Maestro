@@ -93,7 +93,7 @@ def tidy(s, r, action, mid=""):
 
 
 def history(s, pid, kind, key):
-    from . import operations as ops, specialists
+    from . import operations as ops, specialists, topics
 
     check(pid in s["projects"], "Unknown project.")
     b = ops.book(s)
@@ -135,7 +135,10 @@ def history(s, pid, kind, key):
             continue
         for review in [*x.get("past_reviews", []), x.get("session_review") or {}]:
             if review.get("summary"):
-                rows.append(dict(at=review["at"], label="Independent review", text=review["summary"]))
+                name = topics.label(s, review.get("reviewer", "reviewer"))
+                text = ("See the private review conversation."
+                        if review.get("handoff_room", "").startswith(("dm.", "group.")) else review["summary"])
+                rows.append(dict(at=review["at"], label="Independent review · " + name, text=text))
         for note in x.get("limitations", []):
             rows.append(dict(at=x.get("ended") or x["created"], label="Limitation", text=note))
         if x.get("reason"):
@@ -149,12 +152,17 @@ def history(s, pid, kind, key):
         if x.get("receipt"):
             rows.append(
                 dict(
-                    at=x.get("ended", x["created"]), label="Delivery", text=x["receipt"]
+                    at=x.get("ended", x["created"]), label="Delivery", text=x["receipt"],
+                    commit=x.get("revision")
                 )
             )
     for i in jobs:
         t = s["jobs"].get(i)
         if not t or t["project"] != pid:
+            continue
+        if t.get("handoff_room", "").startswith(("dm.", "group.")):
+            rows.append(dict(at=t.get("ended") or t["created"], label=topics.label(s, t["agent"]),
+                             text="See the private assignment conversation."))
             continue
         from . import evidence
 

@@ -76,6 +76,7 @@ class Services:
             await asyncio.gather(self.issue_task, return_exceptions=True)
 
     async def maintain(self):
+        from network import maintenance
         hub = self.hub
         hub.library.services = self
         hub.library.start(hub.store.notify, advisory=True)
@@ -98,6 +99,10 @@ class Services:
             delay = 3600 if self.failures else max(1, due - time.time())
             deadline = time.monotonic() + delay
             while True:
+                try:
+                    await asyncio.to_thread(maintenance.process_local, hub.store)
+                except Exception:
+                    logging.exception("Local maintenance failed")
                 health = self.status()["health"]
                 if health != previous:
                     failed = [name for name, ok in health.items() if not ok]

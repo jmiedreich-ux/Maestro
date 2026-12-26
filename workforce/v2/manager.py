@@ -29,6 +29,10 @@ class Manager:
         self.idle = idle_minutes * 60
         self.events = asyncio.Queue()
         self.rooms = {}
+        # A room binding is a saved return address and provider checkpoint.
+        # Only one checkpoint per agent/project may own a live CLI.
+        self.project_slots = {}
+        self.recovering = set()
         self.warming = set()
         self.db = sqlite3.connect(self.home / "host.db", isolation_level=None)
         self.db.row_factory = sqlite3.Row
@@ -42,6 +46,8 @@ class Manager:
         CREATE TABLE IF NOT EXISTS deliveries(
           session TEXT,id TEXT,text TEXT,trigger TEXT,images TEXT,status TEXT,
           PRIMARY KEY(session,id));
+        CREATE TABLE IF NOT EXISTS project_sessions(
+          agent TEXT, project TEXT, checkpoint TEXT, PRIMARY KEY(agent,project));
         CREATE TABLE IF NOT EXISTS paused(session TEXT PRIMARY KEY);
         CREATE TABLE IF NOT EXISTS journal(
           session TEXT,seq INTEGER,event TEXT,PRIMARY KEY(session,seq));
@@ -62,7 +68,7 @@ class Manager:
             if spec and spec.host == row["host"] and spec.provider == row["provider"]:
                 session = self.session(spec)
                 if row["state"] in ("Working", "Starting", "Waiting on owner"):
-                    tasks.append(session.start())
+                    tasks.append(session.resume_checkpoint())
                 elif session.can_warm():
                     tasks.append(session.warm())
                 else:
@@ -115,6 +121,10 @@ class Manager:
         self.files.journal(self.db, session)
 
     async def close(self):
+        for task in list(self.recovering):
+            task.cancel()
+        if self.recovering:
+            await asyncio.gather(*self.recovering, return_exceptions=True)
         if self.warming:
             await asyncio.gather(*self.warming, return_exceptions=True)
         for room in list(self.rooms.values()):
@@ -170,8 +180,40 @@ class Session:
         self.schedule_sleep()
         return True
 
+    def preferred(self):
+        if not self.spec.project:
+            return True
+        key=self.spec.agent_id,self.spec.project
+        row=self.db.execute("SELECT checkpoint FROM project_sessions WHERE agent=? AND project=?",key).fetchone()
+        if row and self.db.execute("SELECT 1 FROM bindings WHERE id=? AND closed IS NULL",(row[0],)).fetchone():
+            return row[0]==self.id
+        # Migrate without changing a single old folder, thread, event or message.
+        row=self.db.execute("""SELECT b.id FROM bindings b
+            LEFT JOIN deliveries d ON d.session=b.id
+            WHERE b.agent=? AND b.closed IS NULL AND substr(b.room,instr(b.room,'.')+1,?)=?
+            GROUP BY b.id ORDER BY b.state IN ('Working','Starting','Waiting on owner') DESC,
+            b.room=? DESC, max(d.sent_at) DESC,b.id LIMIT 1""",
+            (key[0],len(key[1])+1,key[1]+".","channel."+key[1]+".general")).fetchone()
+        return not row or row[0]==self.id
+
+    async def claim_project(self):
+        if not self.spec.project:
+            return
+        key=self.spec.agent_id,self.spec.project
+        slot=self.manager.project_slots
+        prior=slot.get(key)
+        if prior is not None and prior is not self:
+            if prior.lock.locked() or prior.state not in ("Idle","Asleep","Broken"):
+                raise RuntimeError("The previous project turn is still running.")
+            # Take the lock before yielding to another opener on this host.
+            async with prior.lock:
+                await prior.detach()
+                prior.transition("Asleep")
+        slot[key]=self
+        self.db.execute("INSERT OR REPLACE INTO project_sessions VALUES (?,?,?)", (*key,self.id))
+
     def can_warm(self):
-        return (self.state == "Asleep" and not self.idle_seconds and self.spec.provider_session_id
+        return (self.state == "Asleep" and self.preferred() and not self.idle_seconds and self.spec.provider_session_id
                 and self.previous != "Broken" and not self.db.execute(
                     "SELECT 1 FROM paused WHERE session=?", (self.id,)).fetchone())
 
@@ -224,6 +266,32 @@ class Session:
             await self.detach()
             self.transition("Asleep")
             self.manager.rooms.pop((self.spec.agent_id, self.spec.room_id), None)
+            key = self.spec.agent_id,self.spec.project
+            if self.manager.project_slots.get(key) is self:
+                self.manager.project_slots.pop(key)
+
+    def occupied(self):
+        prior=self.manager.project_slots.get((self.spec.agent_id,self.spec.project))
+        return prior is not None and prior is not self and (prior.lock.locked() or
+                    prior.state not in ("Idle","Asleep","Broken"))
+
+    async def resume_checkpoint(self):
+        if not self.occupied():
+            return await self.start()
+        if getattr(self,"recovering",False):
+            return
+        self.recovering=True
+        async def later():
+            try:
+                while self.occupied():
+                    await asyncio.sleep(1)
+                if self.manager.rooms.get((self.spec.agent_id,self.spec.room_id)) is self:
+                    await self.start()
+            finally:
+                self.recovering=False
+        task=asyncio.create_task(later())
+        self.manager.recovering.add(task)
+        task.add_done_callback(self.manager.recovering.discard)
 
     async def start(self):
         async with self.lock:
@@ -233,12 +301,13 @@ class Session:
     async def connect(self):
         if self.adapter and self.state not in ("Asleep", "Broken"):
             return
+        await self.claim_project()
         await self.detach()
         resume = bool(self.spec.provider_session_id)
         self.transition("Starting")
         for attempt in range(3 if resume else 1):
-            self.adapter = self.manager.factory(self.spec)
             try:
+                self.adapter = self.manager.factory(self.spec)
                 if resume:
                     self.spec.never_sent = not self.db.execute(
                         "SELECT 1 FROM deliveries WHERE session=? AND status!='queued' LIMIT 1",

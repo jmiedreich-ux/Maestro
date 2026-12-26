@@ -7,7 +7,7 @@ window.settingsDesk=(()=>{
   };
   const sections={
     w:{standards:["Standards","layers"],reviewmd:["Review guidance","book-open"],leadership:["Leadership","users"],work:["Work & reviews","list-checks"],models:["Models","orbit"],tools:["Tool access","users"],
-      chat:["Chat","message-square"],source:["Source checks","box"],guidance:["Handbook","book-open"],writing:["Help with AI","pencil"]},
+      chat:["Chat","message-square"],guidance:["Handbook","book-open"],writing:["Help with AI","pencil"]},
     p:{leadership:["Leadership","users"],work:["Work & reviews","list-checks"],brief:["Brief & team","folder"],
       instructions:["Team instructions","message-square"],leader:["Leader rules","book-open"],access:["Source access","plug"],tools:["Tool access","users"]},
     a:{receives:["What this agent gets","layers"],exceptions:["Work preferences","list-checks"],profile:["Role & memory","users"],model:["Model & tools","orbit"],tools:["Tool access","users"],machine:["Machine settings","plug"]}
@@ -25,7 +25,7 @@ window.settingsDesk=(()=>{
   const context=data=>network.request("POST","operations/context",data);
   const agents=()=>[...vals(A),...(state.specialists||[])];
   const person=id=>agents().find(a=>a.id===id);
-  const member=(p,a)=>a&&(!p||p.team.includes(a.id)||!!a.history);
+  const member=(p,a)=>a&&(!p||p.team.includes(a.id)||a.id===state.operations.administrator||!!a.history);
   const hostFor=a=>(state.machines||[]).find(h=>h.cli_agents?.includes(a.id)||h.agents?.includes(a.id));
   const wURL=(k="leadership")=>"#settings/"+k;
   const pURL=(p,k="leadership")=>"#"+p.id+"/settings/"+k;
@@ -92,7 +92,7 @@ window.settingsDesk=(()=>{
       chat:"Visibility of tool calls",standards:"Required rules and flexible defaults",reviewmd:"Review and classify saved instructions",
       leadership:scope==="p"?"How the Leader runs this project":"How Leaders delegate and follow through",
       work:scope==="p"?"How work gets scheduled and verified":"Defaults for assignments and sprints",
-      models:"Which models agents can use",source:"How to check changes before delivery",
+      models:"Which models agents can use",
       guidance:"Handbooks and shared instructions",writing:"Editing assistance and model choice",
       brief:"Project goals and team members",instructions:"Shared instructions for everyone here",tools:"Choose the tools each agent can use here",
       leader:"Project guidance for "+(lead?.name||"the Leader"),access:"Repositories and working folders",
@@ -164,7 +164,7 @@ window.settingsDesk=(()=>{
     if(!dirty(pane)&&(!pane.matches(":focus-within")||moved||c.page==="models")){
       const signature=JSON.stringify([c.url,c.p?.name,c.p?.lead,c.p?.status,c.p?.team,c.p?.rules,c.p?.goal,c.p?.notes,c.p?.priority,c.p?.repo,
         c.a?.name,c.a?.model,c.a?.memory,c.a?.role,c.a?.runtime,c.a?.level,c.a?.enabled,c.a?.skills,c.a?.parallel,c.a?.version,
-        state.operations.revision,state.operations.show_tools,state.operations.system,state.operations.source,state.operations.writing,state.operations.leader_rules?.[c.p?.id],
+        state.operations.revision,state.operations.show_tools,state.operations.system,state.operations.administrator,state.operations.writing,state.operations.leader_rules?.[c.p?.id],
         state.handbook,c.a&&hostFor(c.a)?.runtime_settings]);
       if(pane.signature!==signature||["models","model","machine","runtime"].includes(c.page)){
         pane.signature=signature;
@@ -322,7 +322,7 @@ window.settingsDesk=(()=>{
   }
   async function toolAccess(pane,c,aid=c.scope==="p"?c.p.lead:c.scope==="a"?c.a.id:"_all"){
     const p=c.scope==="p"?c.p:null;
-    const people=p?[...p.team.map(id=>A[id]),...(state.specialists||[])].filter(a=>a?.enabled!==false&&a?.id):[];
+    const people=p?window.talk.topicPeople(p):[];
     const url="projects/"+(p?.id||"_workspace")+"/tools/"+aid;
     const ticket=pane.toolTicket={};
     try{
@@ -559,9 +559,8 @@ window.settingsDesk=(()=>{
     const {p}=c,locked=state.operations.system?.read_only_projects.includes(p.id);
     return intro("Source access","Read the team’s instructions and the technical controls together. Both apply to this project.",p.name)+
       detail("Team instructions",p.rules||"No additional instructions.",true)+link(pURL(p,"instructions"),"Open team instructions")+
-      row("Read-only project",locked?"The server restricts source changes in this project.":"Each agent works in a separate checkout. The Leader handles merges, including edits to the same file.",
-        value(locked?"On":"Off","Project only")+(p.status!=="archived"?'<button type="button" class="link" data-pref="access" data-key="'+esc(p.id)+'">Change</button>':""))+
-      row("Source verification","See how the workspace checks integrated changes.",link(wURL("source"),"Source checks"));
+      row("Read-only project",locked?"The server restricts source changes in this project.":"Agents use Git directly in their working folders. Repository permissions still apply.",
+        value(locked?"On":"Off","Project only")+(p.status!=="archived"?'<button type="button" class="link" data-pref="access" data-key="'+esc(p.id)+'">Change</button>':""));
   }
   function machineInfo(a,actual){
     const h=hostFor(a),tool=actual?.runtime||network.agentCLI(a);
@@ -639,7 +638,6 @@ window.settingsDesk=(()=>{
     if(page==="leadership")return leadership(pane,c);
     if(page==="work")return output(pane,settings.work(scope==="p"?p.id:""));
     if(page==="models")return output(pane,network.settings());
-    if(page==="source")return output(pane,settings.source());
     if(page==="writing")return output(pane,settings.writing());
     if(page==="guidance")return output(pane,intro("Handbook","Open a guide to read or edit it. The audience below explains when it is used.","Workspace")+
       row("Handbook",settings.handbookHelp,link(wURL("handbook"),"Open"))+

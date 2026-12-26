@@ -4,7 +4,7 @@ from . import team_tools
 
 # Defaults only. No check of an agent name or job title at invocation.
 LEAD = set("""propose_change change_options change_status pause_sprint stop_sprint resume_sprint close_conversation
-edit_work schedule schedule_many start_sprint defer sign_off assign request_review deliver complete_sprint
+edit_work schedule schedule_many start_sprint defer sign_off assign request_review complete_sprint schedule_reminder list_reminders reschedule_reminder cancel_reminder
 component_owner propose_design""".split())
 READ = set("""get_projects get_agents get_assignments get_projects_project_sprint
 get_projects_project_execution_kind_ident get_projects_project_files_item
@@ -21,11 +21,8 @@ MANAGE.update("post_operations_action_"+x for x in PROJECT_WORK)
 # Preserve existing defaults for legacy file notes and manual completion.
 MANAGE.difference_update({"post_operations_action_scope","post_operations_action_work_complete"})
 # Owner requests survive switching transports.
-REQUEST = set("""put_projects_project put_projects_project_status post_projects_project_assignments
-post_projects_project_sprint post_projects_project_decisions post_projects_project_directions
-post_operations_issues post_operations_issues_undo put_projects_project_tools_agent
-post_operations_action_scope post_operations_action_work_complete post_operations_action_start post_operations_action_stopAfter
-post_operations_action_plan post_operations_action_revise post_operations_action_work_defer""".split())
+REQUEST = {"put_projects_project","put_projects_project_status","post_projects_project_decisions",
+           "post_projects_project_directions","put_projects_project_tools_agent","post_operations_action_scope"}
 BOUND = {"post_machines_providers","post_subscribe","post_iphone","delete_sessions_current"}
 LINKS = {"get_projects_project_sprint":"sprint_status","post_operations_action_start":"start_sprint",
          "post_operations_action_revise":"edit_work","post_operations_action_delegate":"assign",
@@ -59,11 +56,15 @@ def kind(name):
 
 def default(s,p,aid,name):
     leader = bool(p and p["lead"]==aid) if p else s["agents"].get(aid,{}).get("role")=="Leader"
+    if name == "machine_maintenance":
+        from network import maintenance
+        return maintenance.authorized(s,aid)
+    developer = bool(p and aid in p["team"] and s["agents"][aid].get("role") in ("Developer","MCL Engineer"))
     if name in API:
-        return name in READ or leader and name in MANAGE
+        return name in READ or (leader or developer) and name in MANAGE
     if name=="ask_owner" and p:
         return leader
-    return name not in LEAD or leader
+    return name not in LEAD or leader or developer
 
 
 def layers(s,p,aid):

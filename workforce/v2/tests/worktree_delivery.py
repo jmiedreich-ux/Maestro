@@ -1,4 +1,4 @@
-"""Offline Linux check. Run python -m v2.tests.worktree_delivery --codex /path/to/codex."""
+"""Offline native Git check. Run python -m v2.tests.worktree_delivery [--codex /path/to/codex]."""
 import argparse
 import asyncio
 import json
@@ -7,11 +7,8 @@ from pathlib import Path
 import shutil
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
-import uuid
 
-from network import agent_files, delivery, github_link, sprints
-from network.delivery import git
-from ..worktrees import BLOCKED, prepare
+from ..worktrees import LEGACY_PUSH_URL, prepare, git
 from .contract import Trial
 from .scenarios import scenario
 from .standin import Fixture
@@ -74,94 +71,82 @@ async def codex_commit(tree, path, executable, agent):
 
 
 def exercise(root, executable):
-    # The default sprint branch lives in a disposable, local repository.
-    upstream = sprints.CACHE
+    # All remotes and pushes are confined to disposable local repositories.
+    from ..host import _checkout
+
+    branch = "main"
+    upstream = root / "upstream"
     upstream.mkdir()
-    git(upstream, "init", "--initial-branch=" + sprints.BRANCH)
-    baseline = commit(upstream, copy_source(upstream, "base.py"))
-    repo = sprints.REPO
-    source = delivery.setup(repo)
-    cache, head, branch = source
-    assert head == baseline and branch == sprints.BRANCH
-    home = root / "host"
-    home.mkdir()
-    project, agent, session, job = [uuid.uuid4().hex[:12] for _ in range(4)]
-    tree = prepare(home, project, agent, session, repo, source=source)
-    assert tree.resolve().is_relative_to(home)
+    git(upstream, "init", "--initial-branch=" + branch)
+    head = commit(upstream, copy_source(upstream, "base.py"))
+    cache = root / "repositories" / "session"
+    cache.mkdir(parents=True)
+    git(cache, "init", "--bare")
+    git(cache, "fetch", "--no-tags", str(upstream), "refs/heads/main:refs/remotes/origin/main")
+    source = cache, head, branch
+    repo = "Maestro/Workforce"
+    project, agent, session = "project", "worker", "session"
+    tree = prepare(root, project, agent, session, repo, source=source)
     session_ref = git(tree, "symbolic-ref", "HEAD")
     assert session_ref == f"refs/heads/maestro/{project}/{agent}/{session}"
-    assert git(tree, "remote", "get-url", "--push", "origin") == BLOCKED
-    assert git(tree, "rev-parse", "HEAD") == head
+    assert git(tree, "remote", "get-url", "--push", "origin") == "https://github.com/" + repo + ".git"
+    rules = tree / ".codex/rules/maestro.rules"
+    assert '["git","push"]' in rules.read_text()
+    path = copy_source(tree, "host_files.py")
+    tip = asyncio.run(codex_commit(tree, path, executable, agent)) if executable else commit(tree, path)
+    staged = copy_source(tree, "manager.py")
+    git(tree, "add", "--", staged)
+    untracked = copy_source(tree, "store.py")
+    before = git(tree, "status", "--porcelain")
+    assert staged in before and untracked in before
+    # Revisit a checkout made before direct Git. Keep additional destinations.
+    git(cache, "config", "--unset", "maestro.repository")
+    git(cache, "config", "--add", "remote.origin.pushurl", LEGACY_PUSH_URL)
+    git(cache, "config", "--add", "remote.origin.pushurl", str(upstream))
+    rules.write_text("".join(rules.read_text().splitlines(keepends=True)[:-1]))
+    info = dict(project=project, agent=agent, repo=repo, readonly=False)
+    assert _checkout(root, session, info, None) == tree
+    assert git(tree, "remote", "get-url", "--push", "--all", "origin") == str(upstream)
+    assert '["git","push"]' in rules.read_text()
+    git(tree, "push", "origin", "HEAD:" + session_ref)
+    assert git(upstream, "rev-parse", session_ref) == tip
+    assert git(upstream, "rev-parse", branch) == head
+    assert git(tree, "status", "--porcelain") == before
+    print("PASS paired migration and native Git push preserve both local changes and exact commit")
 
-    def deliver():
-        return delivery.session_artifact(
-            tree, repo, branch, "Add session journals and the session manager", [], job)
-
-    def refuse(reason, name):
-        try:
-            deliver()
-        except ValueError as exc:
-            assert reason in str(exc) and name in str(exc), str(exc)
-        else:
-            raise AssertionError("Delivery should have refused " + name)
-        assert not git(cache, "for-each-ref", "refs/maestro/tasks/")
-
-    first = copy_source(tree, "host_files.py")
-    first_sha = asyncio.run(codex_commit(tree, first, executable, agent))
-    second = copy_source(tree, "manager.py")
-    assert prepare(home, project, agent, session, repo, source=source) == tree
-    assert git(tree, "rev-parse", "HEAD") == first_sha
-    assert (tree / second).read_bytes() == (SOURCE / "manager.py").read_bytes()
-    refuse("uncommitted", second)
-    git(tree, "add", "--", second)
-    refuse("uncommitted", second)
-    tip = commit(tree, second)
-    assert git(tree, "show", "-s", "--format=%P", tip) == first_sha
-    assert git(tree, "rev-list", "--count", head + "..HEAD") == "2"
-    print("PASS untracked and staged files refused, both commits captured without file grants")
-
-    artifact = deliver()
-    squash = artifact["commit"]
-    assert artifact["base"] == head and set(artifact["files"]) == {first, second}
-    assert git(cache, "show", "-s", "--format=%P", squash) == head
-    assert git(cache, "rev-parse", f"refs/maestro/tasks/{job}/{squash}") == squash
-    expected_tree = git(tree, "rev-parse", tip + "^{tree}")
-    assert git(cache, "rev-parse", squash + "^{tree}") == expected_tree
-    worktrees = git(cache, "worktree", "list", "--porcelain")
-    result = delivery.execute({"ref": job}, {"artifacts": [artifact], "publish": False})
-    assert not result.get("error"), result
-    assert "Python compile" in result["checks"]
-    assert not result["publication"]["published"] and not result["publication"]["branch"]
-    revision = result["revision"]
-    assert git(cache, "rev-parse", revision + "^{tree}") == expected_tree
-    assert git(cache, "show", "-s", "--format=%P", revision) == head
-    assert git(cache, "worktree", "list", "--porcelain") == worktrees
+    git(cache, "remote", "set-url", "origin", str(upstream))
+    git(cache, "config", "--replace-all", "remote.origin.pushurl", LEGACY_PUSH_URL)
+    rules.write_text("# Project rules\n")
+    assert prepare(root, project, agent, session, repo, source=source) == tree
+    assert _checkout(root, session, info, None) == tree
+    assert git(tree, "remote", "get-url", "--push", "origin") == str(upstream)
     assert git(tree, "symbolic-ref", "HEAD") == session_ref
-    assert git(tree, "rev-parse", "HEAD") == tip and not git(tree, "status", "--porcelain")
-    assert git(upstream, "rev-parse", sprints.REF) == head
-    print("PASS two commits squashed and integrated offline, branch and worktree preserved")
+    assert git(tree, "rev-parse", "HEAD") == tip
+    assert git(tree, "status", "--porcelain") == before
+    assert rules.read_text() == "# Project rules\n"
+    try:
+        _checkout(root, session, dict(info, repo="Other/Repository"), None)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("A changed project repository was accepted")
+    print("PASS custom origin, rules, staged files and untracked files survive resume, changed project refused")
 
 
 def main():
     if not __debug__:
         raise RuntimeError("Run with assertions enabled.")
     parser = argparse.ArgumentParser()
-    parser.add_argument("--codex", default=shutil.which("codex"))
+    parser.add_argument("--codex")
     args = parser.parse_args()
-    if not args.codex:
-        parser.error("Specify the isolated Codex CLI executable.")
-    executable = str(Path(args.codex).absolute())
-    with TemporaryDirectory(prefix="maestro-delivery-") as folder:
+    with TemporaryDirectory(prefix="maestro-git-") as folder:
         root = Path(folder).resolve()
-        # Exclude inherited GIT_DIR, index, hooks, remotes and user configuration.
-        with (patch.dict(os.environ, {"PATH": os.defpath, "HOME": str(root),
-                                      "GIT_ALLOW_PROTOCOL": "file"}, clear=True),
-              patch.object(github_link, "enabled", False),
-              patch.object(sprints, "CACHE", root / "upstream"),
-              patch.object(delivery, "ROOT", root / "delivery"),
-              patch.object(agent_files, "ROOT", root / "agents")):
-            exercise(root, executable)
-    assert not root.exists()
+        env = {k:v for k,v in os.environ.items() if not k.startswith("GIT_")}
+        env.update(HOME=str(root), GIT_ALLOW_PROTOCOL="file", GIT_CONFIG_NOSYSTEM="1",
+                   GIT_CONFIG_GLOBAL=os.devnull, GIT_AUTHOR_NAME="Maestro", GIT_COMMITTER_NAME="Maestro",
+                   GIT_AUTHOR_EMAIL="test@maestro.invalid", GIT_COMMITTER_EMAIL="test@maestro.invalid")
+        with patch.dict(os.environ, env, clear=True):
+            exercise(root, args.codex)
 
 
 if __name__ == "__main__":

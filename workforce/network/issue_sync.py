@@ -76,19 +76,27 @@ def outcome(s, x):
     if x.get("disposition") != "ACCEPTED" or x.get("limitations") or x.get("deferred_note"):
         return "limited", ""
     signed = x.get("issue_signoff", {})
-    commits = [a["commit"] for a in leader_session.artifacts(s, x)]
     review = x.get("session_review", {})
     if (signed.get("job") != x.get("leader_signoff") or not signed.get("verification")
-            or x.get("signed_commits") != commits or review.get("pending")
-            or review.get("status") in ("blocked", "failed", "partial")):
+            or review.get("pending") or review.get("status") in ("blocked", "failed", "partial", "unreported")):
         return "unverified", ""
-    pub = x.get("publication", {})
-    # A mixed sprint's integration receipt also covers assignments with no code.
-    # Only cite its revision for participants with their own signed changes.
     revision = signed.get("revision", "")
-    if commits:
-        revision = pub.get("revision", "") if pub.get("published") else ""
-    if (commits or revision) and not SHA.fullmatch(revision):
+    if "revision" in x:
+        if x["revision"] != revision:
+            return "unverified", ""
+        if not revision and leader_session.artifacts(s, x):
+            return "local", ""
+    else:
+        # Preserve the evidence checks for an existing pre-upgrade outbox entry.
+        commits = [a["commit"] for a in leader_session.artifacts(s, x)]
+        if x.get("signed_commits") != commits:
+            return "unverified", ""
+        if commits:
+            pub = x.get("publication", {})
+            revision = pub.get("revision", "") if pub.get("published") else ""
+            if not revision:
+                return "local", ""
+    if revision and not SHA.fullmatch(revision):
         return "local", ""
     return "verified", revision
 

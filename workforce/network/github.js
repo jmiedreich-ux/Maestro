@@ -269,10 +269,10 @@ window.githubDesk=(()=>{
       const p=P[pid];
       const network=meta.name.toLowerCase()==="maestro";
       if(network&&tab==="sprint"){
-        const plan=await sprintPlan();
+        const plan=await window.maestroNetwork.request("GET","github/network/plan");
         if(turn!==generation)return;
-        const rows=plan.history.map((c,i)=>'<div class="line"><div class="grow"><b>'+esc(c.title)+'</b><small>'+esc(c.sha.slice(0,10))+(i?"":" · current")+'</small></div>'+(i?action("restore-"+c.sha,"Restore","link"):"")+'</div>').join("");
-        draw('<div class="gh-tools"><a href="#'+esc(pid)+'/assignments/history">‹ Work history</a></div><section class="panel pad"><h2>Source releases</h2><small>'+esc(plan.branch)+(meta.private?" · Private":" · Public")+'</small><p>Publish reviewed source to GitHub. This leaves the running service and workspace unchanged.</p><pre class="gh-patch">'+esc(plan.changes||"Source matches GitHub.")+'</pre>'+(plan.changes?action("publish","Review changes","primary"):"")+'</section>'+panel("Version history",rows));return;
+        const rows=plan.history.map((c,i)=>'<div class="line"><div class="grow"><b>'+esc(c.title)+'</b><small>'+esc(c.sha.slice(0,10))+(i?"":" · current")+'</small></div></div>').join("");
+        draw('<div class="gh-tools"><a href="#'+esc(pid)+'/assignments/history">‹ Work history</a></div>'+panel("Version history",rows,esc(plan.branch)));return;
       }
       if(!repo.issues){draw(render(p));return;}
       const data=await get(base+"/issues/"+(tab==="issue"?id:tab+"/"+id));
@@ -282,16 +282,6 @@ window.githubDesk=(()=>{
       else {listing=data;fromList.set(pid,path);}
       draw(render(P[pid]));
     }catch(err){if(turn===generation){listing=issue=null;draw(empty(esc(err.message))+action("refresh","Retry"));}}
-  }
-  const sprintPlan=(restore="")=>window.maestroNetwork.request("GET","github/network/"+(restore?"restore/"+restore:"plan"));
-  async function prepare(restore,leaders){
-    const route=hash(),p=await sprintPlan(restore);
-    if(route!==hash())return;
-    if(!p.changes)throw Error("No source changes.");
-    const title=restore?"Restore "+restore.slice(0,10):"Publish reviewed source";
-    show(title,'<p>GitHub branch · '+esc(p.branch)+'</p><p>One new commit. Your running workspace is unchanged.</p><pre class="gh-patch">'+esc(p.changes)+'</pre>'+field("message","Commit message",restore?title:"")+select("leader","Leader",leaders,leaders[0].id),"Review",async d=>{
-      await window.leaderDesk.draft(d.leader,title+" · "+d.message,{op:"github_sprint",head:p.head,tree:p.tree,restore:p.restore,message:d.message});
-    });
   }
   // A saved receipt is history. Prefer GitHub's latest state if somebody
   // subsequently closed or reopened the issue outside the workspace.
@@ -382,11 +372,6 @@ window.githubDesk=(()=>{
     const leader=P[hash().split("/")[0]]?.lead;
     const leaders=workspaceLeaders().filter(a=>a.id===leader);
     if(!leaders.length){toast("Choose an enabled Leader first.");return;}
-    if(op==="publish"||op.startsWith("restore-")){
-      const button=e.target.closest("[data-gh]");
-      button.disabled=true;
-      prepare(op.slice(8),leaders).catch(e=>toast(e.message)).finally(()=>button.disabled=false);return;
-    }
     const existing=op!=="create";
     if(existing&&!x)return;
     const heading=({create:"New issue",edit:"Edit issue",close:"Close issue",reopen:"Reopen issue"})[op];

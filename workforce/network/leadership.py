@@ -128,8 +128,7 @@ Action = Annotated[
     | JobAction
     | Plan
     | Learn
-    | gh.IssueChange
-    | sprints.Sprint,
+    | gh.IssueChange,
     Field(discriminator="op"),
 ]
 
@@ -244,8 +243,6 @@ def briefing(s, actor, project):
 
     reviews = s.get("_leadership", {}).get("reviews", {}).values()
     ops = dict(catalog())
-    if project or not gh.enabled:
-        ops.pop("github_sprint", None)
     if not gh.enabled or (project and not project.get("repo")):
         ops.pop("github_issue", None)
     if project:
@@ -368,24 +365,7 @@ def execute(s, actor, scope, actions):
         )
         if op in ("create_project", "create_agent", "runtime"):
             check(not scope, "Use a general private conversation for workspace setup.")
-        if op == "github_sprint":
-            check(
-                gh.enabled and not scope and len(actions) == 1,
-                "Use a separate private workspace review for a sprint.",
-            )
-            record(
-                op,
-                sprints.REPO + " · " + sprints.BRANCH,
-                dict(head=d["head"]),
-                dict(
-                    action="Restore source" if d["restore"] else "Publish sprint",
-                    message=d["message"],
-                    restore=d["restore"],
-                    tree=d["tree"],
-                ),
-                "Public GitHub branch. This creates one commit and triggers a DEE review for linked active projects. Deployment is separate.",
-            )
-        elif op == "github_issue":
+        if op == "github_issue":
             check(
                 gh.enabled and len(actions) == 1, "Review each GitHub write separately."
             )
@@ -789,7 +769,8 @@ def captain(s, op, d):
     r = require_entry(b["reviews"], d["id"])
     if op == "leader_delivery":
         check(
-            r["status"] == "Sending" and r["version"] == d["version"],
+            r["status"] == "Sending" and r["version"] == d["version"]
+            and r["actions"][0]["op"] == "github_issue",
             "Delivery is no longer active.",
         )
         r.update(
@@ -825,6 +806,8 @@ def captain(s, op, d):
         (review.action == "revise") == bool(review.proposal),
         "Save changes before approval.",
     )
+    check(review.action == "reject" or not any(a["op"] == "github_sprint" for a in r["actions"]),
+          "Source publishing has been retired. Reject this proposal to close it.")
     if review.action == "reject":
         r["status"] = "Rejected"
     elif review.action == "revise":
@@ -840,7 +823,7 @@ def captain(s, op, d):
         )
         # Model.Store holds BEGIN IMMEDIATE through validation, effects, audit and receipt.
         _, results = execute(s, actor, scope, r["actions"])
-        external = r["actions"][0]["op"] in ("github_issue", "github_sprint")
+        external = r["actions"][0]["op"] == "github_issue"
         check(
             not external or d.get("remote_checked") == digest(r["actions"]),
             "Review GitHub state before sending.",
@@ -862,7 +845,7 @@ def mount(api, store, auth):
     from fastapi import Depends
 
     gh.mount(api)
-    sprints.mount(api, store)
+    sprints.mount(api)
 
     @api.put("/leader/primary/{agent}")
     def set_primary(agent: str):
@@ -890,11 +873,8 @@ def mount(api, store, auth):
                 "Reload this review.",
             )
             action = row["actions"][0]
-            if action["op"] in ("github_issue", "github_sprint"):
-                if action["op"] == "github_sprint":
-                    sprints.validate(action)
-                else:
-                    gh.validate_remote(action)
+            if action["op"] == "github_issue":
+                gh.validate_remote(action)
                 req["remote_checked"] = digest(row["actions"])
         saved = store.run("leader_review", req)
         if saved["status"] != "Sending":
@@ -902,11 +882,7 @@ def mount(api, store, auth):
         # Commit the reservation before contacting GitHub. Never replay an uncertain write.
         try:
             change = saved["actions"][0]
-            receipt = (
-                sprints.deliver(change)
-                if change["op"] == "github_sprint"
-                else gh.send(change)
-            )
+            receipt = gh.send(change)
         except (ValueError, KeyError, TypeError):
             receipt = None
         result = store.run(

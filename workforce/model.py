@@ -310,7 +310,9 @@ def validate_host(c, spec):
 
 def controls(s, a, op, d):
     aid = a["id"]
+    paired_admin = a.get("host_id") == aid and aid in s.get("_machines", {})
     if op == "attach":
+        check(not paired_admin, "Keep the administrator on the paired machine.")
         a.pop("host_id",None)
         check(a["enabled"], "Enable the agent first")
         check(
@@ -385,6 +387,10 @@ def controls(s, a, op, d):
         req.update(state="complete", result=field(d, "result", 250))
         return {}
     action = field(d, "action")
+    if paired_admin:
+        check(action not in ("auth","test","original"), "Use the session host for provider checks.")
+        if action in ("apply","applyStart"):
+            check(d.get("runtime") == "Codex CLI", "The workspace administrator uses Codex.")
     if action == "applyStart":
         controls(s, a, "control", {**d, "action": "apply"})
         return controls(s, a, "control", {**d, "action": "start"})

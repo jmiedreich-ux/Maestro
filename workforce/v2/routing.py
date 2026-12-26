@@ -66,6 +66,67 @@ def dispatch(s, room, actor, target, text, job="", note=False, return_reply=Fals
     return row
 
 
+def mark(msg,args,rows):
+    if "visibility" not in args:
+        return
+    msg["visibility"]=args["visibility"]
+    if args["visibility"]=="routine":
+        root=args.get("exchange")
+        prior=next((x for x in rows if x["id"]==root and x.get("visibility")=="routine"),None)
+        check(not root or prior,"Choose a routine exchange in this conversation.")
+        msg["exchange"]=(prior.get("exchange") or prior["id"]) if prior else msg["id"]
+        msg["exchange_summary"]=" ".join(args.get("exchange_summary","").split())[:160]
+
+
+def inherit_exchange(source,msg):
+    if source.get("visibility")=="routine" and msg.get("visibility")=="routine":
+        msg.setdefault("exchange", source.get("exchange") or source["id"])
+
+
+def handoff(s,p,room,actor,targets):
+    """Only explicit instructions cross a private audience boundary. Never copy the turn."""
+    if not p or room.startswith("channel.") or set(targets)<=set(roster(s,room)[1]):
+        return room
+    members=[actor]+targets
+    groups=c.book(s).get("groups",{})
+    for gid,g in groups.items():
+        if g.get("handoff") and g["project"]==p["id"] and set(g["members"])==set(members):
+            return "group."+p["id"]+"."+gid
+    group=c.owner(s,"group",dict(project=p["id"],members=members,
+                  name=" · ".join(topics.label(s,k) for k in members)[:70]))
+    group["handoff"]=True
+    return "group."+p["id"]+"."+group["id"]
+
+
+def link_return(s,msg,actor,room,source):
+    # This index stays outside message payloads. The recipient never sees the private trigger.
+    s.setdefault("_handoff_returns",{})[msg["id"]]=dict(
+        actor=actor,room=room,source=source["id"] if source else "")
+
+
+def return_to_origin(s,room,source,msg,actor):
+    link=s.get("_handoff_returns",{}).get(source["id"])
+    if not link or link["actor"]==actor or link["room"]==room:
+        return
+    dest=link["room"]
+    check(room.split(".")[1]==dest.split(".")[1] and dest.startswith(("dm.","group.")),
+          "The return conversation changed.")
+    target=link["actor"]
+    check(target in roster(s,dest)[1] and target in roster(s,room)[1],"The requester is unavailable.")
+    if not dest.startswith("dm."):
+        # A different group must never receive the responder's private evidence.
+        return
+    rows=c.book(s)["rooms"].get(dest,[])
+    original=next((x for x in rows if x["id"]==link["source"]),None)
+    if any(m.get("handoff_result")==msg["id"] for m in rows):
+        return
+    result=c.append(s,dest,actor,msg["text"],(original or {}).get("parent",""))
+    result.update(handoff_result=msg["id"],reply_to=link["source"],reply_requested=False)
+    queue(result,[target],"teammate")
+    if msg.get("deliveries",{}).get(target)=="waiting":
+        progress(msg,target,"answered")
+
+
 def tool(s, library, d):
     room,aid,args,op = d["room"],d["agent"],d["args"],d["tool"]
     p,members=roster(s,room)
@@ -84,8 +145,11 @@ def tool(s, library, d):
         check(op in ("read_room","team_status","list_work","library_search","library_read","architecture_lookup"),
               "This architecture question is informational.")
     commands.check_access(s,p,room,aid,op)
+    if op=="machine_maintenance":
+        from network import maintenance
+        return maintenance.request(s,args)
     if op in commands.EXTRA:
-        receipt=commands.invoke(s,p,room,aid,op,args,owner)
+        receipt=commands.invoke(s,p,room,aid,op,args,owner if op in commands.OWNER else source)
         if op=="complete_sprint":
             card=next((m for m in reversed(rows) if m.get("completion",{}).get("id")==args["sprint"]),None)
             if card:
@@ -102,6 +166,8 @@ def tool(s, library, d):
                 for m in rows[max(0,end-count):end]]
     if op=="desktop_status":
         return dict(available=False)
+    if p and op in ("send_message","send_team","team_status"):
+        members=[i for i in topics.roster(s,p) if topics.capable(s,i)]
     if op=="team_status":
         return [{k:participant(s,i).get(k) for k in ("id","name","role","machine","runtime","enabled")}
                 for i in members]
@@ -118,17 +184,22 @@ def tool(s, library, d):
                             state="open",alert=msg["id"],alerted=time.time())
         return dict(decision_id=msg["id"],status="Posted. End your turn. The answer will arrive as your next message.")
     if op=="send_team":
-        check(p and room.startswith("channel."),"Use a shared project conversation.")
+        check(p,"Use a project conversation.")
         targets=[]
         for name in args["to"]:
             found=[i for i in members if name.casefold() in (i.casefold(),topics.label(s,i).casefold())]
             check(len(found)==1 and found[0]!=aid,"Choose teammates in this conversation.")
             if found[0] not in targets:
                 targets.append(found[0])
-        msg=c.append(s,room,aid,args["text"],(source or {}).get("parent",""))
+        check(targets,"Choose teammates.")
+        dest=handoff(s,p,room,aid,targets)
+        msg=c.append(s,dest,aid,args["text"],(source or {}).get("parent","") if dest==room else "")
         msg.update(recipients=targets,reply_requested=args.get("expect_reply",False))
-        if source:
+        mark(msg,args,c.book(s)["rooms"][dest])
+        if source and dest==room:
             msg["reply_to"]=source["id"]
+        elif dest!=room and msg["reply_requested"]:
+            link_return(s,msg,aid,room,source)
         if msg["reply_requested"]:
             queue(msg,targets,"teammate")
         return dict(message=msg["id"], recipients=targets, delivery="queued" if msg["reply_requested"] else "next contact")
@@ -142,8 +213,14 @@ def tool(s, library, d):
         answering=bool(prior)
         expect=args.get("expect_reply",not answering)
         returning=bool(prior and prior.get("reply_requested"))
-        msg=dispatch(s,room,aid,target,args["text"],note=not (expect or returning),
-                     return_reply=expect,source=prior or source)
+        dest=handoff(s,p,room,aid,[target])
+        msg=dispatch(s,dest,aid,target,args["text"],note=not (expect or returning),
+                     return_reply=expect,source=(prior or source) if dest==room else None)
+        mark(msg,args,c.book(s)["rooms"][dest])
+        if dest!=room and expect:
+            link_return(s,msg,aid,room,source)
+        if prior:
+            return_to_origin(s,room,prior,msg,aid)
         if answering:
             record_response(msg,d)
         return dict(message=msg["id"],reply_requested=expect,delivery="queued" if msg.get("target") else "next contact")
@@ -186,20 +263,38 @@ def tool(s, library, d):
     from . import assignments
     # The roster resolves the room. A session binding can confirm its project, never supply one.
     check(p and d.get("project", p["id"]) == p["id"], "Use this tool in a project conversation.")
-    if d.get("prepare_report"):
-        return assignments.reporting_job(s,p,room,aid,args)
     if op in ("schedule","schedule_many","start_sprint","defer"):
-        check(owner, "Scheduling requires an owner message in this turn.")
+        check(source and aid in source.get("deliveries",{source.get("target"):True}),"Choose the current turn.")
     origin=room
-    if op in ("assign","request_review","sign_off") and room==c.project_room(p["id"]):
-        plan=s.get("_operations",{}).get("plans",{}).get(args.get("assignment"))
-        if plan and plan["project"]==p["id"] and plan.get("room","").startswith("channel."+p["id"]+"."):
-            origin=plan["room"]
-    result=assignments.apply(s,p,origin,aid,op,args,owner)
+    key=args.get("assignment")
+    job=s["jobs"].get(key,{})
+    plan=s.get("_operations",{}).get("plans",{}).get(job.get("assignment",key))
+    if plan and plan["project"]!=p["id"]:
+        raise ValueError("Choose work in this project.")
+    if op in ("assign","request_review","sign_off","report"):
+        origin=assignments._room(plan) if plan else room
+        if origin.startswith("dm.") or (not plan and room.startswith(("dm.","group."))):
+            origin=c.project_room(p["id"])
+        check(aid in roster(s,origin,False)[1],"Choose authorized work.")
+    result=assignments.apply(s,p,origin,aid,op,args,source,actual_room=room)
     for item in result.pop("dispatch",[]):
-        dest=item.get("room") or origin
-        msg=dispatch(s,dest,aid,item["agent"],item["text"],item.get("job",""),source=source if dest==room else None)
+        target=item["agent"]
+        dest=item.get("room") or room
+        if room.startswith("dm.") and target==aid:
+            dest=room
+        elif room.startswith(("dm.","group.")):
+            dest=handoff(s,p,room,aid,[target])
+        msg=dispatch(s,dest,aid,target,item["text"],item.get("job",""),source=source if dest==room else None)
+        if (dest!=origin or dest.startswith("group.")) and op in ("assign","request_review"):
+            record=s["jobs"][result["job"]] if op=="assign" else plan["session_review"]
+            record["handoff_room"]=dest
+            record["handoff_message"]=msg["id"]
+            if dest!=room:
+                link_return(s,msg,aid,room,source)
         if op=="report":
+            mark(msg,args,c.book(s)["rooms"][dest])
+            if source:
+                return_to_origin(s,room,source,msg,aid)
             msg.update(assignment=result["assignment"],report_status=args["status"])
             record_response(msg,d)
     if op=="sign_off" and result["state"]=="Completed":

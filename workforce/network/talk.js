@@ -46,7 +46,14 @@ window.talk = (() => {
   const reading=window.conversationReading({
     action,agentName,showingAll,getRoom:()=>room,
     invalidate(){revision="";},
-    toggleAll(r){snapshot();(shelf.teamMessages??={})[r]=!showingAll(r);persist();drawLog()},
+    toggleAll(r){
+      snapshot();
+      (shelf.teamMessages??={})[r]=!showingAll(r);
+      try{localStorage.setItem(cache+".teamMessages",JSON.stringify(shelf.teamMessages));}catch{}
+      persist();drawLog();
+      for(const button of document.querySelectorAll('[data-talk="read-all"]'))
+        button.textContent=reading.modeLabel(r);
+    },
     savePlace(){
       snapshot();
       return {hash:location.hash,room,thread,filter:members(),position:positions.get(key()),
@@ -317,7 +324,11 @@ window.talk = (() => {
   }
   const topicAt=r=>data().topics?.[r];
   const person=id=>A[id]||(state.specialists||[]).find(a=>a.id===id);
-  const topicPeople=p=>[...p.team.map(person).filter(a=>a?.enabled),...(state.specialists||[])];
+  function projectMembers(p){
+    const admin=state.operations?.administrator;
+    return admin&&p.id!=="all"&&!p.team.includes(admin)?[...p.team,admin]:p.team;
+  }
+  const topicPeople=p=>[...projectMembers(p).map(person).filter(a=>a?.enabled),...(state.specialists||[])];
   function defaultRecipient(r){
     const [kind,pid,id]=r.split("."),lead=P[pid]?.lead||state.leadership?.primary;
     if(kind==="dm")return id;
@@ -338,7 +349,7 @@ window.talk = (() => {
     });
     return '<div class="topic-list">'+(p.status==="archived"?"":action("topicNew","＋ New conversation",p.id,"topic-new"))+
       link(p.id,"General"+badge(channel(p,"general")),selected==="general")+sections.join("")+
-      '<details><summary>Private messages & groups</summary>'+p.team.map(a=>personLink(a,p.id)).join("")+
+      '<details><summary>Private messages & groups</summary>'+projectMembers(p).map(a=>personLink(a,p.id)).join("")+
       groupList().filter(g=>g.project===p.id).map(g=>link("messages/group/"+g.id,esc(g.name))).join("")+action("group","New group")+'</details></div>';
   }
   function topicForm(p,x,seed=""){
@@ -438,7 +449,7 @@ window.talk = (() => {
       const approval=status==="approval"||cue(x.r)?.label==="Needs you"||topic?.attention;
       const running=status==="working"||m.pending||topic?.working?.length||
         Object.values(m.leader_turns||{}).includes("running");
-      const preview=approval?"Needs your approval":running?"Working...":(m.preview||"").replace(/^Sent to the Leader session\.\s*/i,"").replace(/\*\*|`/g,"");
+      const preview=approval?(status==="approval"?"Needs your approval":"Needs you"):running?"Working...":(m.preview||"").replace(/^Sent to the Leader session\.\s*/i,"").replace(/\*\*|`/g,"");
       const dot=m.unread?'<span class="ds-dot" role="img" aria-label="'+Number(m.unread)+' unread"></span>':"";
       return '<div class="ds-entry'+(selected?" chosen":"")+(m.unread?" has-new":"")+'" data-stable="'+esc(x.r)+'">'+
         '<a href="#'+esc(href)+'" '+(selected?'aria-current="page"':'')+'>'+face+
@@ -488,7 +499,7 @@ window.talk = (() => {
       list.push({r:channel(p,x.id),href:destination(p.id,x.id),title:x.short_title||x.title,original:x.custom_title?x.title:x.objective||x.title,sub:x.objective,status:x.state});
     for(const g of groupList().filter(g=>g.project===p.id))
       list.push({r:"group."+p.id+"."+g.id,href:"messages/group/"+g.id,title:g.name,sub:"Private group",icon:"users"});
-    const people=[...p.team.map(person).filter(Boolean),...(p.id==="all"?[]:state.specialists||[])];
+    const people=[...projectMembers(p).map(person).filter(Boolean),...(p.id==="all"?[]:state.specialists||[])];
     for(const r of Object.keys(data().rooms)){
       if(!r.startsWith("dm."+p.id+".")||data().trash?.[r])continue;
       const a=person(r.split(".")[2]);
@@ -589,7 +600,7 @@ window.talk = (() => {
     const tabLink=(id,label)=>link(p.id+"/"+id,label);
     const more=tabs.filter(([id])=>!["overview","conversation","assignments","issues","architecture","files","settings"].includes(id)).map(([id,label])=>tabLink(id,label)).join("");
     const people=room.startsWith("dm.")?[person(room.split(".")[2])].filter(Boolean):
-      (topicAt(room)?.members||data().groups?.[room.split(".")[2]]?.members||p.team).map(person).filter(Boolean);
+      (topicAt(room)?.members||data().groups?.[room.split(".")[2]]?.members||projectMembers(p)).map(person).filter(Boolean);
     const infoPanel='<div class="ds-info" id="ds-info" hidden><div class="row"><h2>Details</h2>'+dbtn("info","Close details","x")+'</div><h3>'+esc(p.name)+'</h3>'+
       '<p>'+esc(topicAt(room)?.objective||(room.startsWith("channel.")?"Shared with the project":room.startsWith("dm.")?"Private conversation":"Private group"))+'</p>'+
       people.map(a=>'<a href="#team/'+esc(a.id)+'/overview">'+avatar(a)+esc(agentName(a.id))+'</a>').join("")+
@@ -606,7 +617,7 @@ window.talk = (() => {
   }
   function deskHeader(p,toolbar){
     const who=room.split(".")[2],dmRoom=room.startsWith("dm.");
-    const ids=dmRoom?[who]:topicAt(room)?.members||data().groups?.[who]?.members||p?.team||[];
+    const ids=dmRoom?[who]:topicAt(room)?.members||data().groups?.[who]?.members||(p?projectMembers(p):[]);
     return '<div class="ds-faces">'+ids.map(person).filter(Boolean).slice(0,4).map(avatar).join("")+'</div>'+
       '<details id="ds-options"><summary aria-label="Conversation options" title="Conversation options">'+glyph("more")+'</summary><div>'+
       (p?dbtn("find","Search messages in this chat","search").replace("</button>"," Search messages</button>"):"")+reading.controls(room)+'<details class="read-nested"><summary>Conversation settings</summary>'+(dmRoom?link("team/"+who+"/overview","Agent profile"):"")+toolbar+
@@ -633,8 +644,18 @@ window.talk = (() => {
     window.livePatch(bar,'<div class="view-links">'+(filteredView?action("clearView","Clear filters"):"")+
       action("topics","Topics"+(topics?" · "+topics:""))+reading.cmd("past","History"+(past?" · "+past:""),"","link")+'</div>');
   }
+  // A single disclosure controls all parts of an exchange. Interleaved posts
+  // keep their original positions when the exchange is opened.
+  function syncExchange(fold){
+    for(const part of fold.continuations||[]){
+      part.open=fold.open;
+      part.hidden=!fold.open||!part.querySelector("article:not([hidden])");
+    }
+  }
   document.addEventListener("toggle",event=>{
-    if(event.target.matches?.("#tc-log .team-fold")&&event.target.isConnected)describeView();
+    const fold=event.target;
+    if(!fold.matches?.("#tc-log .team-fold:not(.team-tail)")||!fold.isConnected)return;
+    syncExchange(fold);updateDays(fold.parentElement);describeView();
   },true);
   const searchOpen=new WeakMap();
   function filterLog(){
@@ -643,21 +664,25 @@ window.talk = (() => {
     const q=searchTerm();
     for(const row of log.querySelectorAll("article[data-msg]"))
       row.hidden=!!q&&!row.textContent.toLowerCase().includes(q);
-    for(const fold of log.querySelectorAll(".team-fold")){
-      fold.hidden=!!q&&!fold.querySelector("article:not([hidden])");
+    for(const fold of log.querySelectorAll(".team-fold:not(.team-tail)")){
+      fold.hidden=!!q&&![fold,...fold.continuations].some(part=>part.querySelector("article:not([hidden])"));
       if(q){
         if(!searchOpen.has(fold))searchOpen.set(fold,fold.open);
         if(!fold.hidden)fold.open=true;
       }else if(searchOpen.has(fold)){
         fold.open=searchOpen.get(fold);searchOpen.delete(fold);
       }
+      syncExchange(fold);
     }
+    updateDays(log);
+    describeView();
+  }
+  function updateDays(log){
     let visible=false;
     for(const el of Array.from(log.children).reverse()){
-      if(el.matches(".tc-day")){el.hidden=!!q&&!visible;visible=false;}
+      if(el.matches(".tc-day")){el.hidden=!visible;visible=false;}
       else if(el.matches("article,.team-fold")&&!el.hidden)visible=true;
     }
-    describeView();
   }
   function resizeList(w){
     const pref=deskPrefs(),el=$(".ds-layout");
@@ -767,7 +792,7 @@ window.talk = (() => {
       tab="assignments";
     }
     if(tab==="planning"){
-      const id=P[p.id].team.includes(topic)||data().rooms[dm(topic,p.id)]?topic:p.lead;
+      const id=projectMembers(p).includes(topic)||data().rooms[dm(topic,p.id)]?topic:p.lead;
       window.history.replaceState(null,"","#messages/"+id+"/"+p.id);
       route="messages";
       return messages();
@@ -890,7 +915,7 @@ window.talk = (() => {
     if (!aid)
       window.history.replaceState(null,"","#messages/"+a.id+"/all");
     const projects = vals(P).filter(
-      (p) => (specialist?p.id===pid:p.team.includes(a.id)) || data().rooms[dm(a.id, p.id)],
+      (p) => (specialist?p.id===pid:projectMembers(p).includes(a.id)) || data().rooms[dm(a.id, p.id)],
     );
     const p = projects.find((p) => p.id === pid);
     if(aid!=="group"&&pid&&pid!=="all"&&!p)return title("Project chat unavailable","Choose an available project.")+link("projects","Projects");
@@ -981,6 +1006,11 @@ window.talk = (() => {
         for(const [map,items] of [[drafts,saved.drafts],[threads,saved.threads],[positions,saved.positions],[filters,saved.filters]])
           for(const [k,v] of items||[])map.set(k,v);
       }
+    }catch{}
+    // Keep this reading preference when the seven-day draft cache expires.
+    try{
+      const saved=JSON.parse(localStorage.getItem(cache+".teamMessages"));
+      if(saved&&typeof saved==="object")shelf.teamMessages=saved;
     }catch{}
     restoreSidebar();
     if(!location.hash){
@@ -1106,7 +1136,8 @@ window.talk = (() => {
     const target=jump?.room===room&&!jump.activity?jump:null;
     const article=rows.find(x=>x.dataset.msg===(target?.id||pos?.id))||
       (!target&&pos?.stable&&log.querySelector('article[data-stable="'+CSS.escape(pos.stable)+'"]'));
-    const row=article?.closest(".team-fold:not([open])")?.querySelector("summary")||article;
+    const fold=article?.closest(".team-fold:not([open])");
+    const row=(fold?.primary||fold)?.querySelector("summary")||article;
     const fresh=pos?.last&&pos.last!==rows.at(-1)?.dataset.msg&&pos.tail!==history.at(-1)?.id;
     notify=!!(pos?.notify||fresh&&(paused||!pos?.bottom));
     if(row&&(target||!pos.bottom||notify)){
@@ -1288,7 +1319,7 @@ window.talk = (() => {
       const task=plan?.task||m.text.split("\n").slice(1).join(" ");
       const title=plan?.display_title||workspaceUX.subject(task,"Project work");
       const heading=m.report_status?({done:"Report",partial:"Progress",blocked:"Blocked"}[m.report_status]||"Report"):
-        m.fabric_to==="reviewer"?"Review requested":"Assignment";
+        /^Review assignment /i.test(m.text)?"Review requested":"Assignment";
       const body=m.text.replace(/^(?:Review )?Assignment [a-f\d]+[^\n]*\n/i,"");
       const first=body.split(/\n\s*\n/)[0].trim();
       const summary=m.report_status&&first.length<=300&&!/[a-f\d]{12,}|\/tmp\//i.test(first)?first:"";
@@ -1587,6 +1618,35 @@ window.talk = (() => {
     else if(pin)log.scrollTop=log.scrollHeight;
   }
 
+  function routineGroups(rows,selected){
+    const groups=new Map(),byMessage=new Map();
+    if(!room.startsWith("channel.")||thread||selected.length||showingAll(room))return byMessage;
+    for(const m of rows){
+      if(m.visibility!=="routine"||m.author==="captain"||m.following||m.completion||
+          m.request||m.attention||m.review||m.decision||m.v2_question||m.failure||
+          m.report_status==="blocked"||["failed","cancelled"].includes(m.status))continue;
+      const key=m.exchange||m.discussion_id||m.parent||m.id;
+      if(!groups.has(key))groups.set(key,{key,items:[]});
+      const group=groups.get(key);
+      group.items.push(m);byMessage.set(m,group);
+    }
+    return byMessage;
+  }
+  function routineHeader({key,items}){
+    const m=items[0],last=items.at(-1);
+    const people=new Set(items.flatMap(v=>[v.author,v.fabric_to,...(v.recipients||[])].filter(id=>id&&id!=="captain")));
+    const names=esc([...people].map(agentName).join(", "));
+    const summary=items.findLast(v=>v.exchange_summary&&!v.feedback?.dismissed)?.exchange_summary;
+    const countLabel=items.length+(items.length===1?" message":" messages");
+    const resolved=m.discussion_state==="resolved"&&m.history_at;
+    const controls=resolved?'<div class="resolved-actions"><small>Moves to History '+esc(day(m.history_at)+" · "+stamp(m.history_at))+'</small>'+
+      reading.discussionActions(m)+'</div>':m.discussion_id?reading.cmd("follow","Follow discussion",m.discussion_id,"link"):"";
+    return '<details class="team-fold" data-exchange="'+esc(key)+'" data-stable="exchange-'+esc(key)+'"><summary>'+
+      '<span class="fold-who"><strong>'+names+'</strong>'+(resolved?'<span class="fold-old">Resolved</span>':"")+'</span>'+
+      (summary?'<span class="fold-copy">'+esc(summary)+'</span>':reading.caption(items))+
+      '<span class="fold-meta"><span title="'+countLabel+'" aria-label="'+countLabel+'">'+glyph("message-square")+items.length+'</span>'+
+      '<time title="'+esc(day(last.at))+'">'+esc(stamp(last.at))+'</time></span></summary>'+controls;
+  }
   function drawLog() {
     const log = $("#tc-log");
     if (!log) return;
@@ -1614,19 +1674,13 @@ window.talk = (() => {
       if(thread)return x.id===thread||x.parent===thread;
       if(x.parent&&x.parent===branchId())return false;
       if(x.completion)return true;
-      // A self-dispatch copies the entire Work item. Keep the record for
-      // history and explicit navigation without echoing it as dialogue.
-      if(x.trigger==="assignment"&&x.job&&x.author===x.fabric_to&&
-          !x.request&&!x.attention&&!x.following&&!x.failure&&x.status!=="failed"&&
-          x.status!=="cancelled"&&jump?.id!==x.id&&!showingAll(room)&&
-          !messages.some(other=>other.parent===x.id))return false;
       if(selected.length)return x.author==="captain"||selected.includes(x.author);
-      return x.following||x.discussion_protected||!x.parent||!history.some(y=>y.id===x.parent);
+      return room.startsWith("channel.")||x.following||x.discussion_protected||!x.parent||!history.some(y=>y.id===x.parent);
     });
     if(root&&!inside.some(x=>x.id===root.id))inside.unshift(root);
-    const internal=m=>!!(m?.discussion_id&&!m.following&&!thread&&!selected.length&&!showingAll(room)&&
-      (!isGeneral()||m.discussion_state==="resolved"));
-    const same=(a,b)=>internal(a)&&internal(b)&&a.discussion_id===b.discussion_id&&day(a.at)===day(b.at);
+    const groups=routineGroups(inside,selected);
+    const internal=m=>groups.has(m);
+    const same=(a,b)=>internal(a)&&groups.get(a)===groups.get(b)&&day(a.at)===day(b.at);
     const firstNew=inside.find(m=>!m.seen&&!internal(m));
     let prev;
     const rendered =
@@ -1648,21 +1702,9 @@ window.talk = (() => {
           const fold=internal(m),start=fold&&!same(m,inside[i-1]),end=fold&&!same(m,inside[i+1]);
           let close="";
           if(start){
-            let n=1;
-            while(same(m,inside[i+n]))n++;
-            const items=inside.slice(i,i+n),last=items.at(-1);
-            const names=[...new Set(items.map(v=>agentName(v.author)))].join(", ");
-            const issue=items.some(v=>v.status==="failed"&&!v.usage_failure)?'<b class="fold-failed">Delivery failed</b>':"";
-            const label=isGeneral()?"Resolved":m.request?"Earlier question":"Team discussion";
-            const countLabel=n+(n===1?" message":" messages");
-            head+='<details class="team-fold" data-stable="team-'+esc(m.id)+'"><summary>'+
-              '<span class="fold-who"><strong title="'+esc(names)+'">'+esc(names)+'</strong>'+
-              (isGeneral()?'<span class="fold-old">Resolved</span>':"")+issue+'</span>'+
-              (isGeneral()?reading.caption(items):'<span class="fold-copy">'+label+'</span>')+
-              '<span class="fold-meta"><span title="'+label+' · '+countLabel+'" aria-label="'+countLabel+'">'+glyph("message-square")+n+'</span>'+
-              '<time title="'+esc(day(last.at))+'">'+esc(stamp(last.at))+'</time></span></summary>'+
-              (isGeneral()?'<div class="resolved-actions"><small>Moves to History '+esc(day(m.history_at)+" · "+stamp(m.history_at))+'</small>'+
-                reading.discussionActions(m)+'</div>':m.request?"":reading.cmd("follow","Follow discussion",m.discussion_id,"link"));
+            const group=groups.get(m);
+            head+=group.items[0]===m?routineHeader(group):
+              '<details class="team-fold team-tail" data-exchange="'+esc(group.key)+'" data-stable="tail-'+esc(m.id)+'" hidden><summary hidden></summary>';
           }
           if(end)close="</details>";
           if(firstNew===m)head+='<div class="chat-unread">New messages</div>';
@@ -1707,8 +1749,15 @@ window.talk = (() => {
       log.lastMessages=rendered;
     }
     drawBranch(messages);
+    const primary=new Map();
     for(const fold of log.querySelectorAll(".team-fold")){
-      if(jump&&Array.from(fold.querySelectorAll("[data-msg]")).some(el=>el.dataset.msg===jump.id))fold.open=true;
+      const key=fold.dataset.exchange;
+      if(!primary.has(key)){
+        primary.set(key,fold);fold.continuations=[];
+      }else{
+        fold.primary=primary.get(key);fold.primary.continuations.push(fold);
+      }
+      if(jump&&Array.from(fold.querySelectorAll("[data-msg]")).some(el=>el.dataset.msg===jump.id))primary.get(key).open=true;
     }
     filterLog();
     reading.watchCaptions(log);
@@ -2364,7 +2413,7 @@ window.talk = (() => {
   });
   return { agentByline,agentText,thinking,speakerColor,reading, updates,projectCue,statusBadge,chatPath,workLabel,currentRoom:()=>room,mobilePicker,mobileLinks,mobilePin,formatted,canChat, openReport, boot, restore, alerts, snapshot,clear(){window.maestroSession?.clear();lastAlert=undefined;reading.clear();outgoing.clear();try{sessionStorage.removeItem(cache+".outgoing");localStorage.removeItem(cache)}catch{}cache=null;},
     savedFilter:()=>shelf.pages[location.hash]?.filter||"all",
-    projectPage, mount, sidebarToggle:()=>dbtn("list","Toggle project conversation list","list","","aria-controls=ds-side aria-expanded="+!deskPrefs().closed),
+    projectPage, topicPeople, mount, sidebarToggle:()=>dbtn("list","Toggle project conversation list","list","","aria-controls=ds-side aria-expanded="+!deskPrefs().closed),
     refreshList(){if(sidebarProject())window.livePatch($("#ds-list"),deskList(sidebarProject()));},
     activity, messages, feed, inbox, remember, after, refreshFocused, sprintNotice, deferredPage,dueCount };
 })();

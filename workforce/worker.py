@@ -1,8 +1,8 @@
 """One outbound runner per permanent identity. No remote shell or dynamic command input."""
 
-import argparse, getpass, json, os, platform, shutil, socket, subprocess, sys, time, tempfile
+import argparse, getpass, json, os, platform, re, shutil, socket, subprocess, sys, time, tempfile
 from pathlib import Path
-import ssl, threading, relay, engines
+import ssl, threading, relay, engines, logging
 from urllib.request import HTTPSHandler
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 from urllib.request import Request, build_opener, HTTPRedirectHandler, ProxyHandler
@@ -123,6 +123,148 @@ class Client:
             if e.code >= 500:
                 raise OSError("Runtime temporarily unavailable") from e
             raise ValueError(f"HTTP {e.code} · " + e.read().decode()[:300]) from e
+
+
+MANAGED_TOOLS = ("git", "node", "dotnet", "codex", "claude", "qwen")
+VERSION_PATTERN = r"[0-9]+(?:\.[0-9]+){1,5}(?:[-+.][A-Za-z0-9.-]+)?"
+
+
+def tool_source():
+    default = Path(os.environ["ProgramFiles"]) / "MaestroTools" if os.name == "nt" else Path("/opt/maestro/tools")
+    return Path(os.environ.get("MAESTRO_TOOL_SOURCE", default))
+
+
+def tool_candidate(name, version=None):
+    """Only machine-provisioned releases. No paths, commands or versions from Fabric."""
+    source = tool_source()
+    if name not in MANAGED_TOOLS or not source.is_absolute() or source.resolve() != source:
+        raise ValueError("Invalid tool source.")
+    folder = source / name
+    if version is None:
+        version = (folder / "current").read_text(encoding="ascii").strip()
+    if not isinstance(version, str) or not re.fullmatch(VERSION_PATTERN, version) or len(version) > 60:
+        raise ValueError("Invalid tool version.")
+    release = folder / version
+    path = release / (name + (".exe" if os.name == "nt" else ""))
+    digest = release / "sha256.txt"
+    if path.resolve() != path or digest.resolve() != digest or not path.is_file():
+        raise ValueError("Invalid tool installation.")
+    expected = digest.read_text(encoding="ascii").strip().lower()
+    with path.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
+            raise ValueError("Incorrect tool digest.")
+    return path, version
+
+
+def tool_path(name):
+    for label, command in engines.TOOLS.items():
+        if command == name:
+            return engines.discover().get(label)
+    return shutil.which(name + (".exe" if os.name == "nt" else ""))
+
+
+def tool_probe(path, arg="--version"):
+    if not path:
+        return ""
+    try:
+        with tempfile.TemporaryDirectory() as cwd:
+            result = subprocess.run([*engines.executable(path), arg], cwd=cwd,
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                timeout=8, check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return result.stdout[:32768].decode("utf8", "replace")
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def tool_version(path):
+    match = re.search(VERSION_PATTERN, tool_probe(path))
+    return match[0][:60] if match else ""
+
+
+def select_tool(home, name, version=None):
+    """Activate a staged release for new sessions. Existing processes keep their binaries."""
+    path, desired = tool_candidate(name, version)
+    if tool_version(path) != desired:
+        raise ValueError("Tool failed its version check.")
+    previous = engines.selected_tools.copy()
+    old_path = os.environ.get("PATH", "")
+    before = previous.get(name)
+    paths = [p for p in old_path.split(os.pathsep) if not before or p != str(before.parent)]
+    try:
+        os.environ["PATH"] = os.pathsep.join([str(path.parent), *paths])
+        engines.selected_tools[name] = path
+        if Path(tool_path(name)).resolve() != path or tool_version(path) != desired:
+            raise ValueError("Selected executable could not be verified.")
+        if version is None:
+            relay.put(Path(home) / ("selected-" + name + ".json"), desired)
+    except Exception:
+        os.environ["PATH"] = old_path
+        engines.selected_tools = previous
+        raise
+    # Refresh the environment used by new worktrees after a successful change.
+    if "v2.worktrees" in sys.modules:
+        from v2.worktrees import login
+        login.cache_clear()
+    return desired
+
+
+def restore_tools(home):
+    for name in MANAGED_TOOLS:
+        record = Path(home) / ("selected-" + name + ".json")
+        if not record.is_file():
+            continue
+        try:
+            version = json.loads(record.read_bytes())
+            if isinstance(version, str):
+                select_tool(home, name, version)
+        except (OSError, ValueError, TypeError):
+            logging.warning("The selected %s release could not be restored.", name)
+
+
+def machine_inventory(home, diagnostics=False):
+    """Collect versions without returning paths, provider output, environment or credentials."""
+    import importlib.metadata as metadata
+    tools = {"python": platform.python_version()}
+    for name in MANAGED_TOOLS:
+        tools[name] = tool_version(tool_path(name))
+    for package in ("claude-agent-sdk", "pip"):
+        try:
+            tools[package] = metadata.version(package)
+        except metadata.PackageNotFoundError:
+            tools[package] = ""
+    dotnet = tool_path("dotnet")
+    sdks = [row.split()[0] for row in tool_probe(dotnet, "--list-sdks").splitlines() if row.strip()]
+    runtimes = [row.split()[:2] for row in tool_probe(dotnet, "--list-runtimes").splitlines()
+                if len(row.split()) >= 2]
+    info = dict(tools=tools, sdks=sdks[:64], runtimes=runtimes[:64], cpu=os.cpu_count(),
+                free_mib=shutil.disk_usage(home).free // 2**20,
+                configured=[name for name in MANAGED_TOOLS if (tool_source()/name/"current").is_file()])
+    if diagnostics:
+        info["checks"] = {}
+        for name in info["configured"]:
+            try:
+                path, version = tool_candidate(name)
+                info["checks"][name] = tool_version(path) == version
+            except (OSError, ValueError):
+                info["checks"][name] = False
+    return info
+
+
+def perform_maintenance(home, command):
+    result = dict(id=command["id"], status="failed")
+    try:
+        action = command["action"]
+        if action == "maintain" and command.get("tool") in MANAGED_TOOLS:
+            name = command["tool"]
+            result["before"] = tool_version(tool_path(name))
+            result["after"] = select_tool(home, name)
+        elif action not in ("diagnostics", "inventory"):
+            return result
+        result["inventory"] = machine_inventory(home, action == "diagnostics")
+        result["status"] = "verified"
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError) as error:
+        logging.warning("Machine maintenance failed (%s)", type(error).__name__)
+    return result
 
 
 def inventory(root):
@@ -866,6 +1008,7 @@ def serve(client, cfg, stop=None):
     client.fabric_guide = bool(cfg.get("certificate") and updater and not updater.probe)
     if os.name=="nt" and client.fabric_guide:
         cfg["_sessions"] = True
+        cfg["_allow_cli"] = False  # The paired service never runs provider commands.
         threading.Thread(target=desktop_bridge,args=(client,cfg,stop),daemon=True).start()
         threading.Thread(target=desktop_service, args=(client, cfg, stop), daemon=True,
                          name="Maestro desktop sessions").start()

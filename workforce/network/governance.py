@@ -163,7 +163,6 @@ def sprint(s, pid):
             number=0,
             continuation=0,
             history=[],
-            publish=False,
         ),
     )
 
@@ -331,7 +330,7 @@ def organize(s, p, d):
     return {}
 
 
-def start(s, pid, count=1, publish=False, only=None):
+def start(s, pid, count=1, *, only=None):
     b = book(s)
     ss = sprint(s, pid)
     check(not ss["current"] and not b["paused"], "Resume or finish the active sprint.")
@@ -348,7 +347,6 @@ def start(s, pid, count=1, publish=False, only=None):
         state="Active",
         number=ss["number"] + 1,
         continuation=max(0, count - 1) if count > 0 else -1,
-        publish=publish,
         started=time.time(),
     )
     for key in ("resumed","held_at","notified","follow_up","waiting_for"):
@@ -527,28 +525,11 @@ def reconcile(s, lib, x):
 
 
 def complete(s, x):
-    b = book(s)
-    ss = sprint(s, x["project"])
-    cohort = (
-        [v for v in b["plans"].values() if v["sprint"] == x["sprint"]]
-        if x["sprint"]
-        else [x]
-    )
-    if not all(v["state"] == "Reviewed" for v in cohort):
-        return
-    ref = x["sprint"] or x["id"]
-    if not all(v.get("leader_signoff") for v in cohort):
-        return
-    if x["sprint"]:
-        ss["state"] = "Cleared"
-    if any(s["jobs"][i].get("artifact") for v in cohort for i in v["jobs"]):
-        if x["sprint"]:
-            ss["state"] = "Integrating"
-        for v in cohort:
-            v["state"] = "Integrating"
-        enqueue(s, "Integrate", ref)
-    else:
-        finish(s, cohort, "Reviewed · no source delivery")
+    from v2.sprint_control import members
+
+    cohort = members(s, x["project"], x["sprint"]) if x["sprint"] else [x]
+    if cohort and all(v["state"] == "Reviewed" and v.get("leader_signoff") for v in cohort):
+        finish(s, cohort, "Review complete")
 
 
 def finish(s, cohort, message):
@@ -586,13 +567,15 @@ def finish(s, cohort, message):
         issue_sync.completed(s, v)
     if cohort[0]["sprint"]:
         title = "Sprint " + str(ss["number"]) + " complete"
+        latest = max((v for v in cohort if v.get("revision")),
+                     key=lambda v: v.get("progress", 0), default={})
         ss["history"].append(
             dict(
                 id=ss["current"],
                 number=ss["number"],
                 at=time.time(),
                 source_start=ss.get("source_start","") if ss.get("source_sprint")==ss["current"] else "",
-                source_end=next((v["publication"]["revision"] for v in cohort if v.get("publication",{}).get("published") and v["publication"].get("revision")), ""),
+                source_end=latest.get("revision", ""),
                 count=len(cohort) + sum(v.get("completed_sprint") == ss["current"]
                                         for v in book(s)["plans"].values()),
                 message=message,
@@ -615,7 +598,7 @@ def finish(s, cohort, message):
         ):
             from . import leader_session
             previous = set(s["jobs"])
-            start(s, pid, count, ss["publish"])
+            start(s, pid, count)
             leader_session.dispatch_new(s, previous, automatic=True)
     else:
         title = "Assignment complete"
@@ -684,7 +667,7 @@ def _owner_action(s, lib, d):
                 authority.defer_work(s, p, x, d["when"], x.get("room") or x.get("origin_room", ""), "Work")
             else:
                 # A manual completion is never verification or a request to close an issue.
-                check(not x.get("report_pending") and not any(
+                check(not x.get("report_pending") and not x.get("session_review", {}).get("pending") and not any(
                     s["jobs"][key]["state"] in ("running", "queued") for key in x["jobs"]
                 ), "Work is still running. Its history has been preserved.")
                 x.update(state="Completed", disposition="Manual", completed_sprint=previous, sprint="",
@@ -765,7 +748,7 @@ def _owner_action(s, lib, d):
             start(s, pid, only=x["id"])
         return dict(id=x["id"])
     if act == "start":
-        start(s, pid, d.get("count", 1), d.get("publish") is True)
+        start(s, pid, d.get("count", 1))
     elif act == "stopAfter":
         sprint(s, pid)["continuation"] = 0
     elif act == "owner":

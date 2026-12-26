@@ -252,9 +252,6 @@ def enrich(context, request):
         if not repo:
             return
         result["repository"]=info(repo)
-        if request.get("sprint") is True and repo.casefold()=="maestro" and "github_sprint" in m["operations"]:
-            from . import sprints
-            result["network_sprint"]=dict(**sprints.plan(),branch=sprints.BRANCH)
         number=request.get("issue")
         if type(number)==int and number>0:
             row=detail(repo,str(number))

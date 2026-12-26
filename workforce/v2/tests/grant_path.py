@@ -1,4 +1,4 @@
-"""Offline delegation and Leader-directed Git integration. python -m v2.tests.grant_path /path/to/office.db"""
+"""Offline delegation, chosen review and direct Git. python -m v2.tests.grant_path /path/to/office.db"""
 import asyncio
 from contextlib import closing
 import json
@@ -26,12 +26,13 @@ def state_of(path):
 async def exercise(root, source):
     original = state_of(source)
     agents = [a for a in original["agents"].values()
-              if available(a) and model.model_allowed(original, a["runtime"], a.get("model"))]
+              if a.get("local") and available(a) and model.model_allowed(original, a["runtime"], a.get("model"))]
     leader = next(a for a in agents if a["role"] == "Leader")
     worker = next(a for a in agents if a["role"] in ("Developer", "MCL Engineer"))
+    reviewer = next(a for a in agents if a["id"] not in (leader["id"], worker["id"]))
     state = model.initial()
     state["_specialists"] = {"allowed": original["_specialists"]["allowed"]}
-    state["agents"] = {a["id"]: a for a in (leader, worker)}
+    state["agents"] = {a["id"]: a for a in (leader, worker, reviewer)}
     store = conversations.Workspace(root / "office.db")
     with closing(sqlite3.connect(store.path)) as db, db:
         db.execute("UPDATE state SET data=?", (json.dumps(state),))
@@ -40,12 +41,12 @@ async def exercise(root, source):
     git(upstream, "init", "--initial-branch=" + sprints.BRANCH)
     baseline = commit(upstream, copy_source(upstream, "base.py"))
     pid = store.run("project", dict(name="Maestro", goal="Integrate the session modules",
-                    repo=sprints.REPO, lead=leader["id"], team=[worker["id"]]))["id"]
+                    repo=sprints.REPO, lead=leader["id"], team=[worker["id"],reviewer["id"]]))["id"]
     room = conversations.project_room(pid)
     sid = model.uid()
     paired = "--paired" in sys.argv
     if paired:
-        from ..host import _artifact, _checkout
+        from ..host import _checkout
         source = delivery.export_bundle(sprints.REPO,None)
         tree=_checkout(root,sid,dict(agent=worker["id"],project=pid,repo=sprints.REPO,readonly=False),
                        dict(source,branch=sprints.BRANCH))
@@ -72,7 +73,10 @@ async def exercise(root, source):
         plan = store.run("topic", dict(action="work", project=pid, id="general",
                          state="Now", text=assignment["task"]))["assignment"]
         assignment.update(assignment=plan, paths=["workforce/network"])
-        refused(worker, "assign", assignment)
+        from ..commands import check_access
+        data=state_of(store.path)
+        check_access(data,data["projects"][pid],room,worker["id"],"assign")
+        refused(worker, "machine_maintenance", {"action":"inventory","host":"server"})
 
         def dispatch():
             result = tool(leader, "assign", assignment)
@@ -91,40 +95,53 @@ async def exercise(root, source):
         assert note.get("deliveries")=={leader["id"]:"waiting"} and not note.get("reply_requested")
         print("PASS delegation with advisory file notes, membership, cancellation and one-way Leader alert")
 
-        receipts = []
+        git(tree, "remote", "set-url", "--push", "origin", str(upstream))
         for name in ("host_files.py", "manager.py"):
             job, message = dispatch()
             store.run("v2_status", dict(message, status="answering", session=sid, turn=model.uid()))
             path = copy_source(tree, name)
             tip = commit(tree, path)
-            args = dict(assignment=job, status="done", include_changes=True, summary="Added " + path)
-            prepared = tool(worker, "report", args, prepare_report=True)
-            assert prepared["id"] == job and prepared["paths"] == assignment["paths"]
-            refused(worker, "report", args)
-            receipt = await runtime.capture(sid, job, args["summary"],receipt=_artifact(tree) if paired else None)
-            assert receipt["session_tip"] == tip and receipt["base"] == baseline
-            receipts.append(receipt)
+            git(tree, "push", "origin", "HEAD:refs/heads/changes")
+            assert git(upstream, "rev-parse", "changes") == tip
+            args = dict(assignment=job, status="done", revision=tip, summary="Added " + path + " in " + tip)
             assert tool(worker, "report", args)["status"] == "done"
             store.run("v2_status", dict(message, status="answered"))
 
-        request = dict(assignments=[plan], target="local")
-        refused(leader, "deliver", request)
-        tool(leader, "sign_off", dict(assignment=plan, summary="Session modules checked",
-                                       disposition="ACCEPTED"))
-        refused(leader, "deliver", dict(request, target="sprint"))
-        envelope = tool(leader, "deliver", request)["delivery"]
-        assert envelope["data"]["artifacts"] == receipts[-1:]
-        assert not envelope["data"]["publish"]
-        result = delivery.execute(envelope["event"], envelope["data"])
-        assert not result.get("error") and not result["publication"]["published"]
-        store.run("v2_delivery_result", dict(event=envelope["event"], result=result))
+        def ask_review(recipient):
+            reply = tool(leader, "request_review", dict(assignment=plan, reviewer=recipient))
+            assert reply["reviewer"] == reviewer["id"]
+            row = conversations.book(state_of(store.path))["rooms"][room][-1]
+            assert tip in row["text"]
+            assert row["job"] == plan and row["fabric_to"] == reviewer["id"]
+            return dict(room=room, ids=[row["id"]], agent=reviewer["id"])
+
+        refused(leader, "request_review", dict(assignment=plan, reviewer=worker["id"]))
+        first = ask_review(reviewer["name"].swapcase())
+        store.run("v2_status", dict(first, status="failed", failure="Review interrupted"))
+        second = ask_review(reviewer["id"])
+        review = dict(assignment=plan, status="done", summary="Checked both published commits")
+        refused(worker, "report", review)
+        assert tool(reviewer, "report", review)["status"] == "done"
+        store.run("v2_status", dict(second, status="answered"))
         current = operations.book(state_of(store.path))["plans"][plan]
-        assert current["state"] == "Completed"
-        assert current["publication"]["revision"] == result["revision"]
+        assert current["past_reviews"][-1]["status"] == "failed"
+        assert current["session_review"]["summary"] == review["summary"]
+        print("PASS named reviewer, retry by ID, own-work review refused and report returned")
+
+        refused(leader, "deliver", dict(assignments=[plan], target="local"))
+        signed = tool(leader, "sign_off", dict(assignment=plan, summary="Session modules checked",
+                                              revision=tip, disposition="ACCEPTED"))
+        assert signed["ready_for"] == "complete_sprint"
+        tool(leader, "complete_sprint", dict(sprint=signed["sprint"]))
+        data = state_of(store.path)
+        work = operations.book(data)
+        current = work["plans"][plan]
+        assert current["state"] == "Completed" and current["revision"] == tip
+        assert not any(data["jobs"][key].get("artifact") for key in current["jobs"])
+        assert not any(event["kind"] in ("Integrate", "Publish") for event in work["events"])
         assert git(tree, "rev-parse", "HEAD") == tip
-        assert git(delivery.cache(sprints.REPO), "rev-parse", result["revision"] + "^{tree}") == git(tree, "rev-parse", "HEAD^{tree}")
         assert git(upstream, "rev-parse", sprints.REF) == baseline
-        print("PASS two committed reports, exact Leader sign-off, latest squash only and local integration")
+        print("PASS two native Git reports and signed sprint completion without integration")
     finally:
         await runtime.close()
 
@@ -136,7 +153,10 @@ if __name__ == "__main__":
     with TemporaryDirectory(prefix="maestro-grant-") as folder:
         root = Path(folder).resolve()
         with (patch.dict(os.environ, {"PATH": os.defpath, "HOME": str(root),
-                                      "GIT_ALLOW_PROTOCOL": "file"}, clear=True),
+                                      "GIT_ALLOW_PROTOCOL": "file", "GIT_CONFIG_NOSYSTEM": "1",
+                                      "GIT_AUTHOR_NAME": "Maestro", "GIT_COMMITTER_NAME": "Maestro",
+                                      "GIT_AUTHOR_EMAIL": "test@maestro.invalid",
+                                      "GIT_COMMITTER_EMAIL": "test@maestro.invalid"}, clear=True),
               patch.object(github_link, "enabled", False),
               patch.object(sprints, "CACHE", root / "upstream"),
               patch.object(delivery, "ROOT", root / "delivery"),

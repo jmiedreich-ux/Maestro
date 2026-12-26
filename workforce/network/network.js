@@ -316,7 +316,7 @@ window.maestroNetwork = (() => {
         break;
       }
       case "Overview":{
-        const duties=({dee:"Checks engineering standards and MCL reuse as projects change. Combines independent reviews into a sprint report in project chat.",librarian:"Catalogs sources locally, checks assigned skills and flags conflicting guidance. Knowledge findings never approve or block work.",reviewer:"Reviews completed development work and each sprint against requirements, code and linked screenshots. Reports fidelity gaps independently."})[a.id]||a.skills||"No responsibilities recorded.";
+        const duties=({dee:"Checks engineering standards and MCL reuse as projects change. Combines independent reviews into a sprint report in project chat.",librarian:"Catalogs sources locally, checks assigned skills and flags conflicting guidance. Knowledge findings never approve or block work.",reviewer:"Reviews work on request against requirements, code and linked screenshots. Reports fidelity gaps independently."})[a.id]||a.skills||"No responsibilities recorded.";
         body=box("Responsibilities",text(duties)+(primary?"<p>Primary Leader</p>":"")+
           (a.id==="dee"?"<p>Advisory only.</p>"+actions(special(a,"sprint","Sprint review")+replay+compare):a.id==="reviewer"?actions(special(a,"sprint","Review code")):""));
         if(local)body+=box("Recent activity",history(a,a.history.slice(0,2)));
@@ -665,7 +665,7 @@ window.maestroNetwork = (() => {
     }).join("");
     const trees=(hostSnapshot?.worktrees||[]).map(t=>
       '<div class="host-tree" data-stable="'+esc(t.session)+'"><div><b>'+esc(treeLabel(t))+'</b>'+
-      '<small>'+esc([t.closed?"Closed":"Open",diskSize(t.size),t.delivered?"Delivered":"Not delivered"].join(" · "))+'</small>'+
+      '<small>'+esc([t.closed?"Closed":"Open",diskSize(t.size)].join(" · "))+'</small>'+
       '<code>'+esc(t.folder)+'</code>'+(t.dirty?pill("Uncommitted changes","warn"):"")+'</div>'+
       (t.closed?'<button type="button" class="link" data-tree-remove="'+esc(t.session)+'">Remove</button>':"")+'</div>'
     ).join("");
@@ -707,7 +707,7 @@ window.maestroNetwork = (() => {
       show("Remove worktree?",'<p>'+esc(treeLabel(tree))+' · '+diskSize(tree.size)+'</p>'+
         '<code class="host-folder">'+esc(tree.folder)+'</code>'+
         (tree.dirty?'<p role="alert"><strong>Uncommitted changes will be lost.</strong></p>':"")+
-        (tree.delivered?"":"<p>This work has not been delivered.</p>")+
+        '<p>Check that any commits you need are saved elsewhere.</p>'+
         '<p>This permanently removes the local worktree and its files.</p>',
         "Remove worktree",async()=>{
           await request("POST","runtime/worktrees/"+encodeURIComponent(session)+"/remove",{confirm:session});

@@ -13,32 +13,6 @@ from .base import SessionSpec
 SIZE=96000
 
 
-def capture(receipt, grant, branch, summary, checks, job):
-    from network import delivery as git
-    repo=grant["repo"]
-    cache=git.cache(repo)
-    if not receipt:
-        raise ValueError("Commit the changes before reporting completion.")
-    tip,base,ref=receipt["tip"],receipt["base"],receipt["ref"]
-    if (not re.fullmatch("[0-9a-f]{40}",tip) or not re.fullmatch("[0-9a-f]{40}",base)
-        or not re.fullmatch("refs/maestro/export/[0-9a-f]{32}",ref)):
-        raise ValueError("Invalid revision or reference.")
-    raw=base64.b64decode(receipt["bundle"],validate=True)
-    if hashlib.sha256(raw).hexdigest()!=receipt["sha256"]:
-        raise ValueError("Incomplete changes.")
-    with tempfile.TemporaryDirectory(dir=git.ROOT) as tmp, git.LOCK:
-        path=str(Path(tmp)/"changes.bundle")
-        Path(path).write_bytes(raw)
-        git.git(cache,"bundle","verify",path)
-        if git.git(cache,"bundle","list-heads",path)!=tip+" "+ref:
-            raise ValueError("Unexpected changes.")
-        git.git(cache,"merge-base","--is-ancestor",base,"refs/remotes/origin/"+branch)
-        git.git(cache,"-c","fetch.fsckObjects=true","fetch","--no-tags","--no-write-fetch-head",path,ref)
-        git.git(cache,"merge-base","--is-ancestor",base,tip)
-        with git.checkout(cache,tip) as root:
-            return tip,git.session_artifact(root,repo,branch,summary,list(checks),job)
-
-
 class Remote:
     def __init__(self,runtime):
         self.runtime=runtime
@@ -159,7 +133,7 @@ class Remote:
             ids=rt.by_turn.get((sid,turn))
             if not ids or not turn:
                 raise PermissionError("No active turn.")
-            return await rt.apply_call(sid,row,turn,d["name"],d["args"],d["key"],ids,d.get("artifact"))
+            return await rt.apply_call(sid,row,turn,d["name"],d["args"],d["key"],ids)
         raise ValueError("Unknown session request.")
 
     async def bind(self,room,info,reset=False):

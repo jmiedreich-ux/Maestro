@@ -21,7 +21,12 @@ def label(s, aid):
 
 
 def roster(s, p):
-    return [a for a in p["team"] if s["agents"][a]["enabled"]] + list(sp.ROLES)
+    from . import maintenance
+    members = [a for a in p["team"] if s["agents"][a]["enabled"]]
+    admin = s.get("_operations",{}).get("administrator")
+    if admin and admin not in members and maintenance.authorized(s,admin):
+        members.append(admin)
+    return members + list(sp.ROLES)
 
 
 def capable(s, a):

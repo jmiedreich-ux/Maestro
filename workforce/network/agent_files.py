@@ -92,7 +92,8 @@ def project(s, aid, pid):
     from . import specialists as sp
 
     p = s["projects"][pid]
-    check(aid in p["team"] or aid in sp.ROLES, "Not on this project.")
+    from . import topics
+    check(aid in topics.roster(s,p), "Not on this project.")
     root = folder(aid, "projects", pid)
     team = [
         "- " + s["agents"][i]["name"] + " · " + s["agents"][i]["role"]

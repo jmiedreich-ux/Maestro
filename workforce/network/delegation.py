@@ -85,7 +85,6 @@ def authorize(s, d):
                 routing.queue(row,others,"teammate")
             return dict(posted=dict(room=dest))
         if action in ("work","close_many") or action=="state" and body.get("state")=="Completed":
-            check(owner,"Use a current Captain request.")
             policy.check_link(s,p,aid,"schedule" if action=="work" else "close_conversation")
             if action=="work":
                 check(not sprint_control.held(s,pid),"The sprint is on hold.")
@@ -112,15 +111,20 @@ def authorize(s, d):
             check(not ref or any(m["id"]==ref for m in previous),"Choose a message in this conversation.")
         targets=list(dict.fromkeys(post.targets+([post.target] if post.target else [])))
         if targets:
-            check(dest.startswith("channel.") and all(t!=aid and t in routing.roster(s,dest)[1] for t in targets),
+            check(all(t!=aid and t in topics.roster(s,p) and topics.capable(s,t) for t in targets),
                   "Choose participants in this conversation.")
             policy.check_grant(s,p,aid,"send_team" if len(targets)>1 else "send_message")
-        row=conversations.append(s,dest,aid,field(body,"text",32000),post.parent)
+        actual=routing.handoff(s,p,dest,aid,targets) if targets else dest
+        check(actual==dest or not (post.parent or post.reply_to),"A private reference cannot be forwarded.")
+        row=conversations.append(s,actual,aid,field(body,"text",32000),post.parent)
+        if actual!=dest:
+            routing.link_return(s,row,aid,dest,sources[-1] if sources else None)
         row.update(reply_to=post.reply_to,recipients=targets,reply_requested=bool(targets))
         if targets:
             routing.queue(row,targets,"teammate")
         return dict(posted=dict(id=row["id"]))
-    return dict(project=pid,team=topics.roster(s,p))
+    return dict(project=pid,team=topics.roster(s,p),
+                private_jobs=[j["id"] for j in s["jobs"].values() if j.get("handoff_room") and j["handoff_room"]!=room])
 
 
 def project_result(name,body,context):
@@ -132,7 +136,7 @@ def project_result(name,body,context):
             return [{k:v for k,v in x.items() if k in ("id","name","role","runtime","model","level","enabled","machine")}
                     for x in body if x["id"] in context["team"]]
         if name=="get_assignments":
-            return [x for x in body if x["project"]==pid]
+            return [x for x in body if x["project"]==pid and x["id"] not in context["private_jobs"]]
     return body
 
 

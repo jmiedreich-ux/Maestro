@@ -1,5 +1,11 @@
 # Maestro V2 sprint delivery
 
+## Workforce Server 2.31.0
+
+Use the paired 0.16.0 package for Windows. Keep one live CLI per agent and project. The host stores a project slot and switches provider checkpoints at conversation boundaries. Saved threads, worktrees and delivery addresses stay intact. A private request may share an explicit task through a restricted handoff. The original conversation and tool output are never appended to shared prompts. Keep sensitive files outside shared OS access. The provider and OS account remain trust boundaries.
+
+The team uses Git directly. Verify source, remotes and revision independently. Old proposal records remain available for history only. See [Team guidance](../v2/Team.md) for planning, delegation, review and releases. The Leader chooses a reviewer and sets reminders. The server delivers events and honors pauses and stops.
+
 ## Workforce Server 2.30.0
 
 Update the paired Windows host to 0.15.0. Verify the machine default, override and inheritance in Runtime settings. On a private copy, check the timed and always-running sessions together, including an expired timer during work. After restart compare provider thread IDs and delivery counts. Reconnecting a session must never create a turn.
@@ -92,13 +98,7 @@ Finish each development sprint by pushing the reviewed source to GitHub and upda
 
 ## Source review in Maestro
 
-The private hub can publish selected application source to the same V2 branch. Its bare Git cache is at `~/.local/share/maestro-network-live/network-sprints.git`. The hub checks the current GitHub branch against the cache and compares only the paths listed in `sprints.py`. If a release was pushed from another checkout, fetch the remote branch and verify ancestry before advancing the cache.
-
-Open the Maestro project → Work → Done → Review records → Source releases. Inspect the changed files and submit a review. The Captain can inspect each patch and approve one commit. Refresh after an external branch change and reconcile independently before continuing. A failed or interrupted delivery requires checking GitHub before retrying. Compare the remote head, parent and tree before repairing the cache.
-
-Restore proposes a new commit of a previous Network tree. It preserves history and changes GitHub source only. It never installs that version, replaces live files or changes the workspace database. The next sprint always reflects the deployed source. Manual issue changes have their own review. Linked assignments use [Leader sign-off](OPERATIONS.md#github-updates-from-the-leader).
-
-The deployment launcher enables network.github_link.enabled only on the production hub. Other installations default to disabled. Source publication excludes launchers, host addresses, credentials, workspace state and generated files. Link an active project before assigning a GitHub issue. Describe the work in the review and keep the issue open until completion has been verified.
+Use Git directly for branch pushes, integration, release and recovery. Work shows revision history. The server reads from its bare cache and preserves previous delivery records. Never publish workspace records or local credentials. Link projects to their GitHub repositories for [verified issue closure](OPERATIONS.md#github-updates-from-the-leader).
 
 ## Workspace navigation
 

@@ -4,6 +4,8 @@ from pathlib import Path
 import os, re, shutil, subprocess, tempfile
 
 TOOLS = {"Codex CLI": "codex", "Claude Code CLI": "claude", "Qwen CLI": "qwen"}
+# Only the host's verified tool selector writes these absolute paths.
+selected_tools = {}
 LEVELS = {
     "Codex CLI": ["low", "medium", "high", "xhigh"],
     "Claude Code CLI": ["low", "medium", "high", "xhigh", "max"],
@@ -41,6 +43,9 @@ def discover():
     paths = os.pathsep.join(str(f) for f in directories)
     result = {}
     for label, tool in TOOLS.items():
+        if tool in selected_tools:
+            result[label] = str(selected_tools[tool])
+            continue
         path = shutil.which(tool + (".exe" if os.name == "nt" else ""), path=paths)
         if not path and label=="Qwen CLI" and os.name=="nt":
             shim=shutil.which("qwen.cmd",path=paths)

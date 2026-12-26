@@ -379,9 +379,16 @@ async def presence(folder, manager, ready, connected, service):
     """Keep machine discovery and agent health independent of chat traffic."""
     pool = {}
     due = 0
+    task = None
+    receipt = {}
     try:
         while True:
             try:
+                if task and task.done():
+                    receipt = task.result()
+                    task = None
+                    if receipt.get("after"):
+                        due = 0
                 if desktop_only(service) and not occupied(manager):
                     raise Switch
                 if time.monotonic() >= due or getattr(manager, "refresh_providers", False):
@@ -395,14 +402,23 @@ async def presence(folder, manager, ready, connected, service):
                 data = dict(info, desktop=bool(interactive) if BACKGROUND else desktop(),
                             execution="service" if BACKGROUND else "desktop",
                             interactive_version=interactive.get("version",""),
-                            workspaces=reported,updater=1,busy=occupied(manager),
+                            workspaces=reported,updater=1,busy=occupied(manager) or task is not None,
+                            maintenance_version=1,maintenance=receipt,
                             ready=ready.is_set() and connected.is_set(),
                             prepared=(local.get("prepared") or {}).get("id",""),
                             active=(local.get("active") or {}).get("id",""),failed=local.get("failed",""))
                 reply = await asyncio.to_thread(exchange, folder, dict(op="presence", data=data))
+                receipt = {}
+                command = reply.get("maintenance")
+                if command and not task:
+                    if command["action"] == "maintain" and occupied(manager):
+                        receipt = dict(id=command["id"], status="failed")
+                    else:
+                        task = asyncio.create_task(asyncio.to_thread(worker.perform_maintenance, HOME, command))
                 if BACKGROUND and data["ready"] and not (HOME/"connected.json").exists():
                     relay.put(HOME/"connected.json",dict(version=VERSION,at=time.time()))
-                await update_desktop(reply.get("update"),manager,local)
+                if not task:
+                    await update_desktop(reply.get("update"),manager,local)
                 if "idle_minutes" in reply:
                     manager.apply_idle(reply["idle_minutes"])
                 members = {aid for aid in reply["members"] if relay.valid_id(aid)}
@@ -424,6 +440,8 @@ async def presence(folder, manager, ready, connected, service):
                 logging.warning("Presence unavailable (%s)", type(exc).__name__)
             await asyncio.sleep(6)
     finally:
+        if task:
+            await task
         for client, _ in pool.values():
             client.stop.set()
 
@@ -497,6 +515,7 @@ def serve(service):
     )
     if candidates:
         os.environ["PATH"] = str(candidates[0].parent) + os.pathsep + os.environ["PATH"]
+    worker.restore_tools(HOME)
     code=0
     try:
         engines.run_background(sessions(folder, service))

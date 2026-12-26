@@ -10,8 +10,8 @@ import subprocess
 import threading
 
 LOCK = threading.RLock()
-BLOCKED = "no-push://use-maestro-deliver"
-COMMANDS = "add commit status diff log show switch restore merge rebase stash".split()
+LEGACY_PUSH_URL = "no-push://use-maestro-deliver"
+COMMANDS = "add commit status diff log show switch restore merge rebase stash push".split()
 
 
 def component(value):
@@ -35,7 +35,14 @@ def rules(cache, root):
     if folder.resolve() != folder:
         raise ValueError("Unsafe local rule folder.")
     target = folder / "maestro.rules"
-    if target.exists() or target.is_symlink():
+    if target.is_symlink() or git(root, "ls-files", "--", ".codex/rules/maestro.rules"):
+        return
+    lines = ['prefix_rule(pattern=["git","'+op+'"], decision="allow")\n' for op in COMMANDS]
+    if target.exists():
+        # Upgrade only our untracked, unedited rule file from before direct Git.
+        if target.is_file() and target.read_bytes().replace(b"\r\n", b"\n") == "".join(lines[:-1]).encode():
+            with target.open("a", encoding="utf8") as out:
+                out.write(lines[-1])
         return
     exclude = cache / "info/exclude"
     exclude.parent.mkdir(exist_ok=True)
@@ -45,8 +52,18 @@ def rules(cache, root):
             out.write("\n" + entry + "\n")
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     with target.open("x", encoding="utf8") as out:
-        for op in COMMANDS:
-            out.write('prefix_rule(pattern=["git","'+op+'"], decision="allow")\n')
+        out.writelines(lines)
+
+
+def enable_push(cache, root, *, readonly=False):
+    """Retire only Maestro's push override. Preserve every configured destination."""
+    with LOCK:
+        if ("origin" in git(cache, "remote").splitlines()
+                and LEGACY_PUSH_URL in git(cache, "remote", "get-url", "--push", "--all", "origin").splitlines()):
+            git(cache, "config", "--local", "--fixed-value", "--unset-all",
+                "remote.origin.pushurl", LEGACY_PUSH_URL)
+        if not readonly:
+            rules(cache, root)
 
 
 def source_context(root):
@@ -80,8 +97,7 @@ def prepare(home, project, agent, session, repo, source=None, *, readonly=False)
     with LOCK:
         if "origin" not in git(base, "remote").splitlines():
             git(base, "remote", "add", "origin", "https://github.com/"+repo+".git")
-        if git(base, "remote", "get-url", "--push", "origin") != BLOCKED:
-            git(base, "remote", "set-url", "--push", "origin", BLOCKED)
+        git(base, "config", "--local", "maestro.repository", repo)
         if source and not (base / "refs/remotes/origin" / branch).exists():
             try:
                 git(base, "rev-parse", "--verify", "refs/remotes/origin/"+branch)
@@ -94,8 +110,7 @@ def prepare(home, project, agent, session, repo, source=None, *, readonly=False)
                 raise ValueError("The project repository changed. Start a new session.")
         else:
             git(base, "worktree", "add", "-b", name, str(root), head)
-            if not readonly:
-                rules(base, root)
+        enable_push(base, root, readonly=readonly)
     return root
 
 
@@ -182,15 +197,16 @@ def verify(home, row, info):
         common = Path(git(root,"rev-parse","--path-format=absolute","--git-common-dir")).resolve()
         if common != delivery.cache(info["repo"]).resolve() or Path(git(root,"rev-parse","--show-toplevel")).resolve()!=root:
             raise ValueError("Session repository changed.")
+        enable_push(common, root, readonly=info.get("readonly", False))
     elif info["project"] and (root/".git").exists():
         raise ValueError("Session repository was removed.")
     return root
 
 
 def describe(state,aid,pid,assignment="",room=""):
-    from network import governance, specialists
+    from network import governance, topics
     p = state["projects"][pid]
-    if aid not in p["team"] and aid not in specialists.ROLES:
+    if aid not in topics.roster(state, p):
         raise PermissionError("Project access changed.")
     return dict(agent=aid, project=pid, repo=governance.project_repo(p) if p.get("repo") else "",
                 revision="", assignment=assignment, room=room)

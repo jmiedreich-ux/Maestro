@@ -86,7 +86,9 @@ def session_material(s, a, p, route, docs, *, preview=False, library=None):
             options["permission"] = "plan"
         elif provider == "codex":
             options.update(sandbox="read-only", approval="on-request", network="off")
-    team = [s["agents"][k] for k in p["team"]] if p else [a]
+    from network import topics
+    from .routing import participant
+    team = [participant(s,k) for k in topics.roster(s,p)] if p else [a]
     from network import guidance, mission, standards
     pid = p["id"] if p else ""
     approved, issues = guidance.active(s, aid, pid)
@@ -107,8 +109,10 @@ def session_material(s, a, p, route, docs, *, preview=False, library=None):
         intro += ("\nThis project is read-only." if readonly else
                   "\nWork in your own checkout. Before coding, bring it up to date with the project branch. "
                   "Preserve work in progress. File suggestions are advisory. Coordinate overlapping edits with "
-                  "the Leader, who owns integration and merge decisions. When returning committed code, "
-                  "use report with status done and include_changes=true. Omit it for reports without code.")
+                  "the Leader, who coordinates merges and releases. Use Git directly. Include the repository "
+                  "revision and relevant checks when reporting changes.")
+    from . import team_guidance
+    intro += "\n\n" + team_guidance.handbook(a["role"], bool(p and aid == p["lead"]))
     from network import architecture
     evidence = architecture.context(library,s,p,aid)
     if evidence:
@@ -132,7 +136,8 @@ def settings_preview(s, aid, pid, drafts=None, library=None):
                 "Choose a current agent.")
     model.check(isinstance(pid, str) and (not pid or pid in s["projects"]), "Choose a current project.")
     p = s["projects"].get(pid)
-    model.check(not p or aid in p["team"] or aid in specialists.ROLES, "Choose a project this agent belongs to.")
+    from network import topics
+    model.check(not p or aid in topics.roster(s,p), "Choose a project this agent belongs to.")
     if drafts is not None:
         model.check(p and aid == p["lead"] and isinstance(drafts, dict) and drafts.keys() <= {"", pid},
                     "Only the current Leader can preview project preferences.")

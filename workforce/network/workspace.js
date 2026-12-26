@@ -223,7 +223,7 @@ window.workspaceUX = (() => {
   const areas = {home:"Home",messages:"Chat",projects:"Projects",team:"Workforce",approvals:"Approvals",
     machines:"Machines",library:"Library",memory:"Handbook",activity:"Activity",health:"System Health",settings:"Settings"};
   const caption = {standards:"Standards",reviewmd:"Review guidance",leadership:"Leadership",work:"Work & reviews",
-    chat:"Chat",models:"Models",source:"Source checks",guidance:"Handbook",writing:"Help with AI",handbook:"Handbook",
+    chat:"Chat",models:"Models",guidance:"Handbook",writing:"Help with AI",handbook:"Handbook",
     access:"Source access",leader:"Leader rules",brief:"Brief & team",instructions:"Team instructions",
     receives:"What this agent gets",exceptions:"Work preferences",profile:"Role & memory",model:"Model & tools",
     machine:"Machine settings",usage:"Cloud usage",machines:"Machines & tools",report:"Settings report",lessons:"Guidance",

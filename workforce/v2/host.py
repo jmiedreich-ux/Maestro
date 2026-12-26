@@ -1,4 +1,4 @@
-"""Persistent paired machine host. All repository bytes travel through the hub."""
+"""Persistent paired machine host. The hub supplies the initial checkout for native Git."""
 import asyncio
 import base64
 import hashlib
@@ -7,7 +7,6 @@ import logging
 import os
 from pathlib import Path
 import re
-import secrets
 import shlex
 import tempfile
 import time
@@ -64,10 +63,22 @@ def _checkout(home, sid, info, source):
         cache = home / "repositories" / sid
         if (cache.resolve() != cache or not (tree / ".git").is_file() or
                 Path(git(tree, "rev-parse", "--path-format=absolute", "--git-common-dir")).resolve() != cache
-                or Path(git(tree, "rev-parse", "--show-toplevel")).resolve() != tree
-                or git(tree, "remote", "get-url", "origin") != "https://github.com/" + repo + ".git"
-                or git(tree, "remote", "get-url", "--push", "origin") != worktrees.BLOCKED):
+                or Path(git(tree, "rev-parse", "--show-toplevel")).resolve() != tree):
             raise ValueError("Session repository changed. Start a new session.")
+        try:
+            saved = git(cache, "config", "--local", "--get", "maestro.repository")
+        except ValueError:
+            # Older paired caches only recorded the repository in origin's fetch URL.
+            url = git(cache, "config", "--local", "--get", "remote.origin.url")
+            if url.casefold() not in {prefix + repo.casefold() + suffix
+                                     for prefix in ("https://github.com/", "git@github.com:", "ssh://git@github.com/")
+                                     for suffix in ("", ".git")}:
+                raise ValueError("Session repository changed. Start a new session.") from None
+            git(cache, "config", "--local", "maestro.repository", repo)
+            saved = repo
+        if saved.casefold() != repo.casefold():
+            raise ValueError("Session repository changed. Start a new session.")
+        worktrees.enable_push(cache, tree, readonly=info["readonly"])
         if source:
             if source.get("current"):
                 ref = "refs/remotes/origin/" + source["branch"]
@@ -84,40 +95,6 @@ def _checkout(home, sid, info, source):
         raise ValueError("Missing session repository.")
     return worktrees.prepare(home, info["project"], info["agent"], sid, repo, source=source,
                              readonly=info["readonly"])
-
-
-def _artifact(tree):
-    """Return committed changes only. The hub checks repository identity and revision ancestry."""
-    if not (tree / ".git").is_file():
-        return None
-    if git(tree, "status", "--porcelain", "--untracked-files=all"):
-        raise ValueError("Commit or set aside uncommitted files before reporting done.")
-    ref = git(tree, "config", "--get", "maestro.releaseRef")
-    git(tree, "check-ref-format", ref)
-    tip = _valid_sha(git(tree, "rev-parse", "HEAD"))
-    base = _valid_sha(git(tree, "merge-base", ref, tip))
-    if tip == base:
-        return None
-    ref = "refs/maestro/export/" + secrets.token_hex(16)
-    # Git for Windows can overflow GIT_DIR when pack-objects inherits the
-    # linked checkout's longer metadata path. Run packing from its bare cache.
-    cache = Path(git(tree, "rev-parse", "--path-format=absolute", "--git-common-dir")).resolve()
-    if cache != tree.parents[2] / "repositories" / tree.name:
-        raise ValueError("Unexpected session repository.")
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "changes.bundle"
-        git(cache, "update-ref", ref, tip, "")
-        try:
-            git(cache, "bundle", "create", str(path), ref, "^" + base)
-        finally:
-            git(cache, "update-ref", "-d", ref, tip)
-        git(cache, "bundle", "verify", str(path))
-        if (git(tree, "rev-parse", "HEAD") != tip or git(tree, "status", "--porcelain")
-                or git(tree, "bundle", "list-heads", str(path)) != tip + " " + ref):
-            raise ValueError("The session changed during export. Review the new tip.")
-        raw = path.read_bytes()
-    return dict(base=base, tip=tip, ref=ref, bundle=base64.b64encode(raw).decode("ascii"),
-                sha256=hashlib.sha256(raw).hexdigest())
 
 
 class _Manager(Manager):
@@ -277,7 +254,7 @@ class Host:
                             AND status='queued' AND NOT EXISTS(SELECT 1 FROM paused WHERE session=?) LIMIT 1""",
                             (sid, sid)).fetchone()
                     if queued or (row["thread"] and row["state"] in ("Working", "Starting", "Waiting on owner")):
-                        await session.start()
+                        await session.resume_checkpoint()
                     elif session.can_warm():
                         await session.warm()
                     else:
@@ -298,10 +275,6 @@ class Host:
     async def invoke(self, session, turn, tool, arguments, call_id):
         await self.manager.wait_started(session, turn)
         payload = dict(action="tool", session=session.id, turn=turn, key=call_id, name=tool, args=arguments)
-        if tool == "report" and arguments.get("status") == "done" and arguments.get("include_changes"):
-            artifact = await asyncio.to_thread(_artifact, session.spec.cwd)
-            if artifact:
-                payload["artifact"] = artifact
         if not session.adapter or session.adapter.turn_id != turn:
             raise ValueError("The tool's turn has ended.")
         return await self.upstream(payload)
@@ -337,10 +310,6 @@ class Host:
         session = next((s for s in self.manager.rooms.values() if s.id == sid), None)
         if not session:
             raise ValueError("That session is not active on this machine.")
-        if action == "delivered":
-            revision = _valid_sha(packet["revision"])
-            await session.deliver("Delivery completed. New head: " + revision, "delivery-" + revision, "system")
-            return {}
         if action == "control":
             return await self._control(session, packet["data"], packet.get("device", "owner"))
         raise ValueError("Unsupported host command.")
@@ -355,7 +324,8 @@ class Host:
         thread, status, terminal = row
         if status == "sent" and terminal in ("answered", "failed", "cancelled"):
             status = terminal
-        elif sid in self.restoring and status not in ("failed", "cancelled"):
+        elif (sid in self.restoring or any(room.id==sid and getattr(room,"recovering",False)
+                                          for room in self.manager.rooms.values())) and status not in ("failed", "cancelled"):
             status = "restoring"
         elif status in ("sent", "queued"):
             active = next((s for s in self.manager.rooms.values() if s.id == sid), None)

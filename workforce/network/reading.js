@@ -482,16 +482,17 @@ window.conversationReading = function({action, agentName, getRoom, jumpTo, saveP
     if(["resolve","resume","follow","unfollow","past-resume","past-follow"].includes(op))return changeDiscussion(op,id);
     if(op==="record"||op==="unrecord")return update({action:"record",room,message:id,record:op==="record"},op==="record"?"Decision recorded.":"Decision marker removed.");
   }
+  const modeLabel=r=>showingAll(r)?"Group routine messages":"Show all messages";
   function controls(r,part="all"){
     const items=qlist().filter(q=>q.room===r);
     const n=items.filter(q=>q.state==="open").length;
     const essential=cmd("fresh",part==="quick"?"Summarize":"Generate fresh summary")+cmd("read","Mark all as read","room");
     const other=(items.length?cmd(items.some(active)?"requests":"closed",n?"Open requests ("+n+")":items.some(active)?"Earlier requests":"Request history","room"):"")+
       cmd("search","Find in conversation")+(r.endsWith(".general")?cmd("past","General history"):"")+
-      (r.startsWith("channel.")?cmd("all",showingAll(r)?(r.endsWith(".general")?"Fold resolved discussions":"Fold team discussions"):"Show all team messages"):"");
+      (r.startsWith("channel.")?cmd("all",modeLabel(r)):"");
     return part==="quick"?essential:part==="more"?other:essential+other;
   }
-  return {handle,controls,sync,cmd,caption,watchCaptions,readPast,trackTopics,topicList,labelTopics,discussionActions,
+  return {handle,controls,modeLabel,sync,cmd,caption,watchCaptions,readPast,trackTopics,topicList,labelTopics,discussionActions,
     topicCount:()=>liveTopics.length,clear(){trackTopics(null);watchCaptions(null);captions.clear();stop();saved=null;returnTo=null;last.clear()},
     back:()=>returnTo?cmd("return","← Back to summary","","link"):""};
 };

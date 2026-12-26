@@ -1,5 +1,9 @@
 # Maestro Runtime for Windows x64
 
+## V2 host packages 0.16.0
+
+Install both host packages together from Machines on Workforce Server 2.31. Direct Git uses the existing Git identity of the execution account. Project session slots preserve each audience's checkpoint. The workspace administrator can request diagnostic and inventory checks, select a verified staged tool and request a paired upgrade. Local administrators provision signed or otherwise trusted tool releases outside developer accounts. Keep the prior verified copy for rollback.
+
 ## V2 host packages 0.15.0
 
 Both Windows host modes apply [session timeout](../network/OPERATIONS.md#workforce-server-2300) at startup and on subsequent machine check-ins. A signed-in desktop is still required on machines that have not switched to the dedicated service account.

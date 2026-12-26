@@ -56,7 +56,7 @@ def scope(s, room, write=False):
     elif kind != "dm" or key not in specialists.ROLES:
         require_entry(s["agents"], key)
         if write and p:
-            check(key in p["team"], "Choose a current team member")
+            check(key in topics.roster(s,p), "Choose a current team member")
             if kind == "plan":
                 check(key == p["lead"], "The project leader changed")
     return kind, p, key
@@ -669,7 +669,7 @@ class Workspace(model.Store):
     def transition(self, s, actor, op, d):
         report = d.pop("_session_catalog", None) if not actor else None
         if report is None:
-            if op in ("v2_tool","ops_action","ops_issue_move","v2_delivery_result") and getattr(self,"library",None):
+            if op in ("v2_tool","ops_action","ops_issue_move") and getattr(self,"library",None):
                 from . import architecture
                 current={k:v.get("current") for k,v in s.get("_operations",{}).get("sprints",{}).items()}
                 result=self._transition(s, actor, op, d)
@@ -936,6 +936,14 @@ class Workspace(model.Store):
             check(s["agents"][actor]["runtime"] == "Host inventory", "Use the live assignment session.")
             d = {k: v for k, v in d.items() if k in ("id", "lease", "ok", "result")}
         before = len(s["events"])
+        if actor and op == "sync" and s["agents"][actor].get("host_id") == actor:
+            # The paired service owns transport. Only its separate session
+            # host can advertise CLI tools for the administrator.
+            from . import machines
+            m = machines.auth(s, actor)
+            check(d.get("service") == m["service"], "The paired service changed.")
+            catalog = m.get("catalog", {}) if machines.execution_ready(m) and time.time()-m.get("seen",0)<30 else {}
+            d = dict(d, catalog=catalog, tools={key:key for key in catalog})
         if op in ("retry", "reassign", "close") and not actor:
             governance.guard_job(s, op, d)
         out = model.dispatch(
@@ -1022,7 +1030,7 @@ class Workspace(model.Store):
             report = specialists.providers.host_catalog(tools)
             d = dict(d, _session_catalog=(report, time.time()))
         out = super().run(op, d, key, local=local)
-        if (op in ("v2_delivery_result", "ops_final", "ops_action")
+        if (op in ("ops_final", "ops_action")
                 or op == "v2_tool" and d.get("tool") in ("sign_off", "report", "defer")):
             sync = getattr(self, "issue_worker", None)
             if sync:

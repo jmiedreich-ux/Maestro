@@ -150,7 +150,7 @@ def hosts(s):
                 execution_ready=ready and execution_ready(v),
                 desktop=ready and v.get("desktop", False),
                 agents=[key]
-                + [i for i, x in agents.items() if x.get("host_id") == key],
+                + [i for i, x in agents.items() if i != key and x.get("host_id") == key],
                 **{
                     k: v.get(k)
                     for k in (
@@ -283,7 +283,7 @@ def route(store, s, owner, request, artifact=None):
         m["workspaces"]={}
         specs={}
         for i,a in s["agents"].items():
-            if a.get("host_id")!=owner or not a["enabled"] or a["role"]!="Developer":
+            if i==owner or a.get("host_id")!=owner or not a["enabled"] or a["role"]!="Developer":
                 continue
             specs[i]={}
             m["workspaces"][i]={}
@@ -297,22 +297,25 @@ def route(store, s, owner, request, artifact=None):
                         revision=str(v.get("revision",""))[:40],path=str(v.get("path",""))[:350],
                         files=v.get("files") if type(v.get("files")) is int else None,
                         error=str(v.get("error",""))[:140])
-        from . import machine_update
+        from . import machine_update, maintenance
+        command = maintenance.presence(s, owner, d)
         return dict(
+            maintenance=command,
             update=machine_update.presence(s,owner,d),
             workspaces=specs,
             idle_minutes=idle_policy(s,owner),
             members=[
                 i
                 for i, a in s["agents"].items()
-                if a.get("host_id") == owner
+                if i != owner and a.get("host_id") == owner
                 and a["enabled"]
                 and a["role"] == "Developer"
             ]
         )
     a = s["agents"].get(aid, {})
     if (
-        not a.get("enabled")
+        aid == owner
+        or not a.get("enabled")
         or a.get("host_id") != owner
         or a["role"] != "Developer"
         or a.get("local")

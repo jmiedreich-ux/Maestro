@@ -13,11 +13,17 @@ def available():
 
 
 def members(s,host):
+    if host == "server":
+        return {i for i,a in s["agents"].items() if a.get("local")} | {"dee","reviewer","librarian"}
     return {i for i,a in s["agents"].items() if i==host or a.get("host_id")==host}
 
 
 def held(s,aid):
-    host=s["agents"].get(aid,{}).get("host_id") or aid
+    a=s["agents"].get(aid,{})
+    host="server" if a.get("local") or aid in ("dee","reviewer","librarian") else a.get("host_id") or aid
+    from .maintenance import changing_tools
+    if changing_tools(s,host):
+        return True
     return s.get("_machines",{}).get(host,{}).get("rollout",{}).get("status") in (
         "prepared","installing","checking","restoring")
 
@@ -61,10 +67,13 @@ def view(s,host):
             detail="Install the matching service and companion once to enable coordinated updates."
     if not ready and state not in ACTIVE:
         detail="This installer predates coordinated updates. Install the matching Windows upgrade and companion once."
-    installed=all(v==version for v in (m.get("service_version"),current.get("version"),m.get("companion")))
+    installed=current==target and all(v==version for v in (m.get("service_version"),m.get("companion")))
+    if state=="verified" and (not installed or r.get("digest")!=meta["digest"]):
+        state=""
+        detail="The last verification was for a different release."
     return dict(status=state or ("Current" if installed else "Available"), detail=detail,
         version=version, service=m.get("service_version","Unreported"), digest=meta["digest"],
-        request=r.get("id",""), verified=r.get("verified"), active=state in ACTIVE,
+        request=r.get("id","") if state else "", verified=r.get("verified") if state else None, active=state in ACTIVE,
         can_update=bool(ready and state not in ACTIVE and not installed and current and
             tuple(map(int,current["version"].split(".")))<=tuple(map(int,version.split(".")))))
 
@@ -79,6 +88,8 @@ def request(s,d):
         check(d.get("cancel")==r.get("id") and r.get("status") in ("waiting","preparing"),"Installation already started.")
         r.update(status="cancelled",detail="Cancelled before installation.")
         return {}
+    from .maintenance import changing_tools
+    check(not changing_tools(s,host),"Wait for tool maintenance to finish.")
     check(state.get("can_update") and d.get("digest")==available()["digest"],
           "Check the installed update support and refresh Machines.")
     a=s["agents"][host]

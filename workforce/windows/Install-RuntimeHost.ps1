@@ -28,6 +28,18 @@ function Set-PrivateAccess([string]$Path,[string[]]$Rights) {
 function Write-InstallStatus([string]$Status) {
     [IO.File]::WriteAllText("$root\result.txt",$Status)
 }
+function Stop-PairedRuntime {
+    # Windows can report a stop error while the service is still shutting down.
+    # Wait for the actual state before changing the link or starting it again.
+    $runtime = Get-Service -Name $Service
+    if ($runtime.Status -eq 'Running') {
+        try { $runtime.Stop() } catch {
+            $runtime.Refresh()
+            if ($runtime.Status -notin 'StopPending','Stopped') { throw }
+        }
+    }
+    $runtime.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(60))
+}
 function Wait-ForServiceFile([string]$Leaf,[int]$Seconds) {
     for ($i=0;$i -lt $Seconds;$i++) {
         if (Test-Path -LiteralPath "$root\state\failed.txt") {
@@ -77,8 +89,8 @@ try {
     if ($checked.sessions -ne $proof.sessions -or $checked.messages -ne $proof.messages -or $checked.version -ne $proof.version) {throw 'Session count or version mismatch.'}
     $phase='switching the paired service'
     Write-InstallStatus $phase
-    Stop-Service -Name $Service
     $switched=$true
+    Stop-PairedRuntime
     New-Item -ItemType File -Path "$root\enabled" | Out-Null
     & $access "$root\enabled" '/grant:r' ($owner+':R') ("NT SERVICE\$Service"+':R') | Out-Null
     if ($LASTEXITCODE) {throw 'Failed to register background mode.'}
@@ -95,11 +107,15 @@ try {
         & $sc config $name 'start=' 'disabled' | Out-Null
     }
     if ($switched) {
-        Stop-Service -Name $Service -ErrorAction SilentlyContinue
         if (Test-Path -LiteralPath "$root\enabled") {
+            Stop-PairedRuntime
             Rename-Item -LiteralPath "$root\enabled" -NewName 'inactive'
         }
-        Start-Service -Name $Service
+        $paired = Get-Service -Name $Service
+        if ($paired.Status -eq 'StopPending') {
+            $paired.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(60))
+        }
+        if ($paired.Status -eq 'Stopped') { Start-Service -Name $Service }
     }
     Write-InstallStatus "Failed while $phase. $reason"
     throw

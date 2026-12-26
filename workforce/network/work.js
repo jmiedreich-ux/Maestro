@@ -302,7 +302,7 @@ window.workDesk=(()=>{
       notice+(v.undo?'<div class="work-alert">Issues moved '+ctl("undo","Undo")+ctl("dismiss","Dismiss")+'</div>':"")+
       (elsewhere?'<div class="work-alert">Also in '+elsewhere+'</div>':"")+
       (table(p,shown,v,"main")||(none&&(!q||!older)?'<p class="work-none">'+esc(none)+(!issues&&linked&&v.source==="issue"?' '+link(path(p.id,"issues"),"View all open issues"):"")+'</p>':""))+older+
-      (tab==="history"?'<details class="work-older"><summary>Review records</summary>'+archive(p)+(githubDesk.repoOf(p)?.toLowerCase()==="maestro"?link("#"+p.id+"/issues/sprint","Source releases"):"")+'</details>':"")+'</section>';
+      (tab==="history"?'<details class="work-older"><summary>Review records</summary>'+archive(p)+(githubDesk.repoOf(p)?.toLowerCase()==="maestro"?link("#"+p.id+"/issues/sprint","Version history"):"")+'</details>':"")+'</section>';
   }
   function newIssue(p){
     const ss=sprint(p),repo=githubDesk.repoOf(p);
@@ -427,10 +427,9 @@ window.workDesk=(()=>{
     const total=list.length===1?"one assignment":list.length+" assignments";
     const body='<div class="wk-confirm"><p>'+esc(leader(p))+' will receive '+total+'. The backlog stays put.</p><ol>'+
       list.map(x=>'<li>'+esc(objective(x))+(x.source_issue?small("GitHub #"+x.source_issue):"")+'</li>').join("")+'</ol>'+
-      select("count","After this sprint",[{id:"1",name:"Stop and report"},{id:"2",name:"Continue for one more sprint"},{id:"-1",name:"Continue while work is planned"}],"1")+
-      (p.repo?check("publish","Publish verified changes to a new sprint branch","yes",false):"")+'</div>';
+      select("count","After this sprint",[{id:"1",name:"Stop and report"},{id:"2",name:"Continue for one more sprint"},{id:"-1",name:"Continue while work is planned"}],"1")+'</div>';
     show("Start sprint "+((ss.number||0)+1)+"?",body,"Start sprint",async d=>{
-      await mutate(p,{action:"start",count:Number(d.count),publish:!!d.publish},version);
+      await mutate(p,{action:"start",count:Number(d.count)},version);
       location.hash=path(p.id,"now");
     });
   }

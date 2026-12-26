@@ -10,7 +10,7 @@ def jobs(s, x):
 
 
 def artifacts(s, x):
-    # A continuation is a linear series of commits. Review the tip of each series.
+    """Read the saved tips of pre-upgrade changes for reviews and issue history."""
     tips = {}
     for j in jobs(s, x):
         art = j.get("artifact") or j.get("checkpoint_artifact")

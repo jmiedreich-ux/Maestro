@@ -5,19 +5,20 @@ from . import sprint_control as sprint, tool_policy as policy
 
 READ = {"change_options","change_status","list_work", "work_details", "list_conversations", "sprint_status", "project_info",
         "read_room", "team_status", "desktop_status", "architecture_lookup", "library_search", "library_read", "api_catalog"}
-OWNER = {"propose_change","pause_sprint", "stop_sprint", "resume_sprint", "close_conversation", "edit_work",
-         "schedule", "schedule_many", "start_sprint", "defer"}
-
-EXTRA = {"change_options","propose_change","change_status","project_info", "api_catalog", "list_conversations", "work_details", "edit_work",
+OWNER = {"propose_change"}
+REMINDERS = {"schedule_reminder","list_reminders","reschedule_reminder","cancel_reminder"}
+EXTRA = REMINDERS | {"change_options","propose_change","change_status","project_info", "api_catalog", "list_conversations", "work_details", "edit_work",
          "close_conversation", "sprint_status", "pause_sprint", "stop_sprint", "resume_sprint", "complete_sprint"}
 PRIVATE = {"propose_change","change_status","change_options"}
-SHARED = {"assign","sign_off","request_review","deliver","report","send_team","defer"}
+SHARED = {"assign","sign_off","request_review","report","send_team","defer"}
 
 
 def check_access(s, p, room, aid, name):
     policy.check_grant(s,p,aid,name)
-    if p and name in ("get_assignments","list_work") and room.startswith("dm.") and aid!=p["lead"]:
-        check(policy.decision(s,p,aid,name)[1]!="Default","Enable private work access for this agent.")
+    if name == "machine_maintenance":
+        from network import maintenance
+        check(maintenance.authorized(s,aid), "Only the workspace System Administrator can manage machines.")
+        return
     if name in policy.API:
         if policy.kind(name) in ("Workspace","Console"):
             check(not p and room=="dm.all."+aid,"Use a private workspace conversation.")
@@ -31,17 +32,17 @@ def check_access(s, p, room, aid, name):
     if name in ("library_offer","library_put","library_finish","library_cancel"):
         check(aid in s["agents"] and (p or room.startswith("dm.")),"Choose an agent Library.")
     if name=="send_message":
-        check(not room.startswith("dm."),"Use a shared conversation.")
+        check(p or not room.startswith("dm."),"Choose a project or group.")
     if name in PRIVATE:
         check(room.startswith("dm."),"Use a private conversation for proposals.")
     elif name in SHARED:
-        check(p and room.startswith("channel."),"Use a shared project conversation.")
+        check(p,"Use a project conversation.")
     elif name in (EXTRA | policy.LEAD | {"list_work","schedule_many","schedule","start_sprint",
                                         "architecture_lookup"}) - {"api_catalog"}:
-        check(p and (room.startswith("channel.") or room==f"dm.{p['id']}.{aid}"),
+        check(p,
               "Use a project conversation.")
     if p and sprint.held(s,p["id"]):
-        check(name in READ | {"pause_sprint","resume_sprint","stop_sprint","report","ask_owner","library_get","library_manifest",
+        check(name in READ | REMINDERS | {"pause_sprint","resume_sprint","stop_sprint","report","ask_owner","library_get","library_manifest",
                               "edit_work","close_conversation","schedule","schedule_many"},
               "The sprint is on hold. No new work will start.")
 
@@ -62,6 +63,9 @@ def invoke(s, p, room, aid, op, args, owner):
     if op == "api_catalog":
         return permissions(s,p,room,aid)
     pid = p["id"] if p else ""
+    if op in REMINDERS:
+        from . import reminders
+        return reminders.change(s,p,room,aid,op,args)
     if op in OWNER:
         check(owner and not owner.get("catchup") and not owner.get("informational")
               and (owner.get("target") == aid or aid in owner.get("deliveries", {})),
@@ -101,7 +105,6 @@ def invoke(s, p, room, aid, op, args, owner):
                              and s["jobs"][x["leader_signoff"]]["state"]=="done"
                              and s["jobs"][x["leader_signoff"]]["assignment"]==x["id"] for x in cohort),
               "Sign off the remaining work or defer it first.")
-        check(not any(leader_session.artifacts(s,x) for x in cohort), "Use deliver for signed source changes.")
         g.complete(s,cohort[0])
         return dict(completed=args["sprint"],current=sprint.status(s,p))
     if op == "list_conversations":
@@ -112,7 +115,7 @@ def invoke(s, p, room, aid, op, args, owner):
         r = topics.room(pid,args["topic"])
         item = topics.index(s).get(r)
         check(item and item["project"]==pid, "Choose a topic in this project.")
-        own_reply = r==room and not any(k!=aid and v in sprint.BUSY for k,v in owner.get("deliveries",{}).items())
+        own_reply = r==room and owner and not any(k!=aid and v in sprint.BUSY for k,v in owner.get("deliveries",{}).items())
         topics.operation(s,dict(action="state",project=pid,id=args["topic"],version=args["version"],state="Completed"),
                          closing_reply=owner["id"] if own_reply else None)
         return dict(topic=item["id"],state=item["state"],version=item["version"])
@@ -126,15 +129,17 @@ def invoke(s, p, room, aid, op, args, owner):
         text = field(args,"objective",6000) if args.get("objective") else old+"\n"+field(args,"append",6000)
         g.action(s,None,dict(action="revise",project=pid,id=x["id"],task=text,plan_version=args["version"]))
         return dict(assignment=x["id"],objective=x["task"],state=x["state"],version=g.plan_version(s,pid))
-    check(op=="work_details" and (aid==p["lead"] or room==sprint.room_of(x) or
-          policy.decision(s,p,aid,op)[1]!="Default"), "Choose work in this conversation.")
+    check(op=="work_details","Choose work in this project.")
+    def visible(record):
+        return not record.get("handoff_room") or record["handoff_room"]==room
+    review=x.get("session_review",{})
     return dict(assignment=x["id"],objective=x["task"],state=x["state"],sprint=x["sprint"],
-                review=x.get("session_review"), limitations=x.get("limitations",[]),
+                revision=x.get("revision"),review=review if visible(review) else None, limitations=x.get("limitations",[]),
                 conflicts=x.get("merge_conflict", []),
                 jobs=[dict({k:j.get(k) for k in ("id","agent","state","reports","result","paths")},
-                           commit=(j.get("artifact") or {}).get("commit"),
+                           commit=j.get("revision") or (j.get("artifact") or {}).get("commit"),
                            files=(j.get("artifact") or {}).get("files", []))
-                      for j in leader_session.jobs(s,x)])
+                      for j in leader_session.jobs(s,x) if visible(j)])
 
 
 def settings(s,p,d):
