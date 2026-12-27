@@ -31,30 +31,111 @@ def status(s, p):
     sid = board["current"]
     return dict(id=sid, number=board["number"], state=board["state"],
                 project=p["status"], assignments=[x["id"] for x in members(s, p["id"], sid)],
-                waiting_for=board.get("waiting_for", ""))
+                waiting_for=board.get("waiting_for", ""), stop_pending=board.get("stop_pending",False),
+                stopped_by=board.get("stopped_by",""),cancelled_ids=board.get("cancelled_ids",[]))
 
 
-def control(s, p, action, sid):
+def related(s, msg):
+    key=msg.get("assignment") or msg.get("job")
+    return s["jobs"].get(key,{}).get("assignment",key)
+
+
+def stamp(s,p,msg,source=None):
+    key=related(s,msg) or related(s,source or {})
+    board=g.sprint(s,p["id"])
+    if key:
+        x=operations.book(s)["plans"].get(key,{})
+        check(x.get("project")==p["id"],"Choose this project's work.")
+        check(not x.get("stopped"),"This assignment is stopped.")
+        msg["assignment"]=key
+    if board.get("current") and (not key or x.get("sprint")==board["current"]):
+        msg["work_sprint"]=board["current"]
+
+
+def cancel(s,p,sid,key=None):
+    from .routing import progress
+    pid=p["id"]
+    book=operations.book(s)
+    ids=[]
+    hosts=[]
+    for room,rows in chat.book(s)["rooms"].items():
+        if not room.startswith(("channel."+pid+".","group."+pid+".","dm."+pid+".")):
+            continue
+        for m in rows:
+            if (related(s,m)!=key if key else not sprint_message(s,room,m)):
+                continue
+            if m.get("status") not in BUSY:
+                continue
+            ids.append(m["id"])
+            m["cancelled_work"]=True
+            for target,state in list(m.get("deliveries",{m.get("target"):m["status"]}).items()):
+                if state in BUSY:
+                    if state!="waiting" and target:
+                        hosts.append([room,target,m["id"]])
+                    progress(m,target,"cancelled")
+                    finished_job(s,m,target,"Stopped")
+    for row in book.get("guidance_inbox",{}).values():
+        if row["project"]==pid and row["delivery"]=="waiting" and (not key or row["assignment"]==key):
+            row["cancelled"]=True
+    for entry in book.get("reminders",{}).values():
+        if entry["project"]==pid and entry["state"]=="pending" and (
+            entry.get("assignment")==key if key else entry.get("sprint")==sid or
+            book["plans"].get(entry.get("assignment"),{}).get("sprint")==sid):
+            entry["state"]="cancelled"
+    for x in ([book["plans"][key]] if key else members(s,pid,sid)):
+        for j in x.get("jobs",[]):
+            job=s["jobs"][j]
+            if job["state"] in ("running","queued"):
+                job.update(state="stopped",ended=time.time())
+        if x.get("session_review",{}).get("pending"):
+            x["session_review"].update(pending=False,status="stopped",ended=time.time())
+    return ids,hosts
+
+
+def assignment(s,p,key,stop,actor):
+    x=operations.book(s)["plans"].get(key)
+    check(x and x["project"]==p["id"] and x["state"] in ("Active","Reviewing","Attention"),"Choose current work.")
+    if stop and not x.get("stopped"):
+        x.update(stopped=True,stopped_by=actor,stop_at=time.time(),stop_pending=True)
+        x["cancelled_ids"],x["stop_hosts"]=cancel(s,p,x["sprint"],key)
+    if not stop:
+        check(not held(s,p["id"]) and not x.get("stop_pending"),"Wait for stop confirmation and resume the sprint first.")
+        x.update(stopped=False,resumed=time.time())
+    return dict(id=x["sprint"],assignment=key,state="Stopped" if stop else "Resumed",
+                stop_pending=x.get("stop_pending",False),cancelled_ids=x.get("cancelled_ids",[]))
+
+
+def control(s, p, action, sid, *, actor="captain"):
     board = match(s, p, sid)
     check(p["status"] == "active", "Resume this project first.")
     states = {"pause": "Paused", "stop": "Stopped", "resume": "Active"}
     check(isinstance(action,str) and action in states, "Choose pause, stop or resume.")
+    if board["state"]=="Stopped" and action=="resume":
+        by=board.get("stopped_by","captain")
+        check(not board.get("stop_pending"),"Waiting for the execution host to confirm the stop.")
+        check(by.startswith("agent:") or (not actor.startswith("agent:") and by in ("captain",actor)),
+              "Only the Captain who stopped this sprint can resume it.")
     if board["state"] == states[action]:
         return status(s, p)
     check(board["state"] in (*HOLD, "Active", "Attention"), "This sprint is finishing.")
     if action == "resume":
         check(board["state"] in HOLD, "Only paused or stopped work can resume.")
         check(not operations.book(s)["paused"], "Resume the workspace first.")
+        if board["state"]=="Stopped" and "cancelled_ids" not in board:
+            # Legacy stops predate the host cancellation journal. Never replay their old queue.
+            for room,rows in chat.book(s)["rooms"].items():
+                if room.split(".")[1:2]==[p["id"]]:
+                    for msg in rows:
+                        if msg.get("status") in BUSY and sprint_message(s,room,msg):
+                            msg["cancelled_work"]=True
         board.update(state="Active", resumed=time.time(), leader_owned=True, pending_signal="resumed")
     else:
         check(board["state"]!="Stopped","Resume before changing a stopped sprint.")
         board.update(state=states[action], held_at=time.time())
         board.pop("pending_signal", None)
-        from .routing import progress
-        for row in chat.book(s)["rooms"].get(chat.project_room(p["id"]), []):
-            if row.get("sprint_signal")==sid and row.get("status")=="waiting":
-                progress(row,row["target"],"cancelled")
-        if action == "stop":
+        if action=="stop":
+            board.update(stopped_by=actor,stop_pending=True)
+            board["cancelled_ids"],board["stop_hosts"]=cancel(s,p,sid)
             board["continuation"] = 0
     board.pop("waiting_for", None)
     operations.log(s, "Sprint " + board["state"].lower(), str(board["number"]), p["id"])
@@ -68,6 +149,8 @@ def sprint_message(s, room, msg):
     sid = operations.book(s)["sprints"].get(pid,{}).get("current")
     if not sid:
         return False
+    if msg.get("work_sprint"):
+        return msg["work_sprint"]==sid
     if msg.get("sprint_signal"):
         return msg["sprint_signal"] == sid
     if msg.get("job") or msg.get("assignment"):
@@ -80,6 +163,8 @@ def sprint_message(s, room, msg):
 
 
 def blocked_message(s, room, msg):
+    if msg.get("cancelled_work") or operations.book(s)["plans"].get(related(s,msg),{}).get("stopped"):
+        return True
     return room.startswith(("channel.", "group.", "dm.")) and held(s,room.split(".")[1]) and sprint_message(s,room,msg)
 
 
@@ -91,8 +176,7 @@ def finished_job(s, row, aid, reason):
         if (not review.get("pending") or aid != review.get("reviewer", "reviewer")
                 or row.get("at",0) < review["at"] or plan["state"] != "Reviewing"):
             return False
-        review.update(pending=False, status="unreported", summary=reason, ended=time.time())
-        plan.update(state="Active", progress=review["ended"])
+        review.update(pending=False, status="ended", ended=time.time())
         return True
     j = s["jobs"].get(row.get("job"))
     if not j or j["agent"] != aid or not j.get("v2_session") or j["state"] != "running":
@@ -100,7 +184,7 @@ def finished_job(s, row, aid, reason):
     x = operations.book(s)["plans"].get(j.get("assignment"))
     if not x or j["id"] not in x["jobs"] or x["project"] != j["project"]:
         return False
-    j.update(state="attention", ended=time.time(), returned_to_leader=True)
+    j.update(state="ended", ended=time.time(), returned_to_leader=True)
     if not j.get("result"):
         j["result"] = reason
     x["progress"] = j["ended"]
@@ -114,7 +198,7 @@ def repair(s, pid, finished):
         reviewer = review.get("reviewer", "reviewer")
         review_room = review.get("handoff_room") or room_of(x)
         if review.get("pending") and (review.get("session"),review.get("turn"),reviewer,review_room) in finished:
-            finished_job(s,dict(job=x["id"],at=review["at"]),reviewer,"Review ended without a final report.")
+            finished_job(s,dict(job=x["id"],at=review["at"]),reviewer,"Review turn ended.")
         for key in x["jobs"]:
             j = s["jobs"][key]
             if not j.get("v2_session") or j["project"] != pid:
@@ -124,7 +208,7 @@ def repair(s, pid, finished):
                 j["room"] = room
             proof = (j.get("session_id"), j.get("turn_id"), j["agent"], j.get("handoff_room") or room)
             if proof in finished and j["room"] == room:
-                finished_job(s, dict(job=key), j["agent"], "Turn ended without an accepted report.")
+                finished_job(s, dict(job=key), j["agent"], "Turn ended.")
 
 
 def notify(s, p, *, kickoff=False):

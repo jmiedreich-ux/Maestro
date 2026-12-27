@@ -1,5 +1,5 @@
 #Requires -RunAsAdministrator
-# First installation only. The elevated process never executes staged programs.
+# First installation or recovery of a disabled, incomplete switch. The elevated process never executes staged programs.
 param(
     [Parameter(Mandatory)][ValidatePattern('^MaestroRuntime-[a-f0-9]{12}$')][string]$Service,
     [Parameter(Mandatory)][string]$Stage
@@ -13,7 +13,18 @@ if ($folder.Parent.FullName -ne (Join-Path $env:LOCALAPPDATA 'Maestro') -or
     $folder.Name -notmatch '^RuntimeStage-[a-z0-9_-]+$' -or
     ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint)) {throw 'Use the private Runtime staging area.'}
 if ((Get-Service -Name $Service).Status -ne 'Running') {throw 'Connect the Runtime first.'}
-if (Test-Path -LiteralPath $root) {throw 'A session host already exists. Check it before continuing.'}
+$recover=Test-Path -LiteralPath $root
+if ($recover) {
+    $old=Get-CimInstance Win32_Service -Filter "Name='$name'"
+    $full=(Resolve-Path -LiteralPath $root).ProviderPath
+    if ($full -ne $root -or (Split-Path -Parent $full) -ne $env:ProgramFiles -or
+        ((Get-Item -LiteralPath $root).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        $old.State -ne 'Stopped' -or $old.StartMode -ne 'Disabled' -or
+        $old.StartName -ne "NT SERVICE\$name" -or (Test-Path -LiteralPath "$root\enabled") -or
+        (Get-Content -LiteralPath "$root\result.txt" -First 1) -notlike 'Failed while switching*') {
+        throw 'An existing session host is in use or cannot be verified.'
+    }
+}
 $proof=Get-Content -LiteralPath "$stagePath\proof.json" -Raw | ConvertFrom-Json
 $sc="$env:SystemRoot\System32\sc.exe"
 $access="$env:SystemRoot\System32\icacls.exe"
@@ -32,11 +43,15 @@ function Stop-PairedRuntime {
     # Windows can report a stop error while the service is still shutting down.
     # Wait for the actual state before changing the link or starting it again.
     $runtime = Get-Service -Name $Service
-    if ($runtime.Status -eq 'Running') {
-        try { $runtime.Stop() } catch {
-            $runtime.Refresh()
-            if ($runtime.Status -notin 'StopPending','Stopped') { throw }
+    for ($attempt=0; $attempt -lt 12; $attempt++) {
+        $runtime.Refresh()
+        if ($runtime.Status -in 'StopPending','Stopped') { break }
+        if ($runtime.Status -eq 'Running' -and $runtime.CanStop) {
+            & $sc stop $Service | Out-Null
+            if ($LASTEXITCODE -eq 0) {break}
+            if ($LASTEXITCODE -notin 1061,1062) {throw "Runtime stop failed ($LASTEXITCODE)."}
         }
+        Start-Sleep -Milliseconds 750
     }
     $runtime.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(60))
 }
@@ -56,6 +71,10 @@ $created=$false
 $switched=$false
 $phase='starting'
 try {
+    if ($recover) {
+        $saved=$name+'-pre-recovery-'+[guid]::NewGuid().ToString('N')
+        Rename-Item -LiteralPath $root -NewName $saved
+    }
     New-Item -ItemType Directory -Path $root | Out-Null
     Set-PrivateAccess $root @($owner+':(RX)')
     New-Item -ItemType File -Path "$root\result.txt" | Out-Null
@@ -64,7 +83,12 @@ try {
     $phase='creating non-admin virtual service'
     $image='"'+$root+'\python\python.exe" -I -B "'+$root+'\runtime_service.py"'
     if ($PSVersionTable.PSVersion.Major -lt 7) {$image=$image.Replace('"','\"')}
-    & $sc create $name 'binPath=' $image 'start=' 'demand' 'obj=' $identity 'DisplayName=' "Maestro Runtime Sessions $($Service.Substring(15))" | Out-Null
+    if ($recover) {
+        if ($old.PathName -ne $image.Replace('\"','"')) {throw 'Unexpected service binary.'}
+        & $sc config $name 'start=' 'demand' | Out-Null
+    } else {
+        & $sc create $name 'binPath=' $image 'start=' 'demand' 'obj=' $identity 'DisplayName=' "Maestro Runtime Sessions $($Service.Substring(15))" | Out-Null
+    }
     if ($LASTEXITCODE) {throw 'Could not create the session service.'}
     $created=$true
     $installed=Get-CimInstance Win32_Service -Filter "Name='$name'"

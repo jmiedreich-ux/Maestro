@@ -92,6 +92,21 @@ window.workDesk=(()=>{
     }
     return links.length?'<div class="wk-refs">'+links.join("")+'</div>':"";
   }
+  function assignmentNotes(x){
+    const records=[...(x.evidence_log||[])].reverse();
+    const corrected=new Set(records.map(v=>v.corrects).filter(Boolean));
+    const notes=records.map(v=>{
+      const title=(A[v.author]?.name||v.author)+" · "+new Date(v.at*1000).toLocaleString()+
+        (corrected.has(v.id)?" · Superseded":v.corrects?" · Correction":"");
+      return '<div class="wk-task"><b>'+esc(title)+'</b><p>'+esc(v.note)+'</p>'+
+        small([v.revision,...v.files].filter(Boolean).join(" · "))+'</div>';
+    }).join("");
+    const descriptions=Object.values(x.activity||{}).map(v=>{
+      const stale=v.ended||x.stopped||Date.now()/1000-v.at>900;
+      return '<p>'+esc(A[v.agent]?.name||v.agent)+small((stale?"Last update":v.waiting?"Waiting for a reply":"Working")+" · "+v.description)+'</p>';
+    }).join("");
+    return descriptions+(notes?'<h4>Evidence</h4>'+notes:"");
+  }
   function detail(p,x,tab,list){
     if(!x)return "";
     const planning=!!pending[tab],active=p.status==="active",index=list.indexOf(x);
@@ -118,9 +133,13 @@ window.workDesk=(()=>{
       references(p,x)+(tab==="now"?context:"")+'<h4>Objective</h4>'+window.maestroSettings.prose(objective(x))+order+
       (x.route?.model?small("Temporary model · "+workspaceUX.model(x.route.model)):"")+(tab==="history"?context:"")+activity+
       '<div class="wk-actions">'+(stopped?"":historyLink)+
-      (active&&x.state==="Attention"?button("resume","Resume with "+leader(p),x.id,"primary"):"")+'</div>'+
+      (active&&tab==="now"&&["Active","Reviewing","Attention"].includes(x.state)?
+        x.stop_pending?small("Waiting for the execution host to stop"):x.stopped?
+        (["Stopped","Paused"].includes(sprint(p).state)?small("Resume the sprint first"):button("resume_assignment","Resume assignment",x.id,"link")):
+        button("stop_assignment","Stop assignment",x.id,"link"):"")+
+      (active&&!x.stopped&&x.state==="Attention"&&!x.work_status?button("resume","Resume with "+leader(p),x.id,"primary"):"")+'</div>'+
       (x.issue_reference?.text?'<details class="wk-extra" data-stable="github-'+x.id+'"><summary>GitHub description and comments · '+esc(stamp(Date.parse(x.issue_reference.updated)/1000))+'</summary><div class="gh-reference">'+esc(x.issue_reference.text)+'</div></details>':"")+
-      window.workforceOps.evidence(p,x)+
+      assignmentNotes(x)+window.workforceOps.evidence(p,x)+
       (tasks.length?'<details class="wk-extra" data-stable="tasks-'+x.id+'"><summary>Task records · '+tasks.length+'</summary>'+taskRows+'</details>':"")+'</article>';
   }
   function archive(p){
@@ -287,8 +306,8 @@ window.workDesk=(()=>{
     const held=["Paused","Stopped"].includes(ss.state);
     const head='<div class="work-head"><div><h2>Work</h2>'+small(p.name+" · "+(ss.current?"Sprint "+ss.number+" · "+ss.state:"No sprint in progress"))+'</div>'+searchBox(query(p),"Find work, agent or #")+add+'</div>';
     const controls=can&&ss.current&&["Active","Attention","Paused","Stopped"].includes(ss.state)?
-      (held?button("sprint-resume","Resume sprint",ss.current,"link"):button("sprint-pause","Pause",ss.current,"link"))+
-      (ss.state==="Stopped"?"":button("sprint-stop","Stop",ss.current,"link")):"";
+      (ss.stop_pending?small("Stop pending"):held?button("sprint-resume","Resume sprint",ss.current,"link"):button("sprint-pause","Pause",ss.current,"link"))+
+      (ss.state==="Stopped"?"":button("sprint-stop","Stop sprint",ss.current,"link")):"";
     const tools=tab==="next"&&!ss.current&&can&&count("next")?button("start","Review & start","","link"):tab==="now"&&ss.current?controls+op("sprintHistory","Sprint details",ss.current)+(ss.continuation?op("stopAfter","Stop after sprint",p.id):""):"";
     const older=Array.from(groups,([name,items])=>'<details class="work-older" data-stable="older-'+esc(name+q)+'" '+(q?"open":"")+'><summary>'+esc(name)+' · '+items.length+(name.startsWith("Sprint ")||name==="Earlier sprints"?" completed":"")+'</summary>'+table(p,items,v,name)+'</details>').join("");
     const none=issues?(!linked?"Link a repository in project settings.":failed?"":busy?"":q?"No matching issues.":tab==="closed"?"No closed issues.":"No open issues."):q?"No matching work in "+stages[tab]+".":v.source!=="all"&&!list.length?"Nothing from this source in "+stages[tab]+". Try All sources.":tab==="history"?"Nothing completed this sprint.":"Nothing in "+stages[tab]+" yet.";
@@ -438,15 +457,24 @@ window.workDesk=(()=>{
     const version=ops().plan_versions[p.id],x=tab==="queue"?plans(p).find(row=>row.id===id):list.find(row=>row.id===id),ss=sprint(p);
     if(cmd==="add")return workforceOps.planForm(p,null,"Backlog");
     if(cmd==="start")return reviewSprint(p,rows(p,"next"),version);
+    if(cmd==="stop_assignment"||cmd==="resume_assignment"){
+      const stop=cmd==="stop_assignment", label=stop?"Stop assignment":"Resume assignment";
+      return confirmAction(label+"?",stop?"Stop this work and cancel its queued actions. Keep all evidence and changes.":"Allow new work without replaying cancelled actions.",label,async()=>{
+        const result=await window.maestroNetwork.request("POST","projects/"+p.id+"/sprint",{command:cmd,assignment:id});
+        await refresh(true);
+        if(modal.open)modal.close();
+        toast(result.stop_pending?"Waiting for the execution host to stop":result.state);
+      });
+    }
     if(cmd.startsWith("sprint-")){
       const command=cmd.slice(7);
       const submit={pause:"Pause sprint",stop:"Stop sprint",resume:"Resume sprint"}[command];
-      const message={pause:"Let current replies finish and hold new work.",stop:"Request a stop for active project work and cancel automatic continuation. Keep unfinished items and evidence.",resume:"Continue this sprint with its saved work and reports."}[command];
+      const message={pause:"Let current replies finish and hold new work.",stop:"Request a stop for active project work and cancel automatic continuation. Keep unfinished items and evidence.",resume:"Continue this sprint with its saved work and evidence."}[command];
       return confirmAction(submit+"?",message,submit,async()=>{
         const result=await window.maestroNetwork.request("POST","projects/"+p.id+"/sprint",{command,sprint:id});
         await refresh(true);
         if(modal.open)modal.close();
-        toast(result.unconfirmed?.length?"Sprint on hold. Some sessions could not confirm the stop.":"Sprint "+result.number+" · "+result.state);
+        toast(result.stop_pending?"Sprint on hold. Some sessions could not confirm the stop.":"Sprint "+result.number+" · "+result.state);
       });
     }
     if(id&&!x)throw Error("This work moved. Reopen the list.");

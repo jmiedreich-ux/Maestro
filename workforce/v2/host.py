@@ -248,6 +248,7 @@ class Host:
                     if (answer["room"], info["agent"], info["provider"]) != (
                             row["room"], row["agent"], row["provider"]):
                         continue
+                    self.manager.cancel_queued(sid,info.get("cancelled_deliveries",[]))
                     spec = await self._spec(sid, row["room"], info, True)
                     session = self.manager.session(spec)
                     queued = self.manager.db.execute("""SELECT 1 FROM deliveries WHERE session=?
@@ -379,6 +380,8 @@ class Host:
             if row:
                 decisions.validate(json.loads(row[0])["data"], data["decision"])
             await session.decide(key, data["decision"], device)
+        elif action=="cancel_work":
+            await session.cancel_work(data["ids"])
         elif action in ("stop", "interrupt"):
             await session.stop(data.get("turn") or "")
             if action == "interrupt":

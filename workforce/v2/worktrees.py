@@ -123,6 +123,10 @@ def login():
             key, _, value = record.partition(b"=")
             if re.fullmatch(rb"[a-zA-Z_][a-zA-Z0-9_]*", key):
                 env[os.fsdecode(key)] = os.fsdecode(value)
+    import engines
+    staged=list(dict.fromkeys(str(p.parent) for p in engines.selected_tools.values()))
+    if staged:
+        env["PATH"]=os.pathsep.join(staged+[env.get("PATH","")])
     return {k:v for k,v in env.items() if not k.upper().startswith("MAESTRO_")}
 
 

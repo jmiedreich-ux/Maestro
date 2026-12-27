@@ -197,7 +197,7 @@ def board(s, lib, b):
         ]
         boards[pid] = dict(
             ss,
-            display="Attention"
+            display=ss["state"] if ss["state"] in ("Stopped","Paused") else "Attention"
             if holds and not busy
             else "Active · partial hold"
             if holds

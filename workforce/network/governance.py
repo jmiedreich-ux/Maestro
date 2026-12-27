@@ -528,7 +528,7 @@ def complete(s, x):
     from v2.sprint_control import members
 
     cohort = members(s, x["project"], x["sprint"]) if x["sprint"] else [x]
-    if cohort and all(v["state"] == "Reviewed" and v.get("leader_signoff") for v in cohort):
+    if cohort and all(v["state"] == "Reviewed" and (v.get("leader_signoff") or v.get("completion_by")) for v in cohort):
         finish(s, cohort, "Review complete")
 
 
@@ -644,6 +644,11 @@ def _owner_action(s, lib, d):
     pid = d["project"]
     p = s["projects"][pid]
     check(p["status"] != "archived", "Archived project.")
+    if act in ("extend","delegate","resumeDelegation","work_complete","work_defer"):
+        key=d.get("id")
+        task=b["plans"].get(s["jobs"].get(key,{}).get("assignment",key),{})
+        check(not task.get("stopped"),"Resume this assignment first.")
+        check(not task.get("sprint") or sprint(s,pid)["state"] not in ("Stopped","Paused"),"Resume the sprint first.")
     if act in ("organize", "revise") or "plan_version" in d:
         check(d.get("plan_version") == plan_version(s, pid),
               "The plan changed. Close and reopen it to review the latest work.")

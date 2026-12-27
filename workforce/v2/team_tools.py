@@ -9,8 +9,8 @@ import sys
 import uuid
 
 
-def _tool(operation, description, required=(), **fields):
-    return dict(name=operation, description=description, inputSchema=dict(
+def _tool(operation, help_text, required=(), **fields):
+    return dict(name=operation, description=help_text, inputSchema=dict(
         type="object", properties=fields, required=list(required), additionalProperties=False))
 
 
@@ -31,12 +31,12 @@ TOOLS = [
     _tool("pause_sprint", "Pause new sprint work. Let current turns finish.", ("sprint",), sprint=TEXT),
     _tool("stop_sprint", "Stop this sprint. Preserve work and cancel automatic continuation.", ("sprint",), sprint=TEXT),
     _tool("resume_sprint", "Resume the same sprint.", ("sprint",), sprint=TEXT),
-    _tool("complete_sprint", "Finish a fully signed sprint.", ("sprint",), sprint=TEXT),
-    _tool("work_details", "Read the task, reports, evidence and review of a project assignment.", ("assignment",), assignment=TEXT),
+    _tool("complete_sprint", "Finish the sprint after its work is complete.", ("sprint",), sprint=TEXT),
+    _tool("work_details", "Read the task, work status, evidence and review of a project assignment.", ("assignment",), assignment=TEXT),
     _tool("edit_work", "Revise planned work. Use the version from list_work and either replace with objective or append.", ("assignment","version"), assignment=TEXT, version=TEXT, objective=TEXT, append=TEXT),
     _tool("list_conversations", "List project topics, their versions and any closure conflicts."),
     _tool("close_conversation", "Close an existing topic. Preserve queued work and history.", ("topic","version"), topic=TEXT, version={"type":"integer"}),
-    _tool("machine_maintenance", "Manage registered hosts via Fabric. For the workspace System Administrator only.",
+    _tool("machine_maintenance", "Manage registered hosts via Fabric. Administrator only. Use maintain to install, repair or update uv, ruff or ty from PyPI, or activate a staged machine tool. Check status for the version.",
           ("action",), action=dict(type="string",enum=["status","inventory","diagnostics","maintain","update"]),
           host=TEXT, tool=TEXT, request=TEXT),
     _tool("schedule_reminder", "Schedule a single follow-up here. Give an ISO 8601 date with UTC offset.", ("at","text"), at=TEXT,text=TEXT,assignment=TEXT),
@@ -55,7 +55,19 @@ TOOLS = [
           ("question",), question=TEXT, options=STRINGS, decision_id=TEXT),
     _tool("assign", "Delegate a task. Optional paths are suggestions. The Leader coordinates merges.", ("to", "task"),
           to=TEXT, task=TEXT, paths=STRINGS, assignment=TEXT),
-    _tool("report", "Report findings and direct Git evidence to the Leader.", ("assignment", "status", "summary"),
+    _tool("attach_evidence", "Save project evidence without changing work. Only cite messages from the shared project channel. Files are references, never uploaded.",
+          ("assignment","note"), assignment=TEXT,note=TEXT,revision=TEXT,files=STRINGS,message=TEXT,corrects=TEXT,key=TEXT),
+    _tool("set_activity", "Describe current activity on this assignment without changing work status.",
+          ("assignment","description"), assignment=TEXT,description=TEXT,waiting={"type":"boolean"}),
+    _tool("update_work", "Explicitly change work status. The Leader owns completion. This never starts execution.",
+          ("assignment","status"), assignment=TEXT,status=dict(type="string",enum=["In progress","In review","Blocked","Completed"]),note=TEXT),
+    _tool("stop_assignment","Stop this assignment and its pending deliveries.",("assignment",),assignment=TEXT),
+    _tool("resume_assignment","Lift this assignment stop without replaying cancelled work.",("assignment",),assignment=TEXT),
+    _tool("interrupt_developer","Interrupt exactly the active developer turn from team_status. Supply a correction for the developer inbox.",
+          ("agent","session","turn","guidance"),agent=TEXT,session=TEXT,turn=TEXT,guidance=TEXT),
+    _tool("guidance_inbox","Read corrections and delivery receipts in this project."),
+    _tool("acknowledge_guidance","Explicitly acknowledge a received correction.",("id",),id=TEXT),
+    _tool("report", "Legacy evidence attachment. Prefer attach_evidence and conversation.", ("assignment", "status", "summary"),
           assignment=TEXT, revision=TEXT, status=dict(type="string", enum=["done", "blocked", "partial"]), summary=TEXT, issue_note=ISSUE_NOTE),
     _tool("list_work", "List work and assignment IDs in this project."),
     _tool("schedule", "Start work now or queue it for later.", ("objective", "when"),

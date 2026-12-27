@@ -735,7 +735,10 @@ class Workspace(model.Store):
                     return commands.settings(s,None,d)
                 check(project,"Choose a project.")
                 if op=="v2_sprint_control":
-                    return sprint_control.control(s,project,d["command"],d["sprint"])
+                    if d["command"] in ("stop_assignment","resume_assignment"):
+                        check(d["actor"].startswith("captain:"),"Use the assigned Leader tool.")
+                        return sprint_control.assignment(s,project,d.get("assignment"),d["command"]=="stop_assignment",d["actor"])
+                    return sprint_control.control(s,project,d["command"],d["sprint"],actor=d["actor"])
                 if op=="v2_permissions":
                     return commands.settings(s,project,d)
                 return sprint_control.status(s,project)

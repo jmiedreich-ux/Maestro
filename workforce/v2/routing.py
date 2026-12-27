@@ -145,6 +145,13 @@ def tool(s, library, d):
         check(op in ("read_room","team_status","list_work","library_search","library_read","architecture_lookup"),
               "This architecture question is informational.")
     commands.check_access(s,p,room,aid,op)
+    from . import work_actions, sprint_control
+    if op=="sign_off":
+        check(p and aid==p["lead"],"The project Leader accepts completed work.")
+    if op in work_actions.TOOLS or op=="report":
+        return work_actions.invoke(s,p,room,aid,op,args,d)
+    if p and op in ("assign","request_review","sign_off","defer"):
+        check(not s["_operations"]["plans"].get(args.get("assignment"),{}).get("stopped"),"This assignment is stopped.")
     if op=="machine_maintenance":
         from network import maintenance
         return maintenance.request(s,args)
@@ -195,6 +202,7 @@ def tool(s, library, d):
         dest=handoff(s,p,room,aid,targets)
         msg=c.append(s,dest,aid,args["text"],(source or {}).get("parent","") if dest==room else "")
         msg.update(recipients=targets,reply_requested=args.get("expect_reply",False))
+        if p and msg.get("target"): sprint_control.stamp(s,p,msg,prior or source)
         mark(msg,args,c.book(s)["rooms"][dest])
         if source and dest==room:
             msg["reply_to"]=source["id"]
@@ -202,6 +210,7 @@ def tool(s, library, d):
             link_return(s,msg,aid,room,source)
         if msg["reply_requested"]:
             queue(msg,targets,"teammate")
+            if p: sprint_control.stamp(s,p,msg,source)
         return dict(message=msg["id"], recipients=targets, delivery="queued" if msg["reply_requested"] else "next contact")
     if op=="send_message":
         matches=[i for i in members if args["to"].casefold() in (i.casefold(),topics.label(s,i).casefold())]
@@ -285,18 +294,13 @@ def tool(s, library, d):
         elif room.startswith(("dm.","group.")):
             dest=handoff(s,p,room,aid,[target])
         msg=dispatch(s,dest,aid,target,item["text"],item.get("job",""),source=source if dest==room else None)
+        sprint_control.stamp(s,p,msg,source)
         if (dest!=origin or dest.startswith("group.")) and op in ("assign","request_review"):
             record=s["jobs"][result["job"]] if op=="assign" else plan["session_review"]
             record["handoff_room"]=dest
             record["handoff_message"]=msg["id"]
             if dest!=room:
                 link_return(s,msg,aid,room,source)
-        if op=="report":
-            mark(msg,args,c.book(s)["rooms"][dest])
-            if source:
-                return_to_origin(s,room,source,msg,aid)
-            msg.update(assignment=result["assignment"],report_status=args["status"])
-            record_response(msg,d)
     if op=="sign_off" and result["state"]=="Completed":
         plan=s["_operations"]["plans"][result["assignment"]]
         card=next((m for m in reversed(rows) if m.get("completion",{}).get("id")==plan["sprint"]

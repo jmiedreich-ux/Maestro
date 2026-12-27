@@ -679,9 +679,11 @@ def create_api(hub):
         return hub.store.run("v2_sprint_read",dict(project=project))
 
     @api.post("/projects/{project}/sprint")
-    async def sprint_control(project: str, data: dict, req: Request):
+    async def sprint_control(project: str, data: dict, req: Request, name=Depends(auth)):
+        from .delegation import PRINCIPAL
+        actor="agent:"+req.scope[PRINCIPAL] if PRINCIPAL in req.scope else "captain:"+name
         result = hub.store.run("v2_sprint_control", dict(project=project,
-                                                  command=data.get("command"),sprint=data.get("sprint")))
+                                                  command=data.get("command"),sprint=data.get("sprint"),actor=actor,assignment=data.get("assignment")))
         return await hub.sessions.sprint_changed(project,result,req.scope.get("maestro.caller"))
 
     @api.get("/projects/{project}/tools/{agent}")

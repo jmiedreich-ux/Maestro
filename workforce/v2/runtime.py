@@ -35,6 +35,10 @@ def available(a):
                 and a.get("control", {}).get("mode") == "running")
 
 
+def sprint_control_stopped(s,p):
+    return s["_operations"]["sprints"].get(p["id"],{}).get("state")=="Stopped"
+
+
 def transition(s, op, d, library=None):
     from network import conversations as c, machines, agent_files, topics, machine_update
     import model
@@ -60,13 +64,29 @@ def transition(s, op, d, library=None):
         from . import reminders
         count=reminders.due(s)+sum(bool(deferred.deliver(s,actor)) for actor in actors) + sprint_control.due(s)
         return (count,machines.idle_policy(s,"server")) if d.get("with_idle") else count
-    if op == "v2_stop_targets":
-        from .sprint_control import sprint_message, held
-        pid=d["project"]
-        if not held(s,pid) or s["_operations"]["sprints"][pid]["current"]!=d["sprint"]:
-            return []
-        return [m["id"] for r,rows in c.book(s)["rooms"].items() if r.startswith(("channel."+pid+".","group."+pid+".","dm."+pid+"."))
-                for m in rows if m["id"] in d["ids"] and sprint_message(s,r,m)]
+    if op=="v2_stop_pending":
+        from network import operations
+        book=operations.book(s)
+        return [dict(project=pid,id=row.get("current") or row.get("sprint"),assignment=key,
+                     hosts=row["stop_hosts"],at=row.get("stop_at",row.get("held_at")))
+                for pid,key,row in ([(pid,"",v) for pid,v in book["sprints"].items()]+
+                                    [(v["project"],k,v) for k,v in book["plans"].items()])
+                if row.get("stop_pending")]
+    if op=="v2_stop_receipt":
+        from network import operations
+        book=operations.book(s)
+        record=book["plans"][d["assignment"]] if d["assignment"] else book["sprints"][d["project"]]
+        if record.get("stop_at",record.get("held_at"))==d["at"]:
+            record.update(stop_pending=bool(d["hosts"]),stop_hosts=d["hosts"])
+        return
+    if op=="v2_redirect_result":
+        row=s["_operations"]["guidance_inbox"][d["id"]]
+        if row["interrupt"]!="confirmed":
+            row["interrupt"]=d["status"]
+        if row["interrupt"]=="confirmed":
+            from .work_actions import release
+            release(s,row)
+        return row
     if op == "v2_pending":
         from .sprint_control import blocked_message
         return [(room,m["id"],aid,m["v2_delivery"]=="retry")
@@ -120,37 +140,50 @@ def transition(s, op, d, library=None):
         row = c.append(s, room, d["agent_id"], d["text"])
         row.update(turn_id=d["turn"], session_id=d["session"])
         for msg in sources:
+            from .sprint_control import related, blocked_message
+            row.update(reply_to=msg["id"], parent=msg["parent"])
+            if blocked_message(s,room,msg):
+                continue
             routing.progress(msg,d["agent_id"],"answered")
+            if related(s,msg):
+                row["assignment"]=related(s,msg)
+            if msg.get("work_sprint"):
+                row["work_sprint"]=msg["work_sprint"]
             if msg.get("reply_requested") and msg["author"] not in ("captain",d["agent_id"]):
                 routing.queue(row,[msg["author"]],"teammate")
                 row["reply_requested"]=False
-            if p and msg.get("job") and d["agent_id"]!=p["lead"]:
-                job=s["jobs"].get(msg["job"],{})
-                review=s.get("_operations",{}).get("plans",{}).get(msg["job"],{}).get("session_review",{})
-                if ((job.get("state")=="running" and job["agent"]==d["agent_id"]
-                     and not any(r["at"]>=msg["at"] for r in job.get("reports",[])))
-                    or (d["agent_id"]==review.get("reviewer","reviewer") and review.get("pending") and review["at"]<=msg["at"])):
-                    routing.queue(row,[msg["author"] if room.startswith("group.") else p["lead"]],"teammate")
-                    row.update(reply_requested=False,unreported=msg["job"])
-            row.update(reply_to=msg["id"], parent=msg["parent"])
+            elif p and msg.get("job") and d["agent_id"]!=p["lead"]:
+                routing.queue(row,[msg["author"] if room.startswith("group.") else p["lead"]],"teammate")
+                row["reply_requested"]=False
             routing.inherit_exchange(msg,row)
             routing.return_to_origin(s,room,msg,row,d["agent_id"])
         return
     if op == "v2_status":
         from .sprint_control import finished_job
+        if d.get("turn") and d["status"] in ("answered","failed","cancelled"):
+            from .work_actions import end_turn
+            end_turn(s,d.get("agent"),d["session"],d["turn"],d["status"])
         for msg in rows:
             if msg["id"] in d["ids"] and d["status"]=="answered" and msg.get("job"):
-                finished_job(s,msg,d.get("agent"),"Turn ended without a final report.")
+                finished_job(s,msg,d.get("agent"),"Turn ended.")
             if d["status"]=="answered" and c.usage_failure(msg) and d.get("agent") and (
                     msg.get("limit_agent") or msg.get("target"))==d["agent"]:
                 msg["limit_cleared"]=True
             if msg["id"] in d["ids"] and msg.get("status") in ("waiting", "answering", "delivering"):
                 recipient=d.get("agent") or msg.get("target")
                 routing.progress(msg,recipient,d["status"],d.get("failure",""))
+                if d["status"]=="answering" and msg.get("guidance_id"):
+                    v=s["_operations"]["guidance_inbox"][msg["guidance_id"]]
+                    if v["delivery"]=="waiting":
+                        v.update(delivery="delivered",delivered=time.time())
                 if d["status"]=="failed" and c.usage_failure(msg):
                     msg.update(limit_agent=recipient,limit_at=time.time())
                     msg.pop("limit_cleared",None)
-                if d["status"] in ("failed","cancelled") and msg.get("job"):
+                redirect=any(v["session"]==d.get("session") and v["turn"]==d.get("turn")
+                             for v in s.get("_operations",{}).get("guidance_inbox",{}).values())
+                if redirect and d["status"]=="cancelled" and msg.get("job"):
+                    finished_job(s,msg,recipient,"Redirected by the Leader.")
+                elif d["status"] in ("failed","cancelled") and msg.get("job"):
                     from .assignments import fail_delivery
                     fail_delivery(s,room,msg,recipient,d.get("failure") or "Turn stopped.")
                 if d.get("turn") and d["status"]=="answering" and msg.get("job"):
@@ -183,9 +216,12 @@ def transition(s, op, d, library=None):
     if msg and p:
         # Reserve before discovery completes via the second v2_input transaction.
         # Other audiences stay durably waiting. Turn completion wakes them.
+        if not msg.get("guidance_id") and msg.get("trigger")!="owner" and any(
+                m.get("guidance_id") and m.get("target")==aid and m.get("status")=="waiting" for m in rows):
+            return {"waiting_for_project":True}
         for dest,entries in c.book(s)["rooms"].items():
-            if dest!=room and dest.split(".")[1:2]==[p["id"]] and any(
-                    x.get("v2_delivery") and x.get("deliveries",{x.get("target"):x.get("status")}).get(aid) in ("delivering","answering") for x in entries):
+            if (dest!=room or msg.get("trigger")!="owner") and dest.split(".")[1:2]==[p["id"]] and any(
+                    x.get("v2_delivery") and not blocked_message(s,dest,x) and x.get("deliveries",{x.get("target"):x.get("status")}).get(aid) in ("delivering","answering") for x in entries):
                 return {"waiting_for_project":True}
     if msg and p and msg.get("report_status")=="done" and aid==p["lead"]:
         plan=s["_operations"]["plans"].get(msg["assignment"],{})
@@ -239,16 +275,25 @@ def transition(s, op, d, library=None):
             "Give the result first, usually in one or two short sentences. If something is wrong, "
             "say what it affects, who is handling it and what happens next. Ask one clear question "
             "only when a decision is needed. Keep evidence, identifiers, paths and detailed checks "
-            "in the work report unless asked for them. Do not repeat the assignment, issue text or "
+            "on the assignment with attach_evidence unless asked for them. Do not repeat the assignment, issue text or "
             "review request. Skip routine narration and repeated confirmations. "
-            "When reporting, start the summary with a short paragraph suitable for the conversation. "
-            "Put technical details after a blank line.")
+            "Use conversation for findings and corrections.")
     if restoring:
+        # A disconnected host may have committed deliveries before it received a stop.
+        # Pass immutable message IDs so its local queue is reconciled before any turn runs.
+        info["cancelled_deliveries"]=[m["id"] for m in rows if
+            (m.get("cancelled_work") or (p and sprint_control_stopped(s,p) and sprint_message(s,room,m)))
+            and aid in m.get("deliveries",{m.get("target"):None})]
         return info
+    if p:
+        for plan in s["_operations"]["plans"].values():
+            last=plan.get("activity",{}).get(aid)
+            if plan["project"]==p["id"] and last and not last.get("ended"):
+                last["ended"]=time.time()
     routing.progress(msg,aid,"delivering")
     history = [(x["id"], "the owner" if x["author"] == "captain" else topics.label(s, x["author"]),
                 x["at"], x["text"]) for x in rows[:rows.index(msg)] if not x.get("system")]
-    trigger = msg.get("trigger","owner")
+    trigger = "sprint_resume" if msg.get("guidance_id") else msg.get("trigger","owner")
     if p and trigger in ("assignment","teammate"):
         board = s.get("_operations",{}).get("sprints",{}).get(p["id"],{})
         if board.get("resumed",0)>board.get("held_at",0):
@@ -258,7 +303,7 @@ def transition(s, op, d, library=None):
         text = ("Architecture question only. Inspect evidence and reply without changing files, scheduling, sending messages or taking action. Cite paths, revisions and uncertainty.\n"+text)
     if trigger != "owner":
         text = labelled("Maestro" if msg.get("system") else topics.label(s,msg["author"]),msg["at"],text)
-        text += ("\nTeam communication: report already delivers the result to the Leader. "
+        text += ("\nShare findings in conversation. Use attach_evidence to save checks directly on the assignment. "
                  "Do not send it twice or acknowledge routine confirmations. "
                  "Use send_message with expect_reply=true for a question or action, false for information. "
                  "Use ask_owner only for a decision the Captain must make. Leader sign-off needs no acknowledgment.")
@@ -285,7 +330,7 @@ def transition(s, op, d, library=None):
                      ". You own the outcome. "
                      "Use sign_off with ACCEPTED and verification describing the real checks and results "
                      "only for verified work. Give the published revision for a direct Git delivery. "
-                     "Use LIMITED with deferred work for incomplete results, or report partial or blocked. "
+                     "Use LIMITED with deferred work for incomplete results, or update_work for blockers. "
                      "Include an issue_note suitable for public GitHub explaining what changed or what remains. "
                      "Keep private details in summary. Maestro posts the note and closes only verified "
                      "completed issues automatically. Do not duplicate the update or ask for approval.")
@@ -305,6 +350,11 @@ def transition(s, op, d, library=None):
             text += "\nCurrent sprint record: " + json.dumps(current) + (
                 "\nlist_work returns the current scope and work_details returns attempt evidence.")
     if p:
+        from .work_actions import inbox
+        guidance=[v for v in inbox(s,p,aid) if v["agent"]==aid and v["delivery"]!="acknowledged"
+                  and v["room"]==room and not v.get("cancelled") and v["id"]!=msg.get("guidance_id")]
+        if guidance:
+            text="Earlier unacknowledged corrections for reference: "+json.dumps(guidance)+"\n"+text
         # Carry recent shared context only. Private histories never feed another audience.
         shared = sorted(((m["at"],topics.label(s,m["author"]),m["text"][:500])
                          for dest,entries in c.book(s)["rooms"].items()
@@ -387,6 +437,7 @@ class Runtime:
                 info = await asyncio.to_thread(self.hub.store.run, "v2_input",
                                                dict(room=row["room"], restore=row["agent"], bound_provider=row["provider"]))
                 if info and not info.get("host_id"):
+                    self.manager.cancel_queued(row["id"],info.get("cancelled_deliveries",[]))
                     folder = await asyncio.to_thread(worktrees.verify, self.manager.home, row, info)
                     specs[row["id"]] = self.tools.attach(self.spec(row["room"], info, row["id"], folder))
             except (KeyError, ValueError, PermissionError):
@@ -430,6 +481,7 @@ class Runtime:
             await asyncio.sleep(30)
             try:
                 due,policy = await asyncio.to_thread(self.hub.store.run,"v2_due",{"with_idle":True})
+                await self.confirm_stops()
                 self.manager.apply_idle(policy)
                 if due:
                     self.hub.changed()
@@ -548,23 +600,43 @@ class Runtime:
         self.hub.changed()
         self.spawn(self.wake())
 
+    async def confirm_stops(self):
+        pending=[]
+        for row in await asyncio.to_thread(self.hub.store.run,"v2_stop_pending",{}):
+            outstanding=[]
+            for room,agent,mid in row["hosts"]:
+                try:
+                    async with self.rooms.setdefault(room,asyncio.Lock()):
+                        session=await self.store.current(agent,room)
+                        if not session:
+                            continue
+                        sid=session["id"]
+                        if session["host"]!="local":
+                            await self.remote.control(session,dict(action="cancel_work",ids=[mid]),"work")
+                        else:
+                            current=self.manager.rooms.get((agent,room))
+                            if current and current.id==sid:
+                                await current.cancel_work([mid])
+                            elif self.manager.db.execute(
+                                "SELECT 1 FROM deliveries WHERE session=? AND id=? AND status IN ('queued','sending')",
+                                (sid,mid)).fetchone():
+                                raise RuntimeError("Waiting for session recovery.")
+                except (ValueError,RuntimeError,ConnectionError,TimeoutError,PermissionError,OSError):
+                    outstanding.append([room,agent,mid])
+            await asyncio.to_thread(self.hub.store.run,"v2_stop_receipt",dict(row,hosts=outstanding))
+            if outstanding:
+                pending.append(row["assignment"] or row["id"])
+            self.hub.changed()
+        return pending
+
     async def sprint_changed(self,pid,result,caller=None):
         if result.get("state")=="Stopped":
-            stopped,unconfirmed=[],[]
-            active = {k:e for k,e in self.active.items() if k!=caller and e["room"].startswith("channel."+pid+".")}
-            ids = {mid for e in active.values() for mid in e["data"]["message_ids"]}
-            targets = await asyncio.to_thread(self.hub.store.run,"v2_stop_targets",
-                                              dict(project=pid,sprint=result["id"],ids=ids)) if ids else []
-            for sid,e in active.items():
-                room=e["room"]
-                if self.active.get(sid) is not e or not set(targets).intersection(e["data"]["message_ids"]):
-                    continue
-                try:
-                    await self.control(room,dict(session=sid,action="stop",turn=e["turn"]),"sprint")
-                    stopped.append(sid)
-                except (ValueError,RuntimeError,ConnectionError,TimeoutError,PermissionError):
-                    unconfirmed.append(sid)
-            result.update(stop_requested=stopped,unconfirmed=unconfirmed)
+            key=result.get("assignment") or result["id"]
+            # A tool running inside the target turn must return before that turn can stop.
+            if caller:
+                self.spawn(self.confirm_stops())
+            else:
+                result["stop_pending"]=key in await self.confirm_stops()
         elif result.get("state")=="Active":
             await asyncio.to_thread(self.hub.store.run,"v2_due",{})
             await self.wake()
@@ -661,14 +733,37 @@ class Runtime:
             async def apply(**extra):
                 return await asyncio.to_thread(self.hub.store.run, "v2_tool", dict(data,**extra))
             from . import tool_policy
+            if tool=="interrupt_developer":
+                active=self.active.get(arguments.get("session"))
+                if not active or (active["agent"],active["turn"])!=(arguments.get("agent"),arguments.get("turn")) or active["room"].split(".")[1:2]!=[binding["project"]] or not active["room"].startswith("channel."):
+                    raise ValueError("Refresh team_status. Choose an active project developer turn.")
+                data.update(live_target=[active["agent"],active["session"],active["turn"]],
+                            target_room=active["room"],target_ids=active["data"]["message_ids"])
             if tool in tool_policy.API:
                 from network import delegation
                 answer=await delegation.invoke(self.hub,data)
             else:
                 answer = await apply()
+            if tool=="team_status" and binding["project"]:
+                for member in answer:
+                    for event in self.active.values():
+                        if (event["agent"]==member["id"] and
+                                event["room"].startswith("channel."+binding["project"]+".")):
+                            member.update(session=event["session"],turn=event["turn"])
+            if tool=="interrupt_developer":
+                state="pending"
+                try:
+                    await self.control(active["room"],dict(action="interrupt",session=active["session"],
+                                       turn=active["turn"]),"leader")
+                    state="confirmed"
+                except (TimeoutError,ConnectionError):
+                    pass
+                except (RuntimeError,PermissionError,ValueError,OSError) as exc:
+                    state="unsupported" if "support" in str(exc).lower() else "failed"
+                answer=await asyncio.to_thread(self.hub.store.run,"v2_redirect_result",dict(id=answer["id"],status=state))
             if tool=="desktop_status" and binding["host"].startswith("win:"):
                 answer = await self.remote.command(binding["host"], dict(action="desktop_status"))
-            if tool in ("stop_sprint","pause_sprint","resume_sprint"):
+            if tool in ("stop_sprint","pause_sprint","resume_sprint","stop_assignment","resume_assignment"):
                 await self.sprint_changed(binding["project"],answer,sid)
             await self.store.record_call(sid,call,tool,arguments,answer)
             self.hub.changed()
@@ -712,6 +807,8 @@ class Runtime:
                 from .decisions import validate
                 validate(pending["data"], data["decision"])
                 await session.decide(key, data["decision"], device)
+            elif action=="cancel_work":
+                await session.cancel_work(data["ids"])
             elif action in ("stop", "interrupt"):
                 await session.stop(data.get("turn") or "")
                 if action == "interrupt":
@@ -811,10 +908,11 @@ class Runtime:
                     if typ != "turn.stopped" and hasattr(self.hub, "access"):
                         self.hub.access.outcome(peer, bindings[e["session"]]["provider"],
                                                 data.get("error", "") if typ == "turn.failed" else None)
-                    self.active.pop(e["session"], None)
+                    if self.active.get(e["session"],{}).get("turn")==e["turn"]:
+                        self.active.pop(e["session"], None)
                     ids = self.by_turn.pop((e["session"], e["turn"]), [])
                     await self.status(e["room"], ids, {"turn.completed":"answered", "turn.stopped":"cancelled",
-                                      "turn.failed":"failed"}[typ], str(data.get("error") or "")[:320],agent=e["agent"])
+                                      "turn.failed":"failed"}[typ], str(data.get("error") or "")[:320],agent=e["agent"],session=e["session"],turn=e["turn"])
                     self.spawn(self.wake())
             for (pid, key), (token, rooms) in list(self.subscribers.items()):
                 if not self.hub.registry.authenticated(pid, token):

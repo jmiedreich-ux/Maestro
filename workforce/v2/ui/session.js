@@ -545,7 +545,7 @@ window.maestroSession = (() => {
     if(!btn){
       btn=document.createElement("button");
       btn.type="button";btn.dataset.v2Control="stop";btn.className="v2-stop";
-      btn.innerHTML='<span aria-hidden="true"></span>Stop';
+      btn.innerHTML='<span aria-hidden="true"></span>Stop response';
       row.prepend(btn);
     }
     btn.dataset.sessionAgent=session.agent.id;

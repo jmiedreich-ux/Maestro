@@ -75,6 +75,10 @@ class Manager:
                     session.transition("Asleep")
         return await asyncio.gather(*tasks, return_exceptions=True)
 
+    def cancel_queued(self,sid,ids):
+        self.db.executemany("UPDATE deliveries SET status='cancelled' WHERE session=? AND id=? AND status IN ('queued','sending')",
+                            [(sid,mid) for mid in ids])
+
     def session(self, spec, reset=False):
         key = spec.agent_id, spec.room_id
         row = self.db.execute("SELECT * FROM bindings WHERE agent=? AND room=? AND closed IS NULL", key).fetchone()
@@ -476,6 +480,19 @@ class Session:
             except Exception:
                 self.transition("Idle")
                 raise
+
+    async def cancel_work(self, ids):
+        """Cancel only matching deliveries, including ones queued behind an unrelated turn."""
+        async with self.lock:
+            self.manager.cancel_queued(self.id,ids)
+            if not set(ids).intersection(self.active):
+                return
+            if self.adapter is None:
+                raise RuntimeError("Wait for reconnection.")
+            await self.adapter.stop()
+        async with asyncio.timeout(20):
+            while set(ids).intersection(self.active):
+                await asyncio.sleep(.05)
 
     async def stop(self, expected=None):
         async with self.lock:

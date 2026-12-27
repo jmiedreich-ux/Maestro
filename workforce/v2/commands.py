@@ -3,11 +3,11 @@ from model import check, field
 from network import governance as g, leader_session, operations, topics
 from . import sprint_control as sprint, tool_policy as policy
 
-READ = {"change_options","change_status","list_work", "work_details", "list_conversations", "sprint_status", "project_info",
+READ = {"guidance_inbox","change_options","change_status","list_work", "work_details", "list_conversations", "sprint_status", "project_info",
         "read_room", "team_status", "desktop_status", "architecture_lookup", "library_search", "library_read", "api_catalog"}
 OWNER = {"propose_change"}
 REMINDERS = {"schedule_reminder","list_reminders","reschedule_reminder","cancel_reminder"}
-EXTRA = REMINDERS | {"change_options","propose_change","change_status","project_info", "api_catalog", "list_conversations", "work_details", "edit_work",
+EXTRA = REMINDERS | {"attach_evidence","set_activity","update_work","stop_assignment","resume_assignment","interrupt_developer","guidance_inbox","acknowledge_guidance","change_options","propose_change","change_status","project_info", "api_catalog", "list_conversations", "work_details", "edit_work",
          "close_conversation", "sprint_status", "pause_sprint", "stop_sprint", "resume_sprint", "complete_sprint"}
 PRIVATE = {"propose_change","change_status","change_options"}
 SHARED = {"assign","sign_off","request_review","report","send_team","defer"}
@@ -45,7 +45,7 @@ def check_access(s, p, room, aid, name):
         check(p,
               "Use a project conversation.")
     if p and sprint.held(s,p["id"]):
-        check(name in READ | REMINDERS | {"pause_sprint","resume_sprint","stop_sprint","report","ask_owner","library_get","library_manifest",
+        check(name in READ | REMINDERS | {"attach_evidence","acknowledge_guidance","stop_assignment","pause_sprint","resume_sprint","stop_sprint","report","ask_owner","library_get","library_manifest",
                               "edit_work","close_conversation","schedule","schedule_many"},
               "The sprint is on hold. No new work will start.")
 
@@ -100,15 +100,18 @@ def invoke(s, p, room, aid, op, args, owner):
     if op == "sprint_status":
         return sprint.status(s,p)
     if op in ("pause_sprint","stop_sprint","resume_sprint"):
-        return sprint.control(s,p,op.split("_")[0],args["sprint"])
+        return sprint.control(s,p,op.split("_")[0],args["sprint"], actor="agent:"+aid)
     if op == "complete_sprint":
         board = sprint.match(s,p,args["sprint"])
         cohort = sprint.members(s,pid,board["current"])
-        check(cohort and all(x["state"]=="Reviewed" and x.get("leader_signoff") in x["jobs"]
-                             and s["jobs"][x["leader_signoff"]]["state"]=="done"
-                             and s["jobs"][x["leader_signoff"]]["assignment"]==x["id"] for x in cohort),
-              "Sign off the remaining work or defer it first.")
-        g.complete(s,cohort[0])
+        check(aid==p["lead"],"The project Leader closes the sprint.")
+        def complete(x):
+            prior=s["jobs"].get(x.get("leader_signoff"),{})
+            return x["state"]=="Reviewed" and not x.get("stopped") and (
+                x.get("completion_by")==aid or prior.get("id") in x["jobs"] and
+                prior.get("state")=="done" and prior.get("assignment")==x["id"])
+        check(cohort and all(complete(x) for x in cohort),"Complete or defer the remaining work first.")
+        g.finish(s,cohort,"Completed by the project Leader.")
         return dict(completed=args["sprint"],current=sprint.status(s,p))
     if op == "list_conversations":
         return [topics.overview(s,r,t) for r,t in topics.index(s).items() if t["project"]==pid]
@@ -124,6 +127,8 @@ def invoke(s, p, room, aid, op, args, owner):
         return dict(topic=item["id"],state=item["state"],version=item["version"])
     x = operations.book(s)["plans"].get(args["assignment"])
     check(x and x["project"]==pid, "Choose work in this project.")
+    from .work_actions import accessible
+    accessible(s,p,x,aid)
     if op == "edit_work":
         check(bool(args.get("objective")) != bool(args.get("append")), "Supply a replacement or an addition.")
         old=x["task"]
@@ -137,6 +142,7 @@ def invoke(s, p, room, aid, op, args, owner):
         return not record.get("handoff_room") or record["handoff_room"]==room
     review=x.get("session_review",{})
     return dict(assignment=x["id"],objective=x["task"],state=x["state"],sprint=x["sprint"],
+                evidence=x.get("evidence_log",[]),stopped=bool(x.get("stopped")),work_status=x.get("work_status"),
                 revision=x.get("revision"),review=review if visible(review) else None, limitations=x.get("limitations",[]),
                 conflicts=x.get("merge_conflict", []),
                 jobs=[dict({k:j.get(k) for k in ("id","agent","state","reports","result","paths")},

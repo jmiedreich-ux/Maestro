@@ -165,3 +165,11 @@ Windows development uses an isolated Git checkout for each project session. The 
 Desktop Companion 0.6.1 reads the Windows user’s Claude Code model picker at startup and every five minutes. It requests metadata without sending a prompt. Open Workforce, select a developer, then choose Settings and Model settings (Runtime settings on desktop). Choose a version to see its supported effort levels. If discovery fails, the CLI default remains available when supported.
 
 Desktop Companion 0.6.2 supports the Release build and no-build run of checks/Checks.csproj in a Claude Windows development checkout. The commands execute project code as the signed-in user. Git delivery stays on the server. Keyboard tests and UI Automation checks alone do not establish Narrator speech. Blocked results retain their status even when formatted as a JSON code block.
+
+### Recovering a failed service switch
+
+Runtime 0.17.0 can retry a disabled session service that failed while switching. Check that the paired service is running and the session host is stopped, disabled and has no enabled marker. Stage another copy from the current desktop workspaces. The installer preserves the old installation in a separate folder, verifies the new copy as the service identity and waits for the paired service to stop before changing its connection.
+
+Only when the server has confirmed every queued delivery belongs to stopped work, pass those exact message IDs after OLD. The set must match the complete queue. Only the new copy marks them cancelled. A delivery still being sent prevents migration. Keep both originals until the user has signed in to the providers under the new service account and verified the workspaces. The service never inherits the desktop user's provider credentials.
+
+For tool maintenance, Oliver can install, update or repair Ruff, uv and ty from their platform-specific PyPI packages. The Runtime verifies the package digest and executable version before selecting a release for new sessions. Other managed tools require an administrator-staged version. The maintenance interface accepts no remote commands or arbitrary download URLs.

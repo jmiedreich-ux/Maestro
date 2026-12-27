@@ -164,7 +164,9 @@ def finish(s, host, job, receipt):
             job.update(before=before, after=after)
         job.update(status="verified", inventory=info, verified=time.time())
     except (KeyError, ValueError, TypeError):
-        job.update(status="failed", detail="The host could not verify this operation. Check diagnostics and the staged tool.")
+        reason=receipt.get("failure","")
+        reason=reason if reason in ("PermissionError","TimeoutError","URLError","HTTPError","FileNotFoundError","ValueError") else "Verification failed"
+        job.update(status="failed", detail=reason+". Check diagnostics and the tool source before retrying.")
     operations.log(s, "Machine " + job["action"], host + " · " + job["id"] + " · " + job["status"])
 
 

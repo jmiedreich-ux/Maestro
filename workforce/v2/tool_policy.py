@@ -4,7 +4,7 @@ from . import team_tools
 
 # Defaults only. No check of an agent name or job title at invocation.
 LEAD = set("""propose_change change_options change_status pause_sprint stop_sprint resume_sprint close_conversation
-edit_work schedule schedule_many start_sprint defer sign_off assign request_review complete_sprint schedule_reminder list_reminders reschedule_reminder cancel_reminder
+stop_assignment resume_assignment interrupt_developer edit_work schedule schedule_many start_sprint defer sign_off assign request_review complete_sprint schedule_reminder list_reminders reschedule_reminder cancel_reminder
 component_owner propose_design""".split())
 READ = set("""get_projects get_agents get_assignments get_projects_project_sprint
 get_projects_project_execution_kind_ident get_projects_project_files_item

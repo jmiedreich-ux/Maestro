@@ -100,7 +100,7 @@ def fail_delivery(s, room, row, aid, reason):
         if not (job.get("v2_session") and job["agent"] == aid and job["state"] == "running"
                 and job["id"] in x["jobs"] and job["project"] == p["id"]):
             return
-        _finish(job, reason, "attention")
+        _finish(job, reason, "ended")
         label = s["agents"].get(aid, {}).get("name", "The worker")
     else:
         review = x.get("session_review", {})
@@ -109,12 +109,8 @@ def fail_delivery(s, room, row, aid, reason):
             return
         review.update(pending=False, status="failed", summary=reason, ended=time.time())
         label = topics.label(s, aid)
-    if not any(j["state"] == "running" for j in _jobs(s, x)):
-        x["state"] = "Attention"
-    elif not x.get("session_review", {}).get("pending"):
-        x["state"] = "Active"
-    x.update(reason="Private handoff failed." if room.startswith(("group.", "dm.")) else reason,
-             progress=time.time())
+    if row.get("cancelled_work"):
+        return
     note = conversations.notice(s, p, f"{label} could not receive the task. {reason}", room=room)
     target = row["author"] if room.startswith(("group.", "dm.")) else p["lead"]
     note.update(followup=True, seen=True, fabric_to=target, assignment=x["id"],
@@ -134,71 +130,6 @@ def _leader_job(s, p, x, summary, actor):
     _start(j)
     _finish(j, summary)
     return j
-
-
-def reporting_job(s, project, room, actor, args):
-    """Bind the report to the assigned job or the requested review in this room."""
-    p = _project(s, project, room, actor)
-    key = field(args, "assignment")
-    check(args.get("status") in ("done", "partial", "blocked"), "Choose a report status.")
-    field(args, "summary", 32000)
-    job = s["jobs"].get(key)
-    x = _plan(s, p, room, job["assignment"] if job and job.get("assignment") else key)
-    check(x["state"] in ("Active", "Reviewing", "Attention"), "Assignment is not active.")
-    review = x.get("session_review", {})
-    if not job and review.get("pending") and actor == review.get("reviewer", "reviewer"):
-        return dict(assignment=x["id"], review=True)
-    check(actor in p["team"], "Only the assigned worker may report this job.")
-    matches = [j for j in _jobs(s, x) if j["agent"] == actor and j.get("v2_session")
-               and j["state"] == "running" and (not job or j["id"] == key)
-               and (j.get("room") or _room(x)) == room and j["project"] == p["id"]]
-    check(len(matches) == 1, "Choose one of your active jobs in this conversation.")
-    return matches[0]
-
-
-def _report(s, p, room, actor, args, *, actual_room=None):
-    # Leaders can report the outcome of delegated work even after their own
-    # dispatch job has ended. This does not finish or change a teammate's job.
-    if actor == p["lead"] and args.get("status") in ("blocked", "partial"):
-        x = operations.book(s)["plans"].get(args.get("assignment"))
-        if x and x.get("source_issue"):
-            x = _plan(s, p, room, x["id"])
-            check(x["state"] in ("Active", "Reviewing", "Attention"), "Choose active work.")
-            field(args, "summary", 32000)
-            if not any(j["agent"] == actor and j["state"] == "running" for j in _jobs(s, x)):
-                x.setdefault("leader_reports", []).append(dict(at=time.time(), status=args["status"],
-                                                              summary=args["summary"]))
-                issue_sync.queue(s, x, args["status"], args.get("issue_note"))
-                return dict(assignment=x["id"], status=args["status"], dispatch=[])
-    j = reporting_job(s, p, room, actor, args)
-    x = _plan(s, p, room, j["assignment"])
-    attempt = x["session_review"] if j.get("review") else j
-    check((actual_room or room) == (attempt.get("handoff_room") or room),
-          "Report in the conversation where you received the task.")
-    status, summary = args["status"], field(args, "summary", 32000)
-    if j.get("review"):
-        review = x["session_review"]
-        review.update(summary=summary, status=status, pending=False, at=time.time())
-        x["state"] = "Active"
-    else:
-        # A submitted result ends this attempt. The assignment stays open for
-        # the Leader, including when evidence is incomplete.
-        revision=field(args,"revision",40,True).lower()
-        check(not revision or issue_sync.SHA.fullmatch(revision),"Use the full published commit SHA.")
-        if revision:
-            j["revision"]=revision
-        _finish(j, summary, "done" if status == "done" else "attention")
-        j.setdefault("reports", []).append(dict(status=status, summary=summary, at=time.time()))
-    x["progress"] = time.time()
-    text = f"Assignment {x['id']} · {status}\n{summary}"
-    if x.get("source_issue") and status in ("blocked", "partial"):
-        if actor == p["lead"]:
-            issue_sync.queue(s, x, status, args.get("issue_note"))
-        else:
-            text += ("\nThis report is private. If the linked issue is blocked or incomplete, "
-                     "report that status on the assignment with a public issue_note.")
-    return dict(assignment=x["id"], status=status,
-                dispatch=[_dispatch(p["lead"], text)] if actor != p["lead"] else [])
 
 
 def _schedule(s, p, room, actor, tool, args, owner_message, *, batch=False):
@@ -313,7 +244,8 @@ def _assign(s, p, room, args):
     job["room"] = room
     job["leader_task"] = True
     g.register(s, x, job, 1, paths, {})
-    x.update(state="Active", reason="")
+    x.update(state="Active", work_status="In progress", reason="")
+    check(not x.get("stopped"),"Resume this assignment first.")
     check(g.eligible(s, job), "Check the worker's model and availability.")
     _start(job)
     text = f"Assignment {x['id']} · Job {job['id']}\n{task}"
@@ -339,9 +271,11 @@ def _review(s, p, room, actor, args):
     record = dict(reviewer=aid, pending=True, focus=focus, commits=commits, at=time.time())
     if x.get("session_review"):
         x.setdefault("past_reviews", []).append(x["session_review"])
-    x.update(session_review=record, state="Reviewing", progress=time.time(), reason="")
+    x.update(session_review=record, state="Reviewing", work_status="In review", progress=time.time(), reason="")
     evidence = [j["result"] for j in _jobs(s, x) if j.get("result")
                 and not j.get("leader_turn") and not j.get("handoff_room")]
+    if x.get("evidence_log"):
+        evidence.append("Use work_details to read the latest assignment evidence and any corrections.")
     text = "\n".join(filter(None, [f"Review assignment {x['id']}", x["task"], focus,
                                   *commits, *evidence]))
     return dict(assignment=x["id"], reviewer=aid, dispatch=[_dispatch(aid, text, x["id"])])
@@ -364,6 +298,7 @@ def _sign(s, p, room, actor, args):
         check(j["state"] not in ("queued", "running"), "Work is still running.")
     job = _leader_job(s, p, x, summary,actor)
     acceptance.signoff(x, job, dict(disposition=disposition, summary=summary, deferred="\n".join(notes)))
+    x["work_status"]="Completed"
     x["revision"] = revision
     if x.get("source_issue"):
         proof = field(args, "verification", 4000, True)
@@ -397,11 +332,12 @@ def apply(s, project, room, actor, tool, args, owner_message=None, *, actual_roo
         versions = g.plan_version(s, p["id"])
         for row in rows:
             plan = work["plans"][row["id"]]
-            row.update(room=_room(plan), reason=plan.get("reason",""), owner=plan.get("work_owner",""),
+            row.update(stopped=bool(plan.get("stopped")),work_status=plan.get("work_status"),room=_room(plan), reason=plan.get("reason",""), owner=plan.get("work_owner",""),
                        review_pending=bool(plan.get("session_review",{}).get("pending")))
         return dict(assignments=rows, sprint=sprint_control.status(s,p), version=versions, dispatch=[])
     if tool == "report":
-        return _report(s, p, room, actor, args, actual_room=actual_room)
+        from .work_actions import invoke
+        return invoke(s,p,actual_room or room,actor,tool,args,{})
     from .tool_policy import check_grant
     check_grant(s,p,actor,tool)
     check(not work["paused"], "Resume the workspace before starting work.")

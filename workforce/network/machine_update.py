@@ -32,9 +32,10 @@ def busy(s,host):
     aids=members(s,host)
     if any(j["state"]=="running" and j["agent"] in aids for j in s["jobs"].values()):
         return True
-    for rows in s.get("_talk",{}).get("rooms",{}).values():
+    from v2.sprint_control import blocked_message
+    for room,rows in s.get("_talk",{}).get("rooms",{}).items():
         for msg in rows:
-            if msg.get("v2_delivery") and any(k in aids and v in ("delivering","answering")
+            if msg.get("v2_delivery") and not blocked_message(s,room,msg) and any(k in aids and v in ("delivering","answering")
                 for k,v in msg.get("deliveries",{msg.get("target"):msg.get("status")}).items()):
                 return True
     return False

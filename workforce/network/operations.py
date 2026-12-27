@@ -6,7 +6,7 @@ from pathlib import Path
 from model import check, uid, approved_catalog
 from . import specialists as sp, agent_files, settings_files, leader_preferences, writing_context
 
-VERSION = "2.31.2"
+VERSION = "2.32.0"
 DEFAULTS = dict(
     minutes=0,
     projects=2,
@@ -290,6 +290,9 @@ def overview(s, lib):
         sprints=reliability.board(s, lib, b),
         plan_versions={pid: g.plan_version(s, pid) for pid in s["projects"]},
         plans=g.visible(s),
+        agent_activity={a:True for room,rows in s.get("_talk",{}).get("rooms",{}).items()
+                        if room.startswith("channel.") for m in rows if m.get("status")=="answering"
+                        for a,state in m.get("deliveries",{}).items() if state=="answering"},
         reviews=[
             dict(
                 id=r["id"],

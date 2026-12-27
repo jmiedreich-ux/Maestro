@@ -396,8 +396,18 @@ class Codex:
 
     async def stop(self) -> None:
         async with self.sending:
-            if self.turn_id:
-                await self._rpc("turn/interrupt", turnId=self.turn_id)
+            target=self.turn_id
+            # turn/start can return before the provider registers the active turn.
+            for attempt in range(6):
+                if not target or self.turn_id!=target:
+                    return
+                try:
+                    await self._rpc("turn/interrupt", turnId=target)
+                    return
+                except CodexError as exc:
+                    if "no active turn" not in str(exc).lower() or attempt==5:
+                        raise
+                    await asyncio.sleep(.1)
 
     async def configure(self, model=None, effort=None, permission=None, *, sandbox=None) -> None:
         if sandbox is not None and sandbox not in {"read-only", "workspace-write"}:

@@ -13,10 +13,12 @@ def change(s,p,room,aid,op,args):
     if op == "list_reminders":
         return sorted(own.values(),key=lambda v:v["due"])
     if op == "schedule_reminder":
+        check(not sprint_control.held(s,p["id"]),"Resume the sprint before scheduling a follow-up.")
         work = args.get("assignment","")
         check(not work or operations.book(s)["plans"].get(work,{}).get("project")==p["id"],
               "Choose work in this project.")
-        row = dict(id=uid(),agent=aid,room=room,project=p["id"],assignment=work,
+        check(not operations.book(s)["plans"].get(work,{}).get("stopped"),"Resume this assignment first.")
+        row = dict(sprint=sprint_control.status(s,p)["id"],id=uid(),agent=aid,room=room,project=p["id"],assignment=work,
                    text=field(args,"text",2000),state="pending")
     else:
         row = own.get(args["id"])
@@ -50,7 +52,7 @@ def due(s):
         if row["assignment"]:
             text+="\nAssignment ID: "+row["assignment"]
         msg=conversations.append(s,room,aid,text)
-        msg.update(system=True,reminder=row["id"])
+        msg.update(system=True,reminder=row["id"],assignment=row["assignment"],work_sprint=row.get("sprint",""))
         routing.queue(msg,[aid],"reminder")
         row.update(state="sent",message=msg["id"])
         sent+=1

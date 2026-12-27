@@ -161,13 +161,16 @@ window.maestroNetwork = (() => {
     const current=jobs.find(j=>j.state==="running"||j.status==="Running")||jobs.find(j=>j.state==="queued"||j.status==="Queued");
     const trials=testsFor(a).flatMap(t=>t.runs);
     let activity=local?(a.status==="Offline"?"Unavailable":a.status):!a.enabled?"Disabled":a.control?.blocked?"Check runtime":a.control?.mode==="stopped"?"Stopped":!connected?"Unavailable":"Idle";
-    if(!local && a.enabled && connected && activity==="Idle"){
-      const reviews=vals(state.operations.plans).filter(x=>P[x.project]?.lead===a.id && x.state==="Reviewing");
-      if(reviews.length)activity=reviews.length===1?"1 assignment in review":reviews.length+" assignments in review";
+    const latest=vals(state.operations.plans).flatMap(x=>x.activity?.[a.id]?[x.activity[a.id]]:[]).sort((x,y)=>y.at-x.at)[0];
+    const busy=state.operations.agent_activity?.[a.id];
+    if(!connected)activity="Offline";
+    else if(busy||current)activity="Working";
+    else if(activity==="Unavailable"||activity==="Online")activity="Idle";
+    if(latest){
+      const stale=latest.ended||!connected||Date.now()/1000-latest.at>900;
+      if(!stale&&latest.waiting)activity="Waiting for a reply";
+      activity+=" · "+(stale?"Last update · ":"")+latest.description;
     }
-    if(current)activity=[current.status||(current.state==="running"?"Working":"Queued"),P[current.project]?.name].filter(Boolean).join(" · ");
-    if(!current&&!local&&connected&&Object.entries(state.talk.rooms).some(([r,v])=>
-      v.answering && r.startsWith("dm.") && r.endsWith("."+a.id)))activity="Replying";
     if(trials.some(x=>x.status==="Running"))activity="Testing skills";
     else if(trials.some(x=>x.status==="Queued"))activity="Test queued";
     if(a.needsModel&&a.enabled)activity="Choose a model";

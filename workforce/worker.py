@@ -125,7 +125,8 @@ class Client:
             raise ValueError(f"HTTP {e.code} · " + e.read().decode()[:300]) from e
 
 
-MANAGED_TOOLS = ("git", "node", "dotnet", "codex", "claude", "qwen")
+PORTABLE_TOOLS = ("ruff","uv","ty")
+MANAGED_TOOLS = ("git", "node", "dotnet", "codex", "claude", "qwen", *PORTABLE_TOOLS)
 VERSION_PATTERN = r"[0-9]+(?:\.[0-9]+){1,5}(?:[-+.][A-Za-z0-9.-]+)?"
 
 
@@ -134,9 +135,9 @@ def tool_source():
     return Path(os.environ.get("MAESTRO_TOOL_SOURCE", default))
 
 
-def tool_candidate(name, version=None):
+def tool_candidate(name, version=None, source=None):
     """Only machine-provisioned releases. No paths, commands or versions from Fabric."""
-    source = tool_source()
+    source = source or tool_source()
     if name not in MANAGED_TOOLS or not source.is_absolute() or source.resolve() != source:
         raise ValueError("Invalid tool source.")
     folder = source / name
@@ -181,9 +182,83 @@ def tool_version(path):
     return match[0][:60] if match else ""
 
 
+def portable(home, name):
+    """Fetch a standalone executable from its official project wheel, never run an installer."""
+    import zipfile
+    from urllib.request import urlopen
+    if name not in PORTABLE_TOOLS:
+        raise ValueError("Unknown package.")
+    def fetch(url,host,limit):
+        if urlsplit(url).hostname!=host or urlsplit(url).scheme!="https":
+            raise ValueError("Unexpected package source.")
+        with urlopen(url,timeout=45) as response:
+            if response.url!=url:
+                raise ValueError("Unexpected package redirect.")
+            data=response.read(limit+1)
+            if len(data)>limit:
+                raise ValueError("Unexpected package size.")
+            return data
+    data=json.loads(fetch("https://pypi.org/pypi/"+name+"/json","pypi.org",8<<20))
+    version=data["info"]["version"]
+    if not re.fullmatch(VERSION_PATTERN,version):
+        raise ValueError("Unexpected package version.")
+    arch={"AMD64":"x86_64","arm64":"aarch64","ARM64":"aarch64"}.get(platform.machine(),platform.machine())
+    tag="win_"+("amd64" if arch=="x86_64" else "arm64") if os.name=="nt" else "manylinux"
+    pkg=next((v for v in data["urls"] if not v["yanked"] and v["filename"].endswith(".whl")
+              and tag in v["filename"] and (os.name=="nt" or "_"+arch in v["filename"])),None)
+    if not pkg:
+        raise ValueError("No compatible package.")
+    root=Path(home).resolve()/"tools"
+    directory=root/name
+    directory.mkdir(mode=0o700,parents=True,exist_ok=True)
+    if directory.resolve()!=directory:
+        raise ValueError("Unexpected installation path.")
+    dest=directory/version
+    if dest.exists():
+        try:
+            path,_=tool_candidate(name,version,root)
+            if tool_version(path)==version:
+                return root,version
+        except (OSError,ValueError):
+            pass
+    blob=fetch(pkg["url"],"files.pythonhosted.org",120<<20)
+    if hashlib.sha256(blob).hexdigest()!=pkg["digests"]["sha256"]:
+        raise ValueError("Package integrity check failed.")
+    exe=name+(".exe" if os.name=="nt" else "")
+    import io
+    with tempfile.TemporaryDirectory(dir=directory) as tmp:
+        candidate=Path(tmp)/"release"
+        candidate.mkdir()
+        with zipfile.ZipFile(io.BytesIO(blob)) as wheel:
+            entries=[v for v in wheel.infolist() if v.filename.endswith(".data/scripts/"+exe)]
+            if len(entries)!=1 or entries[0].file_size>250<<20:
+                raise ValueError("Unexpected wheel layout.")
+            content=wheel.read(entries[0])
+        path=candidate/exe
+        path.write_bytes(content)
+        path.chmod(0o755)
+        (candidate/"sha256.txt").write_text(hashlib.sha256(content).hexdigest(),encoding="ascii")
+        if tool_version(path)!=version:
+            raise ValueError("Tool version verification failed.")
+        backup=directory/("damaged-"+uuid.uuid4().hex)
+        if dest.exists():
+            dest.rename(backup)
+        try:
+            candidate.rename(dest)
+        except OSError:
+            if backup.exists():
+                backup.rename(dest)
+            raise
+    return root,version
+
+
 def select_tool(home, name, version=None):
     """Activate a staged release for new sessions. Existing processes keep their binaries."""
-    path, desired = tool_candidate(name, version)
+    if name in PORTABLE_TOOLS:
+        source,desired=(Path(home).resolve()/"tools",version) if version else portable(home,name)
+        path,desired=tool_candidate(name,desired,source)
+    else:
+        path, desired = tool_candidate(name, version)
     if tool_version(path) != desired:
         raise ValueError("Tool failed its version check.")
     previous = engines.selected_tools.copy()
@@ -238,12 +313,16 @@ def machine_inventory(home, diagnostics=False):
                 if len(row.split()) >= 2]
     info = dict(tools=tools, sdks=sdks[:64], runtimes=runtimes[:64], cpu=os.cpu_count(),
                 free_mib=shutil.disk_usage(home).free // 2**20,
-                configured=[name for name in MANAGED_TOOLS if (tool_source()/name/"current").is_file()])
+                configured=[name for name in MANAGED_TOOLS if (tool_source()/name/"current").is_file() or name in PORTABLE_TOOLS and (Path(home)/("selected-"+name+".json")).is_file()])
     if diagnostics:
         info["checks"] = {}
         for name in info["configured"]:
             try:
-                path, version = tool_candidate(name)
+                if name in PORTABLE_TOOLS:
+                    version=json.loads((Path(home)/("selected-"+name+".json")).read_bytes())
+                    path,version=tool_candidate(name,version,Path(home).resolve()/"tools")
+                else:
+                    path, version = tool_candidate(name)
                 info["checks"][name] = tool_version(path) == version
             except (OSError, ValueError):
                 info["checks"][name] = False
@@ -263,6 +342,7 @@ def perform_maintenance(home, command):
         result["inventory"] = machine_inventory(home, action == "diagnostics")
         result["status"] = "verified"
     except (OSError, ValueError, TypeError, subprocess.SubprocessError) as error:
+        result["failure"]=type(error).__name__
         logging.warning("Machine maintenance failed (%s)", type(error).__name__)
     return result
 

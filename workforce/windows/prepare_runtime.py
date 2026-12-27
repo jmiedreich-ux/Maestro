@@ -21,10 +21,13 @@ def relative_copy(source, target):
             relative_copy(item,target/item.name)
     else:
         target.parent.mkdir(parents=True,exist_ok=True)
-        shutil.copy2(source,target)
+        try:
+            shutil.copy2(source,target)
+        except FileNotFoundError as exc:
+            raise ValueError(f"Snapshot input missing at {source.name} ({len(str(source))} to {len(str(target))} characters)") from exc
 
 
-def snapshot(old, target, final):
+def snapshot(old, target, final, cancelled=()):
     from claude_agent_sdk import get_session_messages
     original=old/"sessions"
     destination=target/"sessions"
@@ -32,15 +35,20 @@ def snapshot(old, target, final):
     proof=dict(sessions=0,messages=0)
     for child in original.iterdir():
         if child.name not in ("host.db","host.db-wal","host.db-shm"):
-            relative_copy(child,destination/child.name)
+            source=Path(chr(92)*2+"?"+chr(92)+str(child.absolute())) if os.name=="nt" else child
+            relative_copy(source,destination/child.name)
     src=sqlite3.connect((original/"host.db").as_uri()+"?mode=ro",uri=True)
     dst=sqlite3.connect(destination/"host.db")
     try:
         if src.execute("select 1 from bindings where state in ('Working','Starting','Waiting on owner')").fetchone():
             raise ValueError("Let active turns finish first.")
-        if src.execute("select 1 from deliveries where status in ('queued','sending')").fetchone():
-            raise ValueError("Check unfinished deliveries before migration.")
         src.backup(dst)
+        pending={row[0] for row in dst.execute("select id from deliveries where status='queued'")}
+        if pending!=set(cancelled) or dst.execute("select 1 from deliveries where status='sending'").fetchone():
+            raise ValueError("Check unfinished deliveries before migration.")
+        # The operator supplies exact IDs confirmed stopped by the Workforce Server.
+        dst.executemany("update deliveries set status='cancelled' where id=? and status='queued'",[(i,) for i in pending])
+        proof["cancelled"]=len(pending)
         for sid,folder,provider,thread,closed in dst.execute(
                 "select id,folder,provider,thread,closed from bindings").fetchall():
             if not re.fullmatch(r"[a-zA-Z0-9_-]+",sid):
@@ -96,14 +104,16 @@ def snapshot(old, target, final):
     return proof
 
 
-def build(stage,service,old):
+def build(stage,service,old,cancelled=()):
     if stage.exists() or not re.fullmatch("MaestroRuntime-[a-f0-9]{12}",service):
         raise ValueError("Choose a new staging directory and a paired machine.")
     install=Path(os.environ["ProgramFiles"])/service.replace("MaestroRuntime-","MaestroExec-")
-    if install.exists():
+    if install.exists() and (not (install/"result.txt").is_file() or (install/"enabled").exists() or not (install/"result.txt").read_text(encoding="utf-8-sig").startswith("Failed while switching")):
         raise ValueError("Runtime account already provisioned.")
     stage.mkdir()
-    proof=snapshot(old,stage/"state",install/"state")
+    # Long nested Git and browser test paths can exceed MAX_PATH in CopyFile2.
+    extended=lambda p: Path(chr(92)*2+"?"+chr(92)+str(p.absolute())) if os.name=="nt" else p
+    proof=snapshot(old,extended(stage)/"state",install/"state",cancelled)
     for name,content in releases.paired_payload().items():
         dest=stage/"app"/name
         dest.parent.mkdir(exist_ok=True,parents=True)
@@ -128,4 +138,4 @@ def build(stage,service,old):
 
 
 if __name__=="__main__":
-    build(Path(sys.argv[1]),sys.argv[2],Path(sys.argv[3]))
+    build(Path(sys.argv[1]),sys.argv[2],Path(sys.argv[3]),sys.argv[4:])
