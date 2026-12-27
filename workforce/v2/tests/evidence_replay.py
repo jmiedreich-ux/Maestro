@@ -55,13 +55,17 @@ def verify(path, project):
     # Replay a real handoff in both delivery paths. Neither may escape a stopped sprint.
     handoff=next(m for m in rows if m.get("target")==developer and
                  sprint_control.related(s,m)==x["id"] and m["author"]==p["lead"])
+    sprint_control.control(s,p,"resume",board["current"])  # disconnected, in memory only
+    queued=[]
     for op,to in (("send_message",developer),("send_team",[developer])):
         args=dict(to=to,text=handoff["text"],expect_reply=True)
         receipt=routing.tool(s,None,dict(project=project,room=room,tool=op,args=args,
                                          agent=p["lead"],ids=[handoff["id"]]))
         sent=next(m for m in rows if m["id"]==receipt["message"])
         assert sent["assignment"]==x["id"] and sent["work_sprint"]==board["current"]
-        assert sprint_control.blocked_message(s,room,sent)
+        queued.append(sent)
+    sprint_control.control(s,p,"stop",board["current"])
+    assert all(m["cancelled_work"] and sprint_control.blocked_message(s,room,m) for m in queued)
     print("Verified direct and team messages retain the stopped assignment and sprint.")
 
 
