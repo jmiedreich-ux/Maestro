@@ -122,6 +122,10 @@ def return_to_origin(s,room,source,msg,actor):
         return
     result=c.append(s,dest,actor,msg["text"],(original or {}).get("parent",""))
     result.update(handoff_result=msg["id"],reply_to=link["source"],reply_requested=False)
+    # Keep the original work scope even when a late reply returns to a private chat.
+    for field in ("assignment","work_sprint","cancelled_work"):
+        if field in source:
+            result[field]=source[field]
     queue(result,[target],"teammate")
     if msg.get("deliveries",{}).get(target)=="waiting":
         progress(msg,target,"answered")
@@ -202,7 +206,6 @@ def tool(s, library, d):
         dest=handoff(s,p,room,aid,targets)
         msg=c.append(s,dest,aid,args["text"],(source or {}).get("parent","") if dest==room else "")
         msg.update(recipients=targets,reply_requested=args.get("expect_reply",False))
-        if p and msg.get("target"): sprint_control.stamp(s,p,msg,prior or source)
         mark(msg,args,c.book(s)["rooms"][dest])
         if source and dest==room:
             msg["reply_to"]=source["id"]
@@ -225,6 +228,7 @@ def tool(s, library, d):
         dest=handoff(s,p,room,aid,[target])
         msg=dispatch(s,dest,aid,target,args["text"],note=not (expect or returning),
                      return_reply=expect,source=(prior or source) if dest==room else None)
+        if p and msg.get("target"): sprint_control.stamp(s,p,msg,prior or source)
         mark(msg,args,c.book(s)["rooms"][dest])
         if dest!=room and expect:
             link_return(s,msg,aid,room,source)

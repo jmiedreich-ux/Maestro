@@ -52,6 +52,18 @@ def verify(path, project):
     assert original==(board,plans,rows,s["jobs"])
     print("Verified corrections, retries, authorship and unchanged work on the in-memory copy.")
 
+    # Replay a real handoff in both delivery paths. Neither may escape a stopped sprint.
+    handoff=next(m for m in rows if m.get("target")==developer and
+                 sprint_control.related(s,m)==x["id"] and m["author"]==p["lead"])
+    for op,to in (("send_message",developer),("send_team",[developer])):
+        args=dict(to=to,text=handoff["text"],expect_reply=True)
+        receipt=routing.tool(s,None,dict(project=project,room=room,tool=op,args=args,
+                                         agent=p["lead"],ids=[handoff["id"]]))
+        sent=next(m for m in rows if m["id"]==receipt["message"])
+        assert sent["assignment"]==x["id"] and sent["work_sprint"]==board["current"]
+        assert sprint_control.blocked_message(s,room,sent)
+    print("Verified direct and team messages retain the stopped assignment and sprint.")
+
 
 if __name__=="__main__":
     verify(Path(sys.argv[1]),sys.argv[2])
