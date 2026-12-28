@@ -66,7 +66,8 @@ def invoke(s,p,room,aid,op,args,d):
         check(source and not sc.blocked_message(s,d["target_room"],source),"Work is stopped or the turn has changed.")
         row=dict(room=d["target_room"],source=source["id"],id=uid(),sender=aid,agent=target,project=p["id"],session=args["session"],
                  turn=args["turn"],guidance=field(args,"guidance",2000),at=time.time(),
-                 interrupt="pending",delivery="waiting",assignment=sc.related(s,source) or "")
+                 interrupt="pending",delivery="waiting",assignment=sc.related(s,source) or "",
+                 sprint=source.get("work_sprint") or source.get("sprint_signal",""))
         b.setdefault("guidance_inbox",{})[row["id"]]=row
         return row
     key=args["assignment"]
@@ -81,7 +82,7 @@ def invoke(s,p,room,aid,op,args,d):
     if op in ("stop_assignment","resume_assignment"):
         check(aid==p["lead"],"Only the project Leader can control another assignment.")
         return sc.assignment(s,p,key,op=="stop_assignment","agent:"+aid)
-    check(not x.get("stopped") and x["state"] in ("Active","Reviewing","Attention"),
+    check(not sc.work_held(s,p["id"],key) and x["state"] in ("Active","Reviewing","Attention"),
           "Choose active work.")
     if op=="set_activity":
         check(room.startswith("channel."+p["id"]+"."),"Update project activity from a shared project conversation.")
@@ -116,13 +117,13 @@ def release(s,row):
     if row.get("message") or row.get("cancelled"):
         return
     p=s["projects"][row["project"]]
-    if (sc.held(s,p["id"]) or row["agent"] not in p["team"] or p["lead"]!=row["sender"] or
-            operations.book(s)["plans"].get(row["assignment"],{}).get("stopped")):
+    if (sc.work_held(s,p["id"],row["assignment"]) or row["agent"] not in p["team"] or p["lead"]!=row["sender"] or
+            (row.get("sprint") and (row["sprint"]!=sc.status(s,p)["id"] or sc.held(s,p["id"])))):
         row["cancelled"]=True
         return
     msg=dispatch(s,row["room"],row["sender"],row["agent"],row["guidance"],return_reply=True)
     msg.update(guidance_id=row["id"],reply_to=row["source"],assignment=row["assignment"])
-    sc.stamp(s,p,msg)
+    sc.stamp(s,p,msg,{"work_sprint":row.get("sprint","")})
     row["message"]=msg["id"]
 
 

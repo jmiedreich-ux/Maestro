@@ -38,7 +38,7 @@ class Schedule(Request):
     plan_version: str
     page: int = Field(default=0, ge=0, le=10000)
     issues: list[Selection] = Field(min_length=1, max_length=50)
-    when: Literal["Backlog", "Next sprint", "Current sprint", "Start now"]
+    when: Literal["Backlog", "Next sprint", "Current sprint", "Start now", "Independent"]
     custom: Customize | None = None
     work_owner: str | None = Field(default=None, max_length=100)
 
@@ -76,6 +76,8 @@ def validate(s, d):
     ss = work.book(s)["sprints"].get(pid, {})
     if dest == CURRENT:
         check(ss.get("current") and ss["state"] == "Active", "No open sprint can take work. Choose Next sprint.")
+    if dest == "Independent":
+        check(ss.get("current") and ss["state"] in ("Paused","Stopped"),"Sprint changed. Refresh Work.")
     if dest == "Start now":
         check(d["custom"] and not ss.get("current"), "Check the current sprint first.")
     if dest not in QUEUES:
@@ -175,7 +177,7 @@ def schedule(s, d, issues):
             x["state"] = "Next sprint"
             work.start(s, pid, only=x["id"])
         else:
-            work.launch(s, x)
+            work.launch(s, x, independent=dest=="Independent")
     check(before, "These issues are already there.")
     leader_session.dispatch_new(s, jobs)
     token = ""
@@ -233,6 +235,8 @@ def place_created(store, actor, change, receipt):
     pid = change["work_project"]
     start = change["work_stage"] == "Current" and not change["work_sprint"]
     dest = ("Start now" if start else CURRENT) if change["work_stage"] == "Current" else "Next sprint"
+    if change["work_stage"]=="Independent":
+        dest="Independent"
     d = dict(project=pid, repository=change["repository"], page=0, when=dest,
              plan_version=store.run("ops_snapshot", {})["plan_versions"][pid],
              issues=[dict(number=receipt["number"], updated=receipt["updated"], assignment="")],

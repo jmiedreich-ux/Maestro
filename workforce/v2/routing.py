@@ -36,6 +36,8 @@ def participant(state,aid):
 
 def queue(row, targets, trigger="owner"):
     targets=list(dict.fromkeys(targets))
+    if trigger=="teammate":
+        row.setdefault("work_sprint","")
     if targets:
         row.update(status="waiting",target=targets[0],v2_delivery="initial",trigger=trigger,
                    queued=time.time(),deliveries={aid:"waiting" for aid in targets})
@@ -123,7 +125,7 @@ def return_to_origin(s,room,source,msg,actor):
     result=c.append(s,dest,actor,msg["text"],(original or {}).get("parent",""))
     result.update(handoff_result=msg["id"],reply_to=link["source"],reply_requested=False)
     # Keep the original work scope even when a late reply returns to a private chat.
-    for field in ("assignment","work_sprint","cancelled_work"):
+    for field in ("assignment","work_sprint","cancelled_work","sprint_signal"):
         if field in source:
             result[field]=source[field]
     queue(result,[target],"teammate")
@@ -150,12 +152,15 @@ def tool(s, library, d):
               "This architecture question is informational.")
     commands.check_access(s,p,room,aid,op)
     from . import work_actions, sprint_control
+    if p and op not in commands.READ | {"report","attach_evidence","resume_sprint","stop_sprint","stop_assignment","resume_assignment","acknowledge_guidance","cancel_reminder"}:
+        check(not any(sprint_control.blocked_message(s,room,m) for m in rows if m["id"] in d["ids"]),
+              "This turn belongs to stopped work.")
     if op=="sign_off":
         check(p and aid==p["lead"],"The project Leader accepts completed work.")
     if op in work_actions.TOOLS or op=="report":
         return work_actions.invoke(s,p,room,aid,op,args,d)
     if p and op in ("assign","request_review","sign_off","defer"):
-        check(not s["_operations"]["plans"].get(args.get("assignment"),{}).get("stopped"),"This assignment is stopped.")
+        check(not sprint_control.work_held(s,p["id"],args.get("assignment")),"This assignment or its sprint is on hold.")
     if op=="machine_maintenance":
         from network import maintenance
         return maintenance.request(s,args)
@@ -213,7 +218,7 @@ def tool(s, library, d):
             link_return(s,msg,aid,room,source)
         if msg["reply_requested"]:
             queue(msg,targets,"teammate")
-            if p: sprint_control.stamp(s,p,msg,source)
+        sprint_control.stamp(s,p,msg,source)
         return dict(message=msg["id"], recipients=targets, delivery="queued" if msg["reply_requested"] else "next contact")
     if op=="send_message":
         matches=[i for i in members if args["to"].casefold() in (i.casefold(),topics.label(s,i).casefold())]
@@ -228,7 +233,7 @@ def tool(s, library, d):
         dest=handoff(s,p,room,aid,[target])
         msg=dispatch(s,dest,aid,target,args["text"],note=not (expect or returning),
                      return_reply=expect,source=(prior or source) if dest==room else None)
-        if p and msg.get("target"): sprint_control.stamp(s,p,msg,prior or source)
+        if p: sprint_control.stamp(s,p,msg,prior or source)
         mark(msg,args,c.book(s)["rooms"][dest])
         if dest!=room and expect:
             link_return(s,msg,aid,room,source)

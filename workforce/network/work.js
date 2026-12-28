@@ -7,6 +7,7 @@ window.workDesk=(()=>{
   const ops=()=>state.operations;
   const plans=p=>Object.values(ops().plans).filter(x=>x.project===p.id);
   const sprint=p=>ops().sprints[p.id]||{number:0,history:[]};
+  const onHold=p=>["Paused","Stopped"].includes(sprint(p).state);
   const leader=p=>A[p.lead]?.name||"Leader";
   const stamp=t=>t?new Date(t*1000).toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"}):"";
   const group=x=>({"Next sprint":"next",Backlog:"backlog",Completed:"history"})[x.state]||"now";
@@ -135,7 +136,7 @@ window.workDesk=(()=>{
       '<div class="wk-actions">'+(stopped?"":historyLink)+
       (active&&tab==="now"&&["Active","Reviewing","Attention"].includes(x.state)?
         x.stop_pending?small("Waiting for the execution host to stop"):x.stopped?
-        (["Stopped","Paused"].includes(sprint(p).state)?small("Resume the sprint first"):button("resume_assignment","Resume assignment",x.id,"link")):
+        (x.sprint && x.sprint===sprint(p).current && ["Stopped","Paused"].includes(sprint(p).state)?small("Resume the sprint first"):button("resume_assignment","Resume assignment",x.id,"link")):
         button("stop_assignment","Stop assignment",x.id,"link"):"")+
       (active&&!x.stopped&&x.state==="Attention"&&!x.work_status?button("resume","Resume with "+leader(p),x.id,"primary"):"")+'</div>'+
       (x.issue_reference?.text?'<details class="wk-extra" data-stable="github-'+x.id+'"><summary>GitHub description and comments · '+esc(stamp(Date.parse(x.issue_reference.updated)/1000))+'</summary><div class="gh-reference">'+esc(x.issue_reference.text)+'</div></details>':"")+
@@ -325,7 +326,7 @@ window.workDesk=(()=>{
   }
   function newIssue(p){
     const ss=sprint(p),repo=githubDesk.repoOf(p);
-    const choices=["Backlog","Next sprint",{id:"Current",name:ss.current?"Current":"Current (start sprint)"}];
+    const choices=["Backlog","Next sprint",onHold(p)?{id:"Independent",name:"Start outside sprint"}:{id:"Current",name:ss.current?"Current":"Current (start sprint)"}];
     show("Add issue",field("title","Title","")+field("body","Description","",true,true)+select("when","Stage",choices,"Backlog")+
       small("Only the title and description will be published. Review them before sending."),"Review",async d=>{
         const change={op:"github_issue",action:"create",repository:repo,title:d.title.trim(),body:d.body,
@@ -341,7 +342,7 @@ window.workDesk=(()=>{
     if(chosen.length>50)throw Error("Select up to 50 issues at once.");
     if(new Set(chosen.map(r=>r.i.page)).size!==1)throw Error("Select issues from a single group of 50.");
     const data={project:p.id,repository:p.repo,plan_version:version,page:chosen.length>1?chosen[0].i.page:0,
-      when:dest==="now"?(start?"Start now":"Current sprint"):pending[dest],
+      when:dest==="now"?(start?"Start now":onHold(p)?"Independent":"Current sprint"):pending[dest],
       issues:chosen.map(r=>({number:r.n,updated:r.i.updated,assignment:r.x?.id||""}))};
     if(start){
       if(chosen.length>1)throw Error("Start the sprint with one issue, then add the others.");
@@ -394,7 +395,7 @@ window.workDesk=(()=>{
       return show("Move "+chosen.length+" items",'<div class="wk-confirm">'+select("dest","Destination",choices.map(([id,name])=>({id,name})),choices.at(-1)[0])+small("Moving to Current starts work immediately.")+'</div>',"Move",d=>move(d.dest));
     }
     const dest=act.slice(5);
-    if(dest==="now")return confirmAction(sprint(p).current?"Add to Current?":"Start a sprint?",leader(p)+" will receive this item now. Other planned work stays in place.","Start now",()=>move(dest));
+    if(dest==="now")return confirmAction(onHold(p)?"Start outside the sprint?":sprint(p).current?"Add to Current?":"Start a sprint?",leader(p)+" will receive this item now. Other planned work stays in place.","Start now",()=>move(dest));
     if(tab==="now")return confirmAction("Move to "+stages[dest]+"?","Keep the work history and remove this item from the current sprint. If it is the last item, the sprint ends.","Move",()=>move(dest));
     return move(dest);
   }
@@ -469,7 +470,7 @@ window.workDesk=(()=>{
     if(cmd.startsWith("sprint-")){
       const command=cmd.slice(7);
       const submit={pause:"Pause sprint",stop:"Stop sprint",resume:"Resume sprint"}[command];
-      const message={pause:"Let current replies finish and hold new work.",stop:"Request a stop for active project work and cancel automatic continuation. Keep unfinished items and evidence.",resume:"Continue this sprint with its saved work and evidence."}[command];
+      const message={pause:"Let current replies finish and pause new work on this sprint.",stop:"Stop this sprint and cancel its follow-ups. Keep unfinished items and evidence. Independent work continues.",resume:"Continue this sprint with its saved work and evidence."}[command];
       return confirmAction(submit+"?",message,submit,async()=>{
         const result=await window.maestroNetwork.request("POST","projects/"+p.id+"/sprint",{command,sprint:id});
         await refresh(true);
@@ -489,7 +490,7 @@ window.workDesk=(()=>{
       },{project:p.id});
     }
     if(cmd==="begin"){
-      return show(ss.current?"Add to this sprint?":"Start one assignment?",'<div class="wk-confirm"><p>'+esc(x.task)+'</p>'+
+      return show(onHold(p)?"Start outside the sprint?":ss.current?"Add to this sprint?":"Start one assignment?",'<div class="wk-confirm"><p>'+esc(x.task)+'</p>'+
         small("Send this work to "+leader(p)+" now. Other planned work stays in place.")+'</div>',"Start now",async()=>{
           await mutate(p,{action:"move",id,when:"Now"},version);
           location.hash=path(p.id,"now",id);

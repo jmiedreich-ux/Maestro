@@ -233,10 +233,12 @@ def _assign(s, p, room, args):
         else:
             check(x["state"] in ("Active", "Attention"), "Choose an active assignment.")
     else:
+        from .sprint_control import work_held
         plans = [x for x in operations.book(s)["plans"].values() if x["project"] == p["id"]
-                 and _room(x) == room and x["state"] in ("Active", "Attention")]
+                 and _room(x) == room and x["state"] in ("Active", "Attention")
+                 and not work_held(s,p["id"],x["id"])]
         check(len(plans) <= 1, "More than one assignment matches. Specify its ID.")
-        x = plans[0] if plans else g.plan(s, p, task, room=room)
+        x = plans[0] if plans else g.plan(s, p, task, room=room, independent=True)
     for j in _jobs(s, x):
         if j.get("leader_turn") and j["agent"] == p["lead"] and j["state"] in ("running", "queued"):
             _finish(j, "Delegated to " + agent["name"])

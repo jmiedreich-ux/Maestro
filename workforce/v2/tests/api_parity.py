@@ -75,6 +75,50 @@ def access_matrix(state, pid):
     print("PASS grant and revoke",len(entries),"application permissions for",len(members),"participants")
 
 
+def replay_stop_boundary(state, project):
+    """Use a recorded objective and Captain message in memory, with no connected worker."""
+    from copy import deepcopy
+    s=deepcopy(state)
+    pid=project["id"]
+    p=s["projects"][pid]
+    lead=p["lead"]
+    room=conversations.project_room(pid)
+    rows=conversations.book(s)["rooms"][room]
+    board=governance.sprint(s,pid)
+    queued=governance.planned(s,pid)
+    if not queued or sprint_control.members(s,pid,board["current"]):
+        return
+    owner=next(m for m in reversed(rows) if m["author"]=="captain" and not m.get("system")
+               and not m.get("informational") and not m.get("catchup"))
+    peer=next(i for i in p["team"] if i!=lead and topics.capable(s,i))
+    board.update(current="",state="Idle")
+    x=queued[0]
+    governance.start(s,pid,only=x["id"])
+    sid=board["current"]
+    kickoff=rows[-1]
+    def send(source):
+        args=dict(text=x["task"][:1000],to=[peer],expect_reply=True)
+        result=routing.tool(s,None,dict(project=pid,room=room,agent=lead,ids=[source["id"]],
+                                         tool="send_team",args=args))
+        return next(m for m in rows if m["id"]==result["message"])
+    linked=send(kickoff)
+    separate=send(owner)
+    sprint_control.control(s,p,"stop",sid)
+    assert linked["cancelled_work"] and linked["status"]=="cancelled"
+    assert not sprint_control.blocked_message(s,room,separate) and separate["status"]=="waiting"
+    assert not sprint_control.blocked_message(s,room,send(owner))
+    assert sprint_control.work_held(s,pid,x["id"])
+    for name,args in (("resume_sprint",dict(sprint=sid)),("complete_sprint",dict(sprint=sid)),
+                      ("update_work",dict(assignment=x["id"],status="Completed"))):
+        try:
+            routing.tool(s,None,dict(project=pid,room=room,agent=lead,ids=[owner["id"]],tool=name,args=args))
+        except ValueError:
+            continue
+        raise AssertionError(name)
+    assert board["state"]=="Stopped" and board["current"]==sid
+    print("PASS same-room team delivery, sprint cancellation and Captain stop ownership")
+
+
 def replay_scope(state, project):
     """Reuse the recorded scope in memory. Never start an actual delivery."""
     from copy import deepcopy
@@ -130,6 +174,7 @@ async def run(source, root):
         project=state["projects"][record["project"]]
         project["status"]="active"
         replay_scope(state,project)
+        replay_stop_boundary(state,project)
         copy.execute("update state set data=?",(json.dumps(state),))
         copy.commit()
     hub=control.Hub(root,"",background=False)
@@ -209,15 +254,11 @@ async def run(source, root):
                       if m["author"]==aid and m.get("text") and len(m["text"])<=32000)
         payload=dict(room=record["room"],body=dict(text=original["text"]))
         board=governance.sprint(state,pid)
-        if board["state"] in sprint_control.HOLD:
-            with closing(sqlite3.connect(root/"office.db")) as db, db:
-                local=json.loads(db.execute("select data from state").fetchone()[0])
-                sprint_control.control(local,local["projects"][pid],"resume",board["current"])
-                db.execute("update state set data=?",(json.dumps(local),))
         sent=await read("post_conversations_room_messages",False,payload)
         with database(root/"office.db") as db:
             local=json.loads(db.execute("select data from state").fetchone()[0])
         msg=local["_talk"]["rooms"][record["room"]][-1]
+        assert governance.sprint(local,pid)==board
         assert msg["id"]==sent["body"]["id"] and msg["author"]==aid and msg["text"]==original["text"]
         print("PASS agent-authored MCP write read back without Captain attribution")
         peer=next(i for i in project["team"] if i!=aid and topics.capable(state,i))

@@ -234,6 +234,8 @@ def apply(s, p, r, m, actor, request, *, grant=None):
             "Another reply is pending.",
         )
     if op in ("defer", "resume", "relay"):
+        from v2.sprint_control import work_held
+        check(not work_held(trial,p["id"],key),"This assignment or its sprint is on hold.")
         check(
             x and x["project"] == p["id"] and (direct_schedule or any(v["id"] == key for v in record["linked"])),
             "Select linked work in this conversation.",

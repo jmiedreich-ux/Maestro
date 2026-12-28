@@ -27,10 +27,6 @@ def check_access(s, p, room, aid, name):
             check(not p and room=="dm.all."+aid,"Use a private workspace conversation.")
         elif name not in ("get_session","get_specialists_models","get_specialists_catalog","get_leader_catalog"):
             check(p,"Select a project.")
-        if p and sprint.held(s,p["id"]):
-            check(name.startswith("get_") or name in {"post_projects_project_sprint","post_operations_action_revise",
-                  "post_conversations_topics","post_projects_project_notes","put_projects_project_tools_agent"},
-                  "The sprint is on hold.")
         return
     if name in ("library_offer","library_put","library_finish","library_cancel"):
         check(aid in s["agents"] and (p or room.startswith("dm.")),"Choose an agent Library.")
@@ -44,10 +40,6 @@ def check_access(s, p, room, aid, name):
                                         "architecture_lookup"}) - {"api_catalog"}:
         check(p,
               "Use a project conversation.")
-    if p and sprint.held(s,p["id"]):
-        check(name in READ | REMINDERS | {"attach_evidence","acknowledge_guidance","stop_assignment","pause_sprint","resume_sprint","stop_sprint","report","ask_owner","library_get","library_manifest",
-                              "edit_work","close_conversation","schedule","schedule_many"},
-              "The sprint is on hold. No new work will start.")
 
 
 def permissions(s, p, room, aid):
@@ -68,7 +60,7 @@ def invoke(s, p, room, aid, op, args, owner):
     pid = p["id"] if p else ""
     if op in REMINDERS:
         from . import reminders
-        return reminders.change(s,p,room,aid,op,args)
+        return reminders.change(s,p,room,aid,op,args,source=owner)
     if op in OWNER:
         check(owner and not owner.get("catchup") and not owner.get("informational")
               and (owner.get("target") == aid or aid in owner.get("deliveries", {})),
@@ -103,6 +95,7 @@ def invoke(s, p, room, aid, op, args, owner):
         return sprint.control(s,p,op.split("_")[0],args["sprint"], actor="agent:"+aid)
     if op == "complete_sprint":
         board = sprint.match(s,p,args["sprint"])
+        check(board["state"] not in sprint.HOLD,"Resume this sprint before completing it.")
         cohort = sprint.members(s,pid,board["current"])
         check(aid==p["lead"],"The project Leader closes the sprint.")
         def complete(x):

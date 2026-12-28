@@ -14,7 +14,7 @@ Across all Maestro work, apply the [verification expectations](skills/maestro-wo
 
 ## Git changes
 
-Edit Maestro documentation directly on `master`, preserving current-only sources. Building Maestro code follows the [development delivery rules](skills/maestro-workshop/process/delivery-rules.md): a reviewed connected feature goes to its development milestone branch; assembled QA and outcome review precede promotion to `master`. Before the first development milestone is placed, the architect establishes its usable checkpoint and branch from the next planned features.
+For Maestro V2, use `feature/maestro-workforce-v2` as the integration and release line. Before editing code or documentation, verify the current remote revision and safely synchronize your own checkout, preserving local work. Contributors commit and push their own branches; the project Leader coordinates integration, verification and releases under the current project guidance. The V1 milestone-to-`master` delivery workflow does not govern V2 work.
 
 The [product Execution branch model](docs/product/v1/architecture.md#milestone-branches-and-product-integration) specifies how Maestro will manage registered projects after that behavior is implemented. It does not direct the manual work of building Maestro.
 

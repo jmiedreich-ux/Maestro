@@ -40,16 +40,35 @@ def related(s, msg):
     return s["jobs"].get(key,{}).get("assignment",key)
 
 
-def stamp(s,p,msg,source=None):
-    key=related(s,msg) or related(s,source or {})
-    board=g.sprint(s,p["id"])
+def work_held(s,pid,key):
+    work=operations.book(s)
+    x=work["plans"].get(key,{})
+    board=work["sprints"].get(pid,{})
+    return bool(x.get("stopped") or (x.get("sprint") and x["sprint"]==board.get("current")
+                                     and board.get("state") in HOLD))
+
+
+def scope(s,p,msg,source=None):
+    """Only a work reference or its originating turn can bind a new delivery."""
+    source=source or {}
+    key=related(s,msg) or related(s,source)
     if key:
         x=operations.book(s)["plans"].get(key,{})
         check(x.get("project")==p["id"],"Choose this project's work.")
-        check(not x.get("stopped"),"This assignment is stopped.")
+        check(not work_held(s,p["id"],key),"This assignment or its sprint is on hold.")
+        return key,x.get("sprint","")
+    sid=source.get("work_sprint") or source.get("sprint_signal","")
+    if sid:
+        board=operations.book(s)["sprints"].get(p["id"],{})
+        check(sid==board.get("current") and board.get("state") not in HOLD,"This sprint is not running.")
+    return "",sid
+
+
+def stamp(s,p,msg,source=None):
+    key,sid=scope(s,p,msg,source)
+    if key:
         msg["assignment"]=key
-    if board.get("current") and (not key or x.get("sprint")==board["current"]):
-        msg["work_sprint"]=board["current"]
+    msg["work_sprint"]=sid
 
 
 def cancel(s,p,sid,key=None):
@@ -75,7 +94,9 @@ def cancel(s,p,sid,key=None):
                     progress(m,target,"cancelled")
                     finished_job(s,m,target,"Stopped")
     for row in book.get("guidance_inbox",{}).values():
-        if row["project"]==pid and row["delivery"]=="waiting" and (not key or row["assignment"]==key):
+        if row["project"]==pid and row["delivery"]=="waiting" and (
+                row["assignment"]==key if key else row.get("sprint")==sid or
+                book["plans"].get(row["assignment"],{}).get("sprint")==sid):
             row["cancelled"]=True
     for entry in book.get("reminders",{}).values():
         if entry["project"]==pid and entry["state"]=="pending" and (
@@ -99,7 +120,8 @@ def assignment(s,p,key,stop,actor):
         x.update(stopped=True,stopped_by=actor,stop_at=time.time(),stop_pending=True)
         x["cancelled_ids"],x["stop_hosts"]=cancel(s,p,x["sprint"],key)
     if not stop:
-        check(not held(s,p["id"]) and not x.get("stop_pending"),"Wait for stop confirmation and resume the sprint first.")
+        check(not (x.get("sprint") and x["sprint"]==g.sprint(s,p["id"])["current"] and held(s,p["id"]))
+              and not x.get("stop_pending"),"Wait for stop confirmation and resume the sprint first.")
         x.update(stopped=False,resumed=time.time())
     return dict(id=x["sprint"],assignment=key,state="Stopped" if stop else "Resumed",
                 stop_pending=x.get("stop_pending",False),cancelled_ids=x.get("cancelled_ids",[]))
@@ -158,7 +180,8 @@ def sprint_message(s, room, msg):
         job = s["jobs"].get(key, {})
         plan = operations.book(s)["plans"].get(job.get("assignment",key),{})
         return plan.get("sprint")==sid and plan.get("project")==pid
-    return msg.get("trigger") in ("assignment","teammate") and (
+    # Only legacy, unlabelled deliveries need the old room-based fallback.
+    return "work_sprint" not in msg and msg.get("trigger") in ("assignment","teammate") and (
         room==chat.project_room(pid) or any(room_of(x)==room for x in members(s,pid,sid)))
 
 

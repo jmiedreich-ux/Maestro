@@ -30,6 +30,9 @@ def authorize(s, d):
     commands.check_access(s,p,room,aid,name)
     rows=conversations.book(s)["rooms"].get(room,[])
     sources=[m for m in rows if m["id"] in d["ids"]]
+    if p and not name.startswith("get_") and name!="post_projects_project_sprint":
+        check(not any(sprint_control.blocked_message(s,room,m) for m in sources),
+              "This turn belongs to stopped work.")
     owner=any(m["author"]=="captain" and not any(m.get(k) for k in ("system","catchup","informational"))
               and (m.get("target")==aid or aid in m.get("deliveries",{})) for m in sources)
     body=args.get("body",{})
@@ -86,11 +89,10 @@ def authorize(s, d):
                 policy.check_grant(s,p,aid,"send_team" if len(others)>1 else "send_message")
                 row.update(recipients=others,reply_requested=True)
                 routing.queue(row,others,"teammate")
+                sprint_control.stamp(s,p,row,sources[-1] if sources else None)
             return dict(posted=dict(room=dest))
         if action in ("work","close_many") or action=="state" and body.get("state")=="Completed":
             policy.check_link(s,p,aid,"schedule" if action=="work" else "close_conversation")
-            if action=="work":
-                check(not sprint_control.held(s,pid),"The sprint is on hold.")
     if name=="put_projects_project_tools_agent":
         target=args["agent"]
         check(target!=aid and "choices" in body,"Use a different participant and explicit choices.")
@@ -125,6 +127,7 @@ def authorize(s, d):
         row.update(reply_to=post.reply_to,recipients=targets,reply_requested=bool(targets))
         if targets:
             routing.queue(row,targets,"teammate")
+            sprint_control.stamp(s,p,row,sources[-1] if sources else None)
         return dict(posted=dict(id=row["id"]))
     return dict(project=pid,team=topics.roster(s,p),
                 private_jobs=[j["id"] for j in s["jobs"].values() if j.get("handoff_room") and j["handoff_room"]!=room])

@@ -105,8 +105,10 @@ window.githubDesk=(()=>{
       '<button type="button" class="link" data-cancel aria-label="Close">'+ico("x")+'</button></div>'+
       option("Backlog","Save for later","layers")+
       option("Next sprint","Wait until the next sprint starts","list-checks")+
-      option("Current sprint",active?"Send to "+leader+" now. You can’t undo this.":
-        ss?.current?"This sprint can’t take new work.":"No sprint is running","play",!active)+
+      (["Paused","Stopped"].includes(ss?.state)?
+        option("Independent","Send to "+leader+" now, outside the sprint.","play",state.operations.paused):
+        option("Current sprint",active?"Send to "+leader+" now. You can’t undo this.":
+          ss?.current?"This sprint can’t take new work.":"No sprint is running","play",!active))+
       (one?'<div class="gh-custom"><button type="button" data-custom>'+ico("pencil")+'Customize assignment</button>'+
         (plan||previous?'<a class="wk-link" href="'+window.workDesk.url(plan||previous)+'">'+(plan?'Open in Work':'View earlier work')+'</a>':'')+'</div>':'')+
       '<div class="gh-picker-note">Issues stay open on GitHub. The team receives the description, comments and link.</div>';
@@ -137,7 +139,7 @@ window.githubDesk=(()=>{
   async function submit(data,anchor,custom=false){
     if(busy)throw Error("Wait for the previous move to finish.");
     const {project:pid,when}=data,undo=!!data.token;
-    const start=when==="Current sprint"||when==="Start now";
+    const start=when==="Current sprint"||when==="Start now"||when==="Independent";
     const origin=hash(), form=custom&&modal.querySelector("form");
     busy=pid;
     progress=undo?"Undoing move…":"Scheduling "+(data.issues.length===1?"issue #"+data.issues[0].number:data.issues.length+" issues")+"…";

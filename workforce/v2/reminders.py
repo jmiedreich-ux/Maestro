@@ -6,19 +6,16 @@ from network import conversations, operations
 from . import routing, sprint_control
 
 
-def change(s,p,room,aid,op,args):
+def change(s,p,room,aid,op,args,*,source=None):
     entries = operations.book(s).setdefault("reminders",{})
     own = {k:v for k,v in entries.items()
            if (v["project"],v["agent"],v["room"]) == (p["id"],aid,room)}
     if op == "list_reminders":
         return sorted(own.values(),key=lambda v:v["due"])
     if op == "schedule_reminder":
-        check(not sprint_control.held(s,p["id"]),"Resume the sprint before scheduling a follow-up.")
         work = args.get("assignment","")
-        check(not work or operations.book(s)["plans"].get(work,{}).get("project")==p["id"],
-              "Choose work in this project.")
-        check(not operations.book(s)["plans"].get(work,{}).get("stopped"),"Resume this assignment first.")
-        row = dict(sprint=sprint_control.status(s,p)["id"],id=uid(),agent=aid,room=room,project=p["id"],assignment=work,
+        work,sid = sprint_control.scope(s,p,{"assignment":work},source)
+        row = dict(sprint=sid,id=uid(),agent=aid,room=room,project=p["id"],assignment=work,
                    text=field(args,"text",2000),state="pending")
     else:
         row = own.get(args["id"])
@@ -39,7 +36,11 @@ def due(s):
     if book.get("paused"):
         return 0
     for row in book.get("reminders",{}).values():
-        if row["state"]!="pending" or row["due"]>time.time() or sprint_control.held(s,row["project"]):
+        if row["state"]!="pending" or row["due"]>time.time():
+            continue
+        board=book["sprints"].get(row["project"],{})
+        if (sprint_control.work_held(s,row["project"],row["assignment"]) or
+                (row.get("sprint") and row["sprint"]==board.get("current") and board["state"] in sprint_control.HOLD)):
             continue
         room,aid=row["room"],row["agent"]
         try:

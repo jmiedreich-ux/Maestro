@@ -178,9 +178,10 @@ window.talk = (() => {
     sync();
   }
   function workForm(p,m){
-    const r=room,x=topicAt(r),busy=state.operations.sprints?.[p.id]?.current;
+    const r=room,x=topicAt(r),board=state.operations.sprints?.[p.id],busy=board?.current;
+    const held=["Paused","Stopped"].includes(board?.state);
     const initial=m?.feedback?.note||m?.text||x?.objective||"";
-    const choices=[{id:"",name:"Choose timing…"},{id:"Now",name:busy?"Add to current sprint now":"Start now"},"Next sprint","Backlog"];
+    const choices=[{id:"",name:"Choose timing…"},{id:"Now",name:held?"Start outside sprint":busy?"Add to current sprint now":"Start now"},"Next sprint","Backlog"];
     show("Create assignment",field("text","What should the team deliver?",initial,true)+
       select("state","When",choices,"")+'<small>Next sprint puts it in the plan. Backlog saves it for later.</small>'+
       "<p>"+esc(agentName(p.lead))+" will coordinate the team and reply in this conversation.</p>","Confirm",async d=>{

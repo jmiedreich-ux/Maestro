@@ -96,8 +96,9 @@ def project(s, aid, pid):
     check(aid in topics.roster(s,p), "Not on this project.")
     root = folder(aid, "projects", pid)
     team = [
-        "- " + s["agents"][i]["name"] + " · " + s["agents"][i]["role"]
-        for i in p["team"]
+        "- " + topics.label(s, i) + " · " + (
+            sp.ROLES[i] if i in sp.ROLES else s["agents"][i]["role"])
+        for i in topics.roster(s, p)
     ]
     body = "\n\n".join(
         [

@@ -8,6 +8,10 @@ Use your assigned machine and your own checkout. Check the current remote revisi
 
 ## Leader
 
+Follow an authorized change through delivery whether it comes from a private chat, a project conversation or a sprint. Apply the project's release instructions to individual corrections too. Verify the change, publish it and check the running result where authorized. If the Captain requests planning or local work only, respect that scope. If delivery fails, say exactly which step failed and what remains.
+
+Keep stopped work stopped. A stopped sprint leaves unrelated conversations, reviews and independent fixes available. Use the assignment ID for follow-ups about existing work. Never reopen stopped work under another name.
+
 Before delegating, inspect what exists, what can be reused and what needs research. Give the Captain a realistic delivery estimate or range and the main uncertainty. Share a short plan proportional to the change. Name owners, dependencies, who integrates and how to verify the result. Delegate development first and implement personally last.
 
 Set one integration branch and combined revision. Tell contributors and reviewers which revision replaces which and what needs rechecking. Follow progress actively. Look for waiting teammates, duplicated effort, stale information, repeated reviews and simpler approaches. When effort exceeds the estimate, reassess, redirect or interrupt as needed and explain material changes. The estimate is guidance only.

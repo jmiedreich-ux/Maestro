@@ -94,10 +94,11 @@ window.workforceOps=(()=>{
   function planForm(p,job,when="Next sprint",issue=null,existing=null){
     const cfg=config(p.id),agents=choices(p);
     if(!agents.length)return toast("No available agents.");
-    const version=ops().plan_versions[p.id],busy=!!ops().sprints?.[p.id]?.current;
+    const version=ops().plan_versions[p.id],board=ops().sprints?.[p.id],busy=!!board?.current;
+    const held=["Paused","Stopped"].includes(board?.state);
     const rooms=[{id:"channel."+p.id+".general",name:"General"},...Object.entries(state.talk.topics||{})
       .filter(([,v])=>v.project===p.id&&v.state!=="Completed").map(([id,v])=>({id,name:v.title}))];
-    const timing=["Next sprint","Backlog",{id:"Now",name:busy?"Add to current sprint now":"Start now"}];
+    const timing=["Next sprint","Backlog",{id:"Now",name:held?"Start outside sprint":busy?"Add to current sprint now":"Start now"}];
     const savedRoom=existing?.room||existing?.origin_room;
     const savedRoute=existing?.route?.model?existing.route:job?.temporary;
     const initial=existing?window.workDesk.objective(existing):issue?.title||"";
@@ -116,7 +117,7 @@ window.workforceOps=(()=>{
         }else if(job?.temporary?.model)data.route={};
         if(issue){
           return window.githubDesk.submit({project:p.id,repository:p.repo,plan_version:version,
-            when:d.when==="Now"?(busy?"Current sprint":"Start now"):d.when,
+            when:d.when==="Now"?(held?"Independent":busy?"Current sprint":"Start now"):d.when,
             issues:[{number:issue.number,updated:issue.updated,assignment:existing?.id||""}],
             custom:{task:data.task,room:data.room,route:data.route||{}}},null,true);
         }
@@ -131,7 +132,7 @@ window.workforceOps=(()=>{
       const timing=modal.querySelector("[name=when]");
       timing.onchange=()=>{
         const now=timing.value==="Now",later=timing.value==="Backlog";
-        $("#op-when").textContent=now?(busy?"This expands the current sprint and sends the work immediately.":"Starts a sprint with just this item. The rest of your plan stays queued."):later?"Saved for later. No work starts.":"Work starts when the next sprint begins.";
+        $("#op-when").textContent=now?(held?"Starts this assignment now. The sprint stays on hold.":busy?"This expands the current sprint and sends the work immediately.":"Starts a sprint with just this item. The rest of your plan stays queued."):later?"Saved for later. No work starts.":"Work starts when the next sprint begins.";
         modal.querySelector('[type="submit"]').textContent=now?"Start now":later?"Save to backlog":"Add to next sprint";
       };
       timing.onchange();

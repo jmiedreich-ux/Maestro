@@ -384,11 +384,14 @@ def execute(s, actor, scope, actions):
                       and target_project["lead"] == actor
                       and governance.project_repo(target_project) == d["repository"].casefold(),
                       "Check the selected project and its Leader.")
-                if d["work_stage"] == "Current":
+                if d["work_stage"] in ("Current","Independent"):
                     ss = governance.sprint(s, target_project["id"])
-                    check(ss["current"] == d["work_sprint"] and ss["state"] in ("Idle", "Active")
+                    allowed=("Paused","Stopped") if d["work_stage"]=="Independent" else ("Idle","Active")
+                    check(ss["current"] == d["work_sprint"] and ss["state"] in allowed
                           and not governance.book(s)["paused"], "Check the current sprint before starting.")
                 placement = dict(stage=d["work_stage"], project=target_project["name"])
+                if d["work_stage"]=="Independent":
+                    placement["starts"]="Start now outside the sprint"
                 if d["work_stage"] == "Current":
                     placement["starts"] = "Add to this sprint now" if ss["current"] else "Start a sprint now"
             target = d["repository"] + (" #" + d["number"] if d["number"] else "")
@@ -888,7 +891,7 @@ def mount(api, store, auth):
         result = store.run(
             "leader_delivery", dict(id=rid, version=saved["version"], receipt=receipt)
         )
-        if receipt and change.get("work_stage") in ("Current", "Next sprint"):
+        if receipt and change.get("work_stage") in ("Current", "Independent", "Next sprint"):
             # The external write is final. A scheduling failure must never retry creation.
             from . import issue_work
             try:

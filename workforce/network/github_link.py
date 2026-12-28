@@ -143,7 +143,7 @@ class IssueChange(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     op: Literal["github_issue"]
     work_project: str | None = Field(default=None, max_length=100)
-    work_stage: Literal["Backlog", "Next sprint", "Current"] | None = None
+    work_stage: Literal["Backlog", "Next sprint", "Current", "Independent"] | None = None
     work_sprint: str | None = Field(default=None, max_length=100)
     repository: str = Field(min_length=1, max_length=160)
     action: Literal["create", "edit", "close", "reopen"]

@@ -1,5 +1,11 @@
 # Maestro V2 sprint delivery
 
+## Workforce Server 2.33.0
+
+Stopping or pausing a sprint affects its own assignments, reviews, team messages and follow-ups. The project stays open. A new independent request can be completed and released while a sprint is stopped. Explicit additions to the held sprint still require a resume. Only the Captain who stopped a sprint can resume it.
+
+The server follows assignment and sprint references through handoffs, replies, reminders and reconnections. New messages in General can be independent of the sprint. Existing permissions and private audiences still apply. The project brief uses the same roster as the conversation. Windows Runtime 0.17.0 is unchanged.
+
 ## Workforce Server 2.31.0
 
 Use the paired 0.16.0 package for Windows. Keep one live CLI per agent and project. The host stores a project slot and switches provider checkpoints at conversation boundaries. Saved threads, worktrees and delivery addresses stay intact. A private request may share an explicit task through a restricted handoff. The original conversation and tool output are never appended to shared prompts. Keep sensitive files outside shared OS access. The provider and OS account remain trust boundaries.

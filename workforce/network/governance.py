@@ -167,7 +167,7 @@ def sprint(s, pid):
     )
 
 
-def plan(s, p, task, when="Now", room="", paths=None, agent="", route=None):
+def plan(s, p, task, when="Now", room="", paths=None, agent="", route=None, *, independent=False):
     b = book(s)
     pid = p["id"]
     check(
@@ -216,18 +216,20 @@ def plan(s, p, task, when="Now", room="", paths=None, agent="", route=None):
     )
     b["plans"][x["id"]] = x
     if when == "Now":
-        launch(s, x)
+        launch(s, x, independent=independent)
     log(s, when, task[:180], pid)
     return x
 
 
-def launch(s, x):
+def launch(s, x, *, independent=False):
     pid = x["project"]
     p = s["projects"][pid]
     check(p["status"] == "active", "Project paused.")
+    check(not book(s)["paused"],"Resume the workspace before starting work.")
     ss = sprint(s, pid)
+    independent = independent and ss["state"] in ("Paused","Stopped")
     check(
-        ss["state"] not in ("Paused", "Stopped", "Integrating", "Publishing", "Reviewing", "Leader review"),
+        independent or ss["state"] not in ("Paused", "Stopped", "Integrating", "Publishing", "Reviewing", "Leader review"),
         "Current sprint is finishing.",
     )
     check(
@@ -249,11 +251,11 @@ def launch(s, x):
             in ("Active", "Waiting", "Deferred")
             else project_room(pid)
         )
-    x.update(state="Active", sprint=ss["current"], progress=time.time())
+    x.update(state="Active", sprint="" if independent else ss["current"], progress=time.time())
     x["agent"] = p["lead"]
     from . import leader_session
 
-    if ss["current"]:
+    if x["sprint"]:
         # Opening a sprint is one planning event, never N implementation jobs.
         from .conversations import project_room
         x.update(leader_session=True, started=time.time(), room=x.get("room") or project_room(pid))
@@ -288,7 +290,7 @@ def plan_version(s, pid):
     import hashlib, json
 
     ss = book(s)["sprints"].get(pid, {})
-    scope = [s["projects"][pid]["lead"], ss.get("current"), ss.get("number")]
+    scope = [s["projects"][pid]["lead"], ss.get("current"), ss.get("number"), ss.get("state")]
     for stage in ("Next sprint", "Backlog"):
         scope.append([[x.get(k) for k in ("id", "task", "paths", "route", "room", "origin_room", "work_owner")]
                       for x in planned(s, pid, stage)])
@@ -648,7 +650,8 @@ def _owner_action(s, lib, d):
         key=d.get("id")
         task=b["plans"].get(s["jobs"].get(key,{}).get("assignment",key),{})
         check(not task.get("stopped"),"Resume this assignment first.")
-        check(not task.get("sprint") or sprint(s,pid)["state"] not in ("Stopped","Paused"),"Resume the sprint first.")
+        check(not task.get("sprint") or task["sprint"]!=sprint(s,pid)["current"] or
+              sprint(s,pid)["state"] not in ("Stopped","Paused"),"Resume the sprint first.")
     if act in ("organize", "revise") or "plan_version" in d:
         check(d.get("plan_version") == plan_version(s, pid),
               "The plan changed. Close and reopen it to review the latest work.")
@@ -744,6 +747,7 @@ def _owner_action(s, lib, d):
             d.get("paths", []),
             d.get("agent", ""),
             d.get("route", {}),
+            independent=True,
         )
         if d.get("work_source") == "form":
             x["work_source"] = "form"
@@ -809,7 +813,7 @@ def _owner_action(s, lib, d):
                     x["state"] = "Next sprint"
                     start(s, pid, only=x["id"])
                 else:
-                    launch(s, x)
+                    launch(s, x, independent=True)
             else:
                 x["state"] = d["when"]
                 x["work_updated"] = time.time()
@@ -851,7 +855,7 @@ def _owner_action(s, lib, d):
 
 def chat_plan(s, p, r, task, mode, paths=None):
     if mode != "Now" or sprint(s, p["id"])["current"]:
-        return plan(s, p, task, mode, r, paths)
+        return plan(s, p, task, mode, r, paths, independent=True)
     x = plan(s, p, task, "Next sprint", r, paths)
     start(s, p["id"], only=x["id"])
     return x

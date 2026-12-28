@@ -143,12 +143,14 @@ window.workspaceUX = (() => {
     const plans=projectPlans(p), asks=decision(p);
     const current=plans.filter(x=>!["Backlog","Next sprint","Completed"].includes(x.state));
     const latest = items=>items.sort((a,b)=>(b.updated||b.started||b.created)-(a.updated||a.started||a.created))[0];
-    const hold=latest(current.filter(x=>stage(x)==="Blocked"));
-    const running=latest(current.filter(x=>!x.stopped&&attempt(x)==="Running"));
-    const item=hold||running||latest(current);
+    const board=state.operations.sprints?.[p.id], held=board && ["Stopped","Paused"].includes(board.state);
+    const available=held?current.filter(x=>!x.sprint||x.sprint!==board.current):current;
+    const hold=latest(available.filter(x=>stage(x)==="Blocked"));
+    const running=latest(available.filter(x=>!x.stopped&&attempt(x)==="Running"));
+    const item=hold||running||latest(available);
     const answering=Object.entries(state.talk.rooms).some(([r,v])=>r.startsWith("channel."+p.id+".")&&v.answering);
     const status=p.status==="archived"?"Archived":p.status==="paused"?"Paused":
-      asks.length?"Needs you":state.operations.sprints?.[p.id]?.state==="Stopped"?"Stopped":hold?"Blocked":running||answering?"Working":item&&stage(item)==="In review"?"In review":"Active";
+      asks.length?"Needs you":hold?"Blocked":running||answering?"Working":item&&stage(item)==="In review"?"In review":"Active";
     return {plans,asks,item,status,current};
   }
   const assigned=(n)=>n+" assignment"+(n===1?"":"s");

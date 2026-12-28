@@ -47,7 +47,7 @@ def transition(s, op, d, library=None):
         from network import deferred
         if d.get("startup"):
             from network import operations, governance
-            from .sprint_control import repair
+            from .sprint_control import repair, held
             for pid, board in operations.book(s)["sprints"].items():
                 if board.get("current") and pid in s["projects"]:
                     repair(s,pid,d.get("finished",set()))
@@ -55,7 +55,7 @@ def transition(s, op, d, library=None):
                 if plan.get("delivery_event") and plan["state"]=="Integrating":
                     plan.pop("delivery_event")
                     plan.update(state="Attention",reason="Integration interrupted. Verify the local and remote commits before trying again.")
-                    if plan.get("sprint"):
+                    if plan.get("sprint") and not held(s,plan["project"]):
                         governance.sprint(s,plan["project"])["state"]="Attention"
         actors={x["leader"] for x in c.book(s).get("later",{}).values()
                 if x.get("v2") and x.get("leader") in s["agents"] and not x.get("sent")
@@ -147,8 +147,8 @@ def transition(s, op, d, library=None):
             routing.progress(msg,d["agent_id"],"answered")
             if related(s,msg):
                 row["assignment"]=related(s,msg)
-            if msg.get("work_sprint"):
-                row["work_sprint"]=msg["work_sprint"]
+            if msg.get("work_sprint") or msg.get("sprint_signal"):
+                row["work_sprint"]=msg.get("work_sprint") or msg["sprint_signal"]
             if msg.get("reply_requested") and msg["author"] not in ("captain",d["agent_id"]):
                 routing.queue(row,[msg["author"]],"teammate")
                 row["reply_requested"]=False
@@ -217,7 +217,8 @@ def transition(s, op, d, library=None):
         # Reserve before discovery completes via the second v2_input transaction.
         # Other audiences stay durably waiting. Turn completion wakes them.
         if not msg.get("guidance_id") and msg.get("trigger")!="owner" and any(
-                m.get("guidance_id") and m.get("target")==aid and m.get("status")=="waiting" for m in rows):
+                m.get("guidance_id") and m.get("target")==aid and m.get("status")=="waiting"
+                and not blocked_message(s,room,m) for m in rows):
             return {"waiting_for_project":True}
         for dest,entries in c.book(s)["rooms"].items():
             if (dest!=room or msg.get("trigger")!="owner") and dest.split(".")[1:2]==[p["id"]] and any(
@@ -294,7 +295,7 @@ def transition(s, op, d, library=None):
     history = [(x["id"], "the owner" if x["author"] == "captain" else topics.label(s, x["author"]),
                 x["at"], x["text"]) for x in rows[:rows.index(msg)] if not x.get("system")]
     trigger = "sprint_resume" if msg.get("guidance_id") else msg.get("trigger","owner")
-    if p and trigger in ("assignment","teammate"):
+    if p and trigger in ("assignment","teammate") and sprint_message(s,room,msg):
         board = s.get("_operations",{}).get("sprints",{}).get(p["id"],{})
         if board.get("resumed",0)>board.get("held_at",0):
             trigger = "sprint_resume"
@@ -346,7 +347,7 @@ def transition(s, op, d, library=None):
     if p and aid == p["lead"]:
         from .sprint_control import status
         current = status(s,p)
-        if current["id"]:
+        if current["id"] and sprint_message(s,room,msg):
             text += "\nCurrent sprint record: " + json.dumps(current) + (
                 "\nlist_work returns the current scope and work_details returns attempt evidence.")
     if p:
