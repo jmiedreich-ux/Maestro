@@ -107,12 +107,10 @@ def session_material(s, a, p, route, docs, *, preview=False, library=None):
     intro = mission.include("\n\n".join(filter(None,[guidance.render(approved), intro])))
     if repo:
         intro += ("\nThis project is read-only." if readonly else
-                  "\nWork in your own checkout. Before coding, bring it up to date with the project branch. "
-                  "Preserve work in progress. File suggestions are advisory. Coordinate overlapping edits with "
-                  "the Leader, who coordinates merges and releases. Use Git directly. Include the repository "
-                  "revision and relevant checks when reporting changes.")
+                  "\nWork in your own checkout. File suggestions are advisory. Use Git directly. "
+                  "Include the repository revision and relevant checks when reporting changes.")
     from . import team_guidance
-    intro += "\n\n" + team_guidance.handbook(a["role"], bool(p and aid == p["lead"]))
+    intro += "\n\n" + team_guidance.handbook(a["role"], aid == p["lead"] if p else None)
     from network import architecture
     evidence = architecture.context(library,s,p,aid)
     if evidence:

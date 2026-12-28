@@ -1,5 +1,9 @@
 # Maestro V2 sprint delivery
 
+## Workforce Server 2.33.1
+
+The project Leader owns integration and release. The [team handbook](../v2/Team.md) asks the Leader to check assumptions, research consequential unknowns and share a brief plan before implementation, including work the Leader performs directly. The current project appointment selects the Leader guidance. These instructions add no approval step or scheduling rule.
+
 ## Workforce Server 2.33.0
 
 Stopping or pausing a sprint affects its own assignments, reviews, team messages and follow-ups. The project stays open. A new independent request can be completed and released while a sprint is stopped. Explicit additions to the held sprint still require a resume. Only the Captain who stopped a sprint can resume it.

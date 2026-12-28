@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 import model
 from . import agent_files, guidance, leader_preferences, mission, operations, settings_files, standards
 from v2.base import session_material, settings_preview
+from v2.team_guidance import handbook
 
 
 def verify(state, source):
@@ -47,6 +48,17 @@ def check_project(state, p, source):
     session = session_material(state, agent, p, model.engine(agent), docs)
     preview = settings_preview(state, aid, pid)
     assert all(preview[key] == value for key, value in session.items())
+    # Check guidance as assembled, including the repository-specific instructions.
+    intro = session["instructions"]
+    assert handbook(agent["role"], leader=True) in intro
+    assert "Route integration, release decisions" not in intro
+    assert "Coordinate overlapping edits with the Leader" not in intro
+    for member in p["team"]:
+        person = state["agents"].get(member)
+        if member != aid and person and person["role"] == "Developer":
+            developer = settings_preview(state, member, pid)["instructions"]
+            assert handbook(person["role"], leader=False) in developer
+            assert handbook(agent["role"], leader=True) not in developer
     if preview["repo"]:
         assert "Approved delivery paths" not in session["instructions"]
         assert ("This project is read-only." if preview["readonly"] else "Work in your own checkout.") in session["instructions"]
